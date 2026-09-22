@@ -1,0 +1,1621 @@
+{
+  "pack": "mysql-workload",
+  "description": "What the server was asked to do and how well it coped: throughput, concurrency, connections, query efficiency and the processlist state profile. Concurrency is normalised by CPU count throughout.",
+  "classifiers": [
+    {
+      "name": "mysql.throughput",
+      "title": "Query Throughput",
+      "doc": "Statements per second, from the derivative of the Questions counter. Also carries the shape of the rate over the window, which is often more informative than its level: a plateau in throughput while concurrency rises is saturation, and a step is usually something outside the database.",
+      "tags": [
+        "mysql",
+        "throughput"
+      ],
+      "metric": "{mysql.status.Questions.diff}",
+      "unit": "queries/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "idle",
+              "down": [
+                1,
+                10
+              ]
+            },
+            {
+              "name": "light",
+              "band": [
+                1,
+                10,
+                200,
+                600
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                200,
+                600,
+                3000,
+                8000
+              ]
+            },
+            {
+              "name": "heavy",
+              "band": [
+                3000,
+                8000,
+                20000,
+                50000
+              ]
+            },
+            {
+              "name": "very_heavy",
+              "up": [
+                20000,
+                80000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        },
+        {
+          "name": "burstiness",
+          "algo": "burstiness",
+          "modifiers": [
+            {
+              "name": "smooth"
+            },
+            {
+              "name": "bursty"
+            },
+            {
+              "name": "very_bursty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.workload_mix",
+      "title": "Workload Mix",
+      "doc": "Write share of DML. Read-mostly and write-mostly servers fail differently: one is a buffer pool and index problem, the other a redo, flush and replication problem.",
+      "tags": [
+        "mysql",
+        "workload",
+        "profile"
+      ],
+      "metric": "({mysql.status.Com_insert.slope} + {mysql.status.Com_update.slope} + {mysql.status.Com_delete.slope} + {mysql.status.Com_replace.slope}) / max(0.001, {mysql.status.Com_insert.slope} + {mysql.status.Com_update.slope} + {mysql.status.Com_delete.slope} + {mysql.status.Com_replace.slope} + {mysql.status.Com_select.slope})",
+      "unit": "ratio",
+      "applies_when": "{mysql.qps} > 0.5",
+      "groups": [
+        {
+          "name": "mix",
+          "modifiers": [
+            {
+              "name": "read_only",
+              "down": [
+                0.01,
+                0.05
+              ]
+            },
+            {
+              "name": "read_heavy",
+              "band": [
+                0.01,
+                0.05,
+                0.2,
+                0.35
+              ]
+            },
+            {
+              "name": "balanced",
+              "band": [
+                0.2,
+                0.35,
+                0.6,
+                0.75
+              ]
+            },
+            {
+              "name": "write_heavy",
+              "band": [
+                0.6,
+                0.75,
+                0.9,
+                0.97
+              ]
+            },
+            {
+              "name": "write_only",
+              "up": [
+                0.9,
+                0.99
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.transaction_rate",
+      "title": "Transaction Rate",
+      "doc": "Commits plus rollbacks per second. The denominator for every per-transaction cost -- fsyncs, lock waits, redo bytes.",
+      "tags": [
+        "mysql",
+        "throughput",
+        "transactions"
+      ],
+      "metric": "{mysql.tps}",
+      "unit": "transactions/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "idle",
+              "down": [
+                0.5,
+                5
+              ]
+            },
+            {
+              "name": "light",
+              "band": [
+                0.5,
+                5,
+                100,
+                300
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                100,
+                300,
+                1500,
+                4000
+              ]
+            },
+            {
+              "name": "heavy",
+              "up": [
+                1500,
+                10000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.rollback_rate",
+      "title": "Rollback Rate",
+      "doc": "Share of transactions that rolled back. A few percent is normal application behaviour; a large share means deadlocks, lock wait timeouts, or a retry loop that nobody has looked at.",
+      "tags": [
+        "mysql",
+        "transactions",
+        "errors"
+      ],
+      "metric": "{mysql.rollback_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.tps} > 0.1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "negligible",
+              "down": [
+                0.01,
+                0.03
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.01,
+                0.03,
+                0.1,
+                0.2
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                0.1,
+                0.2,
+                0.4,
+                0.6
+              ]
+            },
+            {
+              "name": "dominant",
+              "doc": "More rollbacks than this means the application is fighting the database.",
+              "up": [
+                0.4,
+                0.7
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.concurrency",
+      "title": "Thread Concurrency",
+      "doc": "Threads_running per virtual CPU. The unnormalised count is meaningless across hosts -- 30 running threads is comfortable on 64 cores and a pile-up on 4 -- so this is the form worth classifying. The dynamics group distinguishes a steadily busy server from one that is intermittently piling up.",
+      "tags": [
+        "mysql",
+        "concurrency",
+        "saturation"
+      ],
+      "metric": "{mysql.status.Threads_running} / max(1, {os.cpu.virtual})",
+      "unit": "ratio",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "idle",
+              "down": [
+                0.05,
+                0.15
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.05,
+                0.15,
+                0.5,
+                0.7
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                0.5,
+                0.7,
+                1.0,
+                1.5
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                1.0,
+                1.5,
+                3.0,
+                5.0
+              ]
+            },
+            {
+              "name": "pile_up",
+              "doc": "Far more runnable threads than CPUs: throughput is now limited by context switching and mutex contention.",
+              "up": [
+                3.0,
+                8.0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        },
+        {
+          "name": "spikes",
+          "doc": "How much of the window had more running threads than CPUs.",
+          "algo": "duty_cycle",
+          "threshold": 1.0,
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.concurrency_absolute",
+      "title": "Threads Running",
+      "doc": "Threads_running in absolute terms, for the cases where the raw number is what a reader expects to see. mysql.concurrency is the normalised version and is the one to reason with.",
+      "tags": [
+        "mysql",
+        "concurrency"
+      ],
+      "metric": "{mysql.status.Threads_running}",
+      "unit": "threads",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                4,
+                10
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                4,
+                10,
+                32,
+                64
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                32,
+                64,
+                128,
+                256
+              ]
+            },
+            {
+              "name": "very_high",
+              "up": [
+                128,
+                512
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.connection_load",
+      "title": "Connection Load",
+      "doc": "Open connections against max_connections. Connections cost memory whether or not they are running, which is what makes the ceiling a memory question as much as a concurrency one.",
+      "tags": [
+        "mysql",
+        "connections",
+        "saturation"
+      ],
+      "metric": "{mysql.connection_utilization_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "light",
+              "down": [
+                20,
+                40
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                20,
+                40,
+                65,
+                80
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                65,
+                80,
+                90,
+                97
+              ]
+            },
+            {
+              "name": "at_limit",
+              "doc": "New connections are about to be refused.",
+              "up": [
+                90,
+                99
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.connection_churn",
+      "title": "Connection Churn",
+      "doc": "New connections per second. Without a pool, each one costs a TCP handshake, an authentication round trip and possibly a DNS lookup -- work that never appears in a slow query log.",
+      "tags": [
+        "mysql",
+        "connections"
+      ],
+      "metric": "{mysql.connections_per_s}",
+      "unit": "connections/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "negligible",
+              "down": [
+                1,
+                5
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                1,
+                5,
+                50,
+                150
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                50,
+                150,
+                500,
+                1500
+              ]
+            },
+            {
+              "name": "extreme",
+              "doc": "At this rate connection setup is a workload in its own right.",
+              "up": [
+                500,
+                2000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.thread_cache_efficiency",
+      "title": "Thread Cache Efficiency",
+      "doc": "Share of connections that needed a brand new thread. Sustained values near 1 mean thread_cache_size is too small for the churn, and each miss is a thread creation plus a stack allocation.",
+      "tags": [
+        "mysql",
+        "connections",
+        "tuning"
+      ],
+      "metric": "{mysql.thread_cache_miss_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.connections_per_s} > 0.05",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "good",
+              "down": [
+                0.02,
+                0.1
+              ]
+            },
+            {
+              "name": "acceptable",
+              "band": [
+                0.02,
+                0.1,
+                0.3,
+                0.5
+              ]
+            },
+            {
+              "name": "poor",
+              "up": [
+                0.3,
+                0.7
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.idle_connections",
+      "title": "Idle Connections",
+      "doc": "Share of the processlist asleep. A large idle population is a pooling and memory question rather than a load one, and it explains a high Threads_connected next to a low Threads_running.",
+      "tags": [
+        "mysql",
+        "connections"
+      ],
+      "metric": "{mysql.processlist.sleep_count.avg} / max(1, {mysql.processlist.count.avg})",
+      "unit": "ratio",
+      "applies_when": "{mysql.processlist.count.avg} > 0",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "few",
+              "down": [
+                0.2,
+                0.4
+              ]
+            },
+            {
+              "name": "many",
+              "band": [
+                0.2,
+                0.4,
+                0.75,
+                0.9
+              ]
+            },
+            {
+              "name": "mostly_idle",
+              "up": [
+                0.75,
+                0.95
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.connection_errors",
+      "title": "Connection Errors",
+      "doc": "Aborted connections and refused handshakes. Aborted clients point at timeouts, packet limits or clients being killed; aborted connects at credentials, TLS or the connection ceiling.",
+      "tags": [
+        "mysql",
+        "connections",
+        "errors"
+      ],
+      "metric": "{mysql.status.Aborted_clients.slope} + {mysql.status.Aborted_connects.slope}",
+      "unit": "errors/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.01,
+                0.1
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.01,
+                0.1,
+                1,
+                5
+              ]
+            },
+            {
+              "name": "high",
+              "up": [
+                1,
+                20
+              ]
+            }
+          ]
+        },
+        {
+          "name": "refusals",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "connection_limit_hit",
+              "doc": "Connections were rejected because max_connections was reached.",
+              "when": "{mysql.status.Connection_errors_max_connections.delta} > 0"
+            },
+            {
+              "name": "too_many_connections_logged",
+              "when": "{mysql.errorlog.has_too_many_connections}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.query_efficiency",
+      "title": "Query Efficiency",
+      "doc": "InnoDB rows examined per statement. The single most useful indicator of missing indexes available without a slow log: a server reading thousands of rows per query is scanning, whatever its CPU and I/O look like.",
+      "tags": [
+        "mysql",
+        "query_plan",
+        "efficiency"
+      ],
+      "metric": "{mysql.rows_read_per_query}",
+      "unit": "rows",
+      "applies_when": "{mysql.qps} > 1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "efficient",
+              "doc": "Point lookups and narrow ranges.",
+              "down": [
+                10,
+                50
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                10,
+                50,
+                500,
+                2000
+              ]
+            },
+            {
+              "name": "inefficient",
+              "band": [
+                500,
+                2000,
+                20000,
+                100000
+              ]
+            },
+            {
+              "name": "pathological",
+              "doc": "Full scans dominate the workload.",
+              "up": [
+                20000,
+                200000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.scan_prevalence",
+      "title": "Table Scan Prevalence",
+      "doc": "Share of row reads that came from scanning rather than from index access (Handler_read_rnd_next against the indexed handler counters).",
+      "tags": [
+        "mysql",
+        "query_plan"
+      ],
+      "metric": "{mysql.full_scan_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.qps} > 1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "index_driven",
+              "down": [
+                0.1,
+                0.3
+              ]
+            },
+            {
+              "name": "mixed",
+              "band": [
+                0.1,
+                0.3,
+                0.6,
+                0.8
+              ]
+            },
+            {
+              "name": "scan_driven",
+              "doc": "Most row access is sequential; look for missing indexes or a reporting query.",
+              "up": [
+                0.6,
+                0.9
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.join_quality",
+      "title": "Join Quality",
+      "doc": "Joins per second executed with no usable index. Each one is quadratic in the row counts involved, so even a low rate is worth naming.",
+      "tags": [
+        "mysql",
+        "query_plan"
+      ],
+      "metric": "{mysql.full_join_per_s}",
+      "unit": "joins/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.01,
+                0.1
+              ]
+            },
+            {
+              "name": "occasional",
+              "band": [
+                0.01,
+                0.1,
+                5,
+                20
+              ]
+            },
+            {
+              "name": "frequent",
+              "up": [
+                5,
+                50
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.temp_table_pressure",
+      "title": "Temporary Table Pressure",
+      "doc": "Share of temporary tables that were written to disk. High values mean either the in-memory limits are too small or the queries produce results that cannot live in memory at all -- blobs, or huge intermediate sets.",
+      "tags": [
+        "mysql",
+        "tmp",
+        "query_plan"
+      ],
+      "metric": "{mysql.tmp_disk_table_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Created_tmp_tables.slope} > 0.05",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                0.05,
+                0.15
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                0.05,
+                0.15,
+                0.4,
+                0.6
+              ]
+            },
+            {
+              "name": "high",
+              "up": [
+                0.4,
+                0.8
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.sort_pressure",
+      "title": "Sort Pressure",
+      "doc": "Sort merge passes per second: sorts that did not fit in sort_buffer_size and had to spill.",
+      "tags": [
+        "mysql",
+        "sort",
+        "query_plan"
+      ],
+      "metric": "{mysql.sort_merge_per_s}",
+      "unit": "passes/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.01,
+                0.5
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                0.01,
+                0.5,
+                20,
+                100
+              ]
+            },
+            {
+              "name": "heavy",
+              "up": [
+                20,
+                200
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.slow_query_prevalence",
+      "title": "Slow Query Prevalence",
+      "doc": "Share of statements exceeding long_query_time. Only meaningful next to what long_query_time is set to, which mysql.observability reports.",
+      "tags": [
+        "mysql",
+        "latency"
+      ],
+      "metric": "{mysql.slow_query_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.qps} > 1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "negligible",
+              "down": [
+                0.001,
+                0.01
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.001,
+                0.01,
+                0.05,
+                0.15
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                0.05,
+                0.15,
+                0.3,
+                0.5
+              ]
+            },
+            {
+              "name": "dominant",
+              "up": [
+                0.3,
+                0.6
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.long_running_queries",
+      "title": "Long Running Queries",
+      "doc": "Age of the oldest running statement in the processlist. A single query running for minutes is both a cause (it holds locks and read views) and a symptom.",
+      "tags": [
+        "mysql",
+        "latency",
+        "anomaly"
+      ],
+      "metric": "{mysql.processlist.max_time_s}",
+      "unit": "s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                1,
+                5
+              ]
+            },
+            {
+              "name": "short",
+              "band": [
+                1,
+                5,
+                30,
+                60
+              ]
+            },
+            {
+              "name": "long",
+              "band": [
+                30,
+                60,
+                300,
+                900
+              ]
+            },
+            {
+              "name": "very_long",
+              "doc": "Long enough to be holding metadata locks and blocking DDL.",
+              "up": [
+                300,
+                1800
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.query_pileup",
+      "title": "Query Pile-Up",
+      "doc": "Statements running longer than a second, as a count. Distinguishes a server doing many fast queries from one accumulating slow ones -- the same Threads_running can mean either.",
+      "tags": [
+        "mysql",
+        "concurrency",
+        "saturation"
+      ],
+      "metric": "{mysql.processlist.queries_over_1s}",
+      "unit": "threads",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "few",
+              "band": [
+                0.5,
+                2,
+                10,
+                25
+              ]
+            },
+            {
+              "name": "many",
+              "band": [
+                10,
+                25,
+                50,
+                150
+              ]
+            },
+            {
+              "name": "severe",
+              "up": [
+                50,
+                200
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.scalability",
+      "title": "Throughput Scalability",
+      "doc": "Relates throughput to concurrency across the collection: as more threads run, does throughput keep rising, flatten, or fall back? Retrograde throughput under rising concurrency is the definition of a saturated server, and it holds even when no single resource looks busy -- which is exactly the case where a utilisation-only reading of the same data says everything is fine.",
+      "tags": [
+        "mysql",
+        "saturation",
+        "scalability",
+        "algorithm"
+      ],
+      "groups": [
+        {
+          "name": "scaling",
+          "algo": "scalability",
+          "x": "mysql.status.Threads_running",
+          "y": "mysql.status.Questions.diff",
+          "modifiers": [
+            {
+              "name": "scaling"
+            },
+            {
+              "name": "plateau"
+            },
+            {
+              "name": "collapse"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.state_profile",
+      "title": "Processlist State Profile",
+      "doc": "Which thread states appeared during the collection. This is the highest-signal categorical evidence in a pt-stalk capture: each state points at a different subsystem, and their co-occurrence is usually enough to name the problem.",
+      "tags": [
+        "mysql",
+        "states",
+        "workload"
+      ],
+      "groups": [
+        {
+          "name": "states",
+          "from": "mysql.processlist.states",
+          "modifiers": [
+            {
+              "name": "waiting_on_metadata_lock",
+              "doc": "A DDL or an old transaction is blocking access to a table.",
+              "match": [
+                "(?i)metadata lock"
+              ]
+            },
+            {
+              "name": "waiting_on_table_lock",
+              "match": [
+                "(?i)table level lock"
+              ]
+            },
+            {
+              "name": "waiting_on_global_read_lock",
+              "doc": "FLUSH TABLES WITH READ LOCK is held; usually a backup.",
+              "match": [
+                "(?i)global read lock"
+              ]
+            },
+            {
+              "name": "waiting_on_commit_lock",
+              "match": [
+                "(?i)commit lock"
+              ]
+            },
+            {
+              "name": "sending_data",
+              "doc": "Reading rows -- normally query execution, not network transfer.",
+              "match": [
+                "(?i)^sending data"
+              ]
+            },
+            {
+              "name": "copying_to_tmp_table",
+              "match": [
+                "(?i)copying to tmp"
+              ]
+            },
+            {
+              "name": "creating_sort_index",
+              "match": [
+                "(?i)(creating sort index|sorting result)"
+              ]
+            },
+            {
+              "name": "opening_tables",
+              "doc": "Table cache or dictionary pressure.",
+              "match": [
+                "(?i)opening tables"
+              ]
+            },
+            {
+              "name": "optimizing_or_statistics",
+              "match": [
+                "(?i)^(statistics|optimizing|preparing)"
+              ]
+            },
+            {
+              "name": "altering_table",
+              "match": [
+                "(?i)(altering table|committing alter)"
+              ]
+            },
+            {
+              "name": "checking_permissions",
+              "match": [
+                "(?i)checking permissions"
+              ]
+            },
+            {
+              "name": "locked",
+              "match": [
+                "(?i)^locked"
+              ]
+            },
+            {
+              "name": "killed",
+              "match": [
+                "(?i)^killed"
+              ]
+            },
+            {
+              "name": "replication_wait",
+              "match": [
+                "(?i)(waiting for dependent|applying batch|reading event|waiting for source)"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.table_cache_pressure",
+      "title": "Table Cache Pressure",
+      "doc": "Tables evicted from the table open cache per second, plus the miss ratio. Eviction under load makes every subsequent open re-read the dictionary, and on a partitioned schema the cost multiplies.",
+      "tags": [
+        "mysql",
+        "table_cache",
+        "saturation"
+      ],
+      "metric": "{mysql.table_cache_overflow_per_s}",
+      "unit": "evictions/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.1,
+                1
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                0.1,
+                1,
+                20,
+                100
+              ]
+            },
+            {
+              "name": "severe",
+              "up": [
+                20,
+                200
+              ]
+            }
+          ]
+        },
+        {
+          "name": "miss_rate",
+          "of": "avg",
+          "modifiers": [
+            {
+              "name": "low_miss",
+              "down": [
+                0.02,
+                0.1
+              ]
+            },
+            {
+              "name": "high_miss",
+              "up": [
+                0.1,
+                0.4
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.table_lock_contention",
+      "title": "Table Lock Contention",
+      "doc": "Table locks that had to wait, against those granted immediately. On an InnoDB-only server this points at explicit LOCK TABLES, FLUSH TABLES WITH READ LOCK, or a MyISAM table nobody remembers.",
+      "tags": [
+        "mysql",
+        "locking",
+        "contention"
+      ],
+      "metric": "{mysql.table_lock_wait_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Table_locks_immediate.slope} > 0.5",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.0005,
+                0.005
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.0005,
+                0.005,
+                0.05,
+                0.15
+              ]
+            },
+            {
+              "name": "high",
+              "up": [
+                0.05,
+                0.3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.result_size",
+      "title": "Result Set Size",
+      "doc": "Bytes sent to clients per statement. Large values with a healthy query count mean the application is fetching more than it uses -- missing LIMIT, SELECT *, or an ORM fetching whole tables.",
+      "tags": [
+        "mysql",
+        "workload",
+        "net"
+      ],
+      "metric": "{mysql.bytes_sent_per_query}",
+      "unit": "bytes",
+      "applies_when": "{mysql.qps} > 1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "small",
+              "down": [
+                500,
+                5000
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                500,
+                5000,
+                100000,
+                500000
+              ]
+            },
+            {
+              "name": "large",
+              "band": [
+                100000,
+                500000,
+                2000000,
+                10000000
+              ]
+            },
+            {
+              "name": "very_large",
+              "up": [
+                2000000,
+                20000000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.uptime",
+      "title": "Server Uptime",
+      "doc": "How long mysqld has been up. A short uptime during an incident reframes everything: a cold buffer pool explains read I/O, and a restart nobody mentioned explains the connection errors.",
+      "tags": [
+        "mysql",
+        "inventory",
+        "incident"
+      ],
+      "metric": "{mysql.status.Uptime.last}",
+      "unit": "s",
+      "groups": [
+        {
+          "name": "age",
+          "modifiers": [
+            {
+              "name": "just_started",
+              "doc": "Under 5 minutes: caches are cold and every rate is unrepresentative.",
+              "down": [
+                300,
+                900
+              ]
+            },
+            {
+              "name": "recent",
+              "band": [
+                300,
+                900,
+                14400,
+                43200
+              ]
+            },
+            {
+              "name": "stable",
+              "band": [
+                14400,
+                43200,
+                2592000,
+                7776000
+              ]
+            },
+            {
+              "name": "long_running",
+              "doc": "Over a month: configuration on disk may no longer match what is running.",
+              "up": [
+                2592000,
+                15552000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.instance_role",
+      "title": "Instance Role",
+      "doc": "What this server is in its topology. Established from features rather than assumed, because it decides which of the replication and cluster classifiers mean anything.",
+      "tags": [
+        "mysql",
+        "inventory",
+        "replication"
+      ],
+      "groups": [
+        {
+          "name": "role",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "galera_node",
+              "when": "{mysql.var.wsrep_provider_loaded}"
+            },
+            {
+              "name": "replica",
+              "when": "{mysql.replication.is_replica}"
+            },
+            {
+              "name": "source",
+              "when": "{mysql.summary.replica_count} > 0"
+            },
+            {
+              "name": "read_only",
+              "when": "probor({mysql.var.read_only}, {mysql.var.super_read_only})"
+            },
+            {
+              "name": "standalone",
+              "when": "min(fnot({mysql.var.wsrep_provider_loaded}), fnot({mysql.replication.is_replica}), fnot(min(1, {mysql.summary.replica_count})))"
+            }
+          ]
+        },
+        {
+          "name": "binlog",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "binlog_enabled",
+              "when": "{mysql.var.log_bin}"
+            },
+            {
+              "name": "binlog_disabled",
+              "when": "fnot({mysql.var.log_bin})"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.version_family",
+      "title": "Version Family",
+      "doc": "Which server family and major version is running. Thresholds, defaults and available instrumentation all shift between them, and half of all upgrade tickets are explained by this line alone.",
+      "tags": [
+        "mysql",
+        "inventory"
+      ],
+      "groups": [
+        {
+          "name": "family",
+          "from": "mysql.var.version_comment",
+          "modifiers": [
+            {
+              "name": "percona_xtradb_cluster",
+              "match": [
+                "(?i)xtradb cluster|wsrep"
+              ]
+            },
+            {
+              "name": "percona_server",
+              "match": [
+                "(?i)percona server"
+              ]
+            },
+            {
+              "name": "mariadb",
+              "match": [
+                "(?i)mariadb"
+              ]
+            },
+            {
+              "name": "mysql_community",
+              "match": [
+                "(?i)mysql community"
+              ]
+            },
+            {
+              "name": "mysql_enterprise",
+              "match": [
+                "(?i)mysql enterprise"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "major",
+          "from": "mysql.var.version",
+          "modifiers": [
+            {
+              "name": "v5_6",
+              "match": [
+                "^5\\.6"
+              ]
+            },
+            {
+              "name": "v5_7",
+              "match": [
+                "^5\\.7"
+              ]
+            },
+            {
+              "name": "v8_0",
+              "match": [
+                "^8\\.0"
+              ]
+            },
+            {
+              "name": "v8_4",
+              "match": [
+                "^8\\.4"
+              ]
+            },
+            {
+              "name": "v9_x",
+              "match": [
+                "^9\\."
+              ]
+            },
+            {
+              "name": "mariadb_10",
+              "match": [
+                "^10\\."
+              ]
+            },
+            {
+              "name": "mariadb_11",
+              "match": [
+                "^11\\."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.multi_instance",
+      "title": "Multiple Instances",
+      "doc": "Whether more than one mysqld runs on this host. If so, every host-level number is shared and cannot be attributed to the instance under investigation.",
+      "tags": [
+        "mysql",
+        "inventory",
+        "attribution"
+      ],
+      "metric": "{mysql.summary.instances}",
+      "unit": "instances",
+      "groups": [
+        {
+          "name": "state",
+          "modifiers": [
+            {
+              "name": "single",
+              "eq": 1
+            },
+            {
+              "name": "multiple",
+              "doc": "Host CPU, memory and I/O are shared between instances.",
+              "up": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

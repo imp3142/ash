@@ -1,0 +1,2893 @@
+{
+  "pack": "mysql-variables",
+  "description": "SHOW GLOBAL VARIABLES: the server's configured shape. Scalars, booleans and enums with their declared domains, so a classifier can compare a value against what MySQL actually permits.",
+  "features": [
+    {
+      "name": "mysql.var.admin_tls_version",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "security"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "admin_tls_version"
+      }
+    },
+    {
+      "name": "mysql.var.all",
+      "type": "string",
+      "doc": "Every SHOW GLOBAL VARIABLES entry. About 600 features: the exhaustive version of this pack.",
+      "tags": [
+        "mysql",
+        "variable",
+        "bulk"
+      ],
+      "bulk": true,
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "*"
+      }
+    },
+    {
+      "name": "mysql.var.authentication_policy",
+      "type": "string",
+      "doc": "8.0.27+ replacement for default_authentication_plugin.",
+      "tags": [
+        "mysql",
+        "variable",
+        "security"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "authentication_policy"
+      }
+    },
+    {
+      "name": "mysql.var.autocommit",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "transactions"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "autocommit"
+      }
+    },
+    {
+      "name": "mysql.var.back_log",
+      "type": "numeric",
+      "unit": "connections",
+      "doc": "Listen backlog; capped by net.core.somaxconn.",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections",
+        "net"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "back_log"
+      }
+    },
+    {
+      "name": "mysql.var.basedir",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "basedir"
+      }
+    },
+    {
+      "name": "mysql.var.binlog_cache_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "binlog_cache_size"
+      }
+    },
+    {
+      "name": "mysql.var.binlog_expire_logs_seconds",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "Retention; too short breaks replicas that fall behind.",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "binlog_expire_logs_seconds"
+      }
+    },
+    {
+      "name": "mysql.var.binlog_format",
+      "type": "enum",
+      "doc": "ROW is required for PXC and for safe multi-threaded replication.",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog",
+        "replication"
+      ],
+      "enum": {
+        "name": "binlog_format",
+        "values": [
+          "ROW",
+          "STATEMENT",
+          "MIXED"
+        ]
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "binlog_format"
+      }
+    },
+    {
+      "name": "mysql.var.binlog_group_commit_sync_delay",
+      "type": "numeric",
+      "unit": "us",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "binlog_group_commit_sync_delay"
+      }
+    },
+    {
+      "name": "mysql.var.binlog_row_image",
+      "type": "enum",
+      "doc": "MINIMAL shrinks the binlog but breaks some CDC consumers.",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog",
+        "replication"
+      ],
+      "enum": {
+        "name": "binlog_row_image",
+        "values": [
+          "FULL",
+          "MINIMAL",
+          "NOBLOB"
+        ]
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "binlog_row_image"
+      }
+    },
+    {
+      "name": "mysql.var.binlog_transaction_dependency_tracking",
+      "type": "enum",
+      "doc": "WRITESET lets replicas apply in parallel far more aggressively.",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog",
+        "replication"
+      ],
+      "enum": {
+        "name": "binlog_dependency_tracking",
+        "values": [
+          "COMMIT_ORDER",
+          "WRITESET",
+          "WRITESET_SESSION"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "binlog_transaction_dependency_tracking"
+      }
+    },
+    {
+      "name": "mysql.var.bulk_insert_buffer_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "bulk_insert_buffer_size"
+      }
+    },
+    {
+      "name": "mysql.var.character_set_server",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "character_set_server"
+      }
+    },
+    {
+      "name": "mysql.var.collation_server",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "collation_server"
+      }
+    },
+    {
+      "name": "mysql.var.connect_timeout",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "connect_timeout"
+      }
+    },
+    {
+      "name": "mysql.var.count",
+      "type": "numeric",
+      "unit": "variables",
+      "doc": "How many global variables the server exposes -- a coarse version fingerprint.",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "*-variables",
+        "state": "lines"
+      }
+    },
+    {
+      "name": "mysql.var.datadir",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory",
+        "disk"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "datadir"
+      }
+    },
+    {
+      "name": "mysql.var.default_authentication_plugin",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "security"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "default_authentication_plugin"
+      }
+    },
+    {
+      "name": "mysql.var.default_storage_engine",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "enum": {
+        "name": "storage_engine",
+        "values": [
+          "InnoDB",
+          "MyISAM",
+          "MEMORY",
+          "CSV",
+          "ARCHIVE",
+          "ROCKSDB",
+          "MyRocks"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "default_storage_engine"
+      }
+    },
+    {
+      "name": "mysql.var.enforce_gtid_consistency",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "enum": {
+        "name": "enforce_gtid_consistency",
+        "values": [
+          "OFF",
+          "WARN",
+          "ON"
+        ]
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "enforce_gtid_consistency"
+      }
+    },
+    {
+      "name": "mysql.var.event_scheduler",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "workload"
+      ],
+      "enum": {
+        "name": "event_scheduler",
+        "values": [
+          "ON",
+          "OFF",
+          "DISABLED"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "event_scheduler"
+      }
+    },
+    {
+      "name": "mysql.var.foreign_key_checks",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "transactions",
+        "schema"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "foreign_key_checks"
+      }
+    },
+    {
+      "name": "mysql.var.general_log",
+      "type": "bool",
+      "doc": "ON in production is a performance problem in itself.",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "general_log"
+      }
+    },
+    {
+      "name": "mysql.var.group_concat_max_len",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "group_concat_max_len"
+      }
+    },
+    {
+      "name": "mysql.var.gtid_mode",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "enum": {
+        "name": "gtid_mode",
+        "values": [
+          "OFF",
+          "OFF_PERMISSIVE",
+          "ON_PERMISSIVE",
+          "ON"
+        ]
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "gtid_mode"
+      }
+    },
+    {
+      "name": "mysql.var.hostname",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "hostname"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_adaptive_flushing",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_adaptive_flushing"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_adaptive_hash_index",
+      "type": "bool",
+      "doc": "Contention on the AHI shows up as semaphore waits; disabling it is a standard remedy.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_adaptive_hash_index"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_autoinc_lock_mode",
+      "type": "numeric",
+      "doc": "2 (interleaved) is the default in 8.0 and changes replication safety for statement format.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "locking"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_autoinc_lock_mode"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_buffer_pool_chunk_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Resizes are quantised to instances*chunk_size.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_buffer_pool_chunk_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_buffer_pool_instances",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_buffer_pool_instances"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_buffer_pool_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "The single most important sizing decision; compare with the dataset and with host RAM.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "sizing",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_buffer_pool_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_change_buffer_max_size",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_change_buffer_max_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_change_buffering",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb"
+      ],
+      "enum": {
+        "name": "innodb_change_buffering",
+        "values": [
+          "none",
+          "inserts",
+          "deletes",
+          "changes",
+          "purges",
+          "all"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_change_buffering"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_data_file_path",
+      "type": "string",
+      "doc": "System tablespace layout.",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory",
+        "innodb"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_data_file_path"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_data_home_dir",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory",
+        "disk"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_data_home_dir"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_deadlock_detect",
+      "type": "bool",
+      "doc": "OFF converts deadlocks into lock wait timeouts.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "locking"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_deadlock_detect"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_dedicated_server",
+      "type": "bool",
+      "doc": "When ON the server sizes the pool and redo itself, overriding your settings.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_dedicated_server"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_default_row_format",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "inventory"
+      ],
+      "enum": {
+        "name": "innodb_row_format",
+        "values": [
+          "REDUNDANT",
+          "COMPACT",
+          "DYNAMIC",
+          "COMPRESSED"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_default_row_format"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_doublewrite",
+      "type": "bool",
+      "doc": "OFF trades crash safety for write throughput.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "durability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_doublewrite"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_file_per_table",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_file_per_table"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_flush_log_at_trx_commit",
+      "type": "enum",
+      "doc": "1 is durable; 0 and 2 trade durability for commit throughput. The first thing to check when commit latency looks impossible.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "durability",
+        "redo"
+      ],
+      "enum": {
+        "name": "flush_log_at_trx_commit",
+        "values": [
+          "0",
+          "1",
+          "2"
+        ]
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_flush_log_at_trx_commit"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_flush_method",
+      "type": "enum",
+      "doc": "O_DIRECT avoids double buffering; fsync leaves the page cache in play.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io",
+        "tuning"
+      ],
+      "enum": {
+        "name": "innodb_flush_method",
+        "values": [
+          "fsync",
+          "O_DSYNC",
+          "littlesync",
+          "nosync",
+          "O_DIRECT",
+          "O_DIRECT_NO_FSYNC",
+          "unbuffered",
+          "normal"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_flush_method"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_flush_neighbors",
+      "type": "numeric",
+      "doc": "Should be 0 on flash.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_flush_neighbors"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_ft_cache_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "fulltext"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_ft_cache_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_io_capacity",
+      "type": "numeric",
+      "unit": "IOPS",
+      "doc": "Background flush target; must reflect the real device.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_io_capacity"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_io_capacity_max",
+      "type": "numeric",
+      "unit": "IOPS",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_io_capacity_max"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_lock_wait_timeout",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "locking"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_lock_wait_timeout"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_log_buffer_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Innodb_log_waits > 0 means this is too small.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "redo",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_log_buffer_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_log_file_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Pre-8.0.30 redo sizing.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "redo",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_log_file_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_log_files_in_group",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "redo",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_log_files_in_group"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_lru_scan_depth",
+      "type": "numeric",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_lru_scan_depth"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_max_dirty_pages_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_max_dirty_pages_pct"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_max_dirty_pages_pct_lwm",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_max_dirty_pages_pct_lwm"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_monitor_enable",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_monitor_enable"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_numa_interleave",
+      "type": "bool",
+      "doc": "Matters on multi-node NUMA hosts with a large buffer pool.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "numa"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_numa_interleave"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_old_blocks_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_old_blocks_pct"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_old_blocks_time",
+      "type": "numeric",
+      "unit": "ms",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_old_blocks_time"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_online_alter_log_max_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "ddl"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_online_alter_log_max_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_open_files",
+      "type": "numeric",
+      "unit": "files",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "fd"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_open_files"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_page_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_page_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_print_all_deadlocks",
+      "type": "bool",
+      "doc": "When ON the error log holds every deadlock, not just the latest.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "locking",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_print_all_deadlocks"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_purge_threads",
+      "type": "numeric",
+      "unit": "threads",
+      "doc": "Too few leaves the history list growing.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io",
+        "purge"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_purge_threads"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_random_read_ahead",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_random_read_ahead"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_read_io_threads",
+      "type": "numeric",
+      "unit": "threads",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_read_io_threads"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_redo_log_capacity",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "8.0.30+ redo sizing; too small forces aggressive flushing and checkpoint stalls.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "redo",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_redo_log_capacity"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_rollback_on_timeout",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_rollback_on_timeout"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_sort_buffer_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "ddl",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_sort_buffer_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_stats_method",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "optimizer"
+      ],
+      "enum": {
+        "name": "innodb_stats_method",
+        "values": [
+          "nulls_equal",
+          "nulls_unequal",
+          "nulls_ignored"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_stats_method"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_stats_on_metadata",
+      "type": "bool",
+      "doc": "ON makes information_schema queries expensive.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "optimizer"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_stats_on_metadata"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_stats_persistent",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "optimizer"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_stats_persistent"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_strict_mode",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_strict_mode"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_temp_data_file_path",
+      "type": "string",
+      "doc": "Temporary tablespace; an unbounded one can eat the disk.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "tmp",
+        "disk"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_temp_data_file_path"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_thread_concurrency",
+      "type": "numeric",
+      "doc": "0 means unlimited; non-zero throttles InnoDB entry and shows up as queued queries.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_thread_concurrency"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_undo_log_truncate",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "purge"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_undo_log_truncate"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_use_native_aio",
+      "type": "bool",
+      "doc": "OFF (or an aio-max-nr ceiling) serialises InnoDB I/O.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_use_native_aio"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_write_io_threads",
+      "type": "numeric",
+      "unit": "threads",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_write_io_threads"
+      }
+    },
+    {
+      "name": "mysql.var.interactive_timeout",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "interactive_timeout"
+      }
+    },
+    {
+      "name": "mysql.var.internal_tmp_mem_storage_engine",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "tmp"
+      ],
+      "enum": {
+        "name": "internal_tmp_engine",
+        "values": [
+          "TempTable",
+          "MEMORY"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "internal_tmp_mem_storage_engine"
+      }
+    },
+    {
+      "name": "mysql.var.join_buffer_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Per-join allocation, allocated per join without an index.",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "join_buffer_size"
+      }
+    },
+    {
+      "name": "mysql.var.key_buffer_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "MyISAM key cache; should be small on an InnoDB-only server.",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "key_buffer_size"
+      }
+    },
+    {
+      "name": "mysql.var.local_infile",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "security"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "local_infile"
+      }
+    },
+    {
+      "name": "mysql.var.log_bin",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_bin"
+      }
+    },
+    {
+      "name": "mysql.var.log_error",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_error"
+      }
+    },
+    {
+      "name": "mysql.var.log_error_verbosity",
+      "type": "numeric",
+      "doc": "3 includes notes; 1 hides warnings you probably need.",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_error_verbosity"
+      }
+    },
+    {
+      "name": "mysql.var.log_queries_not_using_indexes",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_queries_not_using_indexes"
+      }
+    },
+    {
+      "name": "mysql.var.log_replica_updates",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_replica_updates"
+      }
+    },
+    {
+      "name": "mysql.var.log_slave_updates",
+      "type": "bool",
+      "doc": "Pre-8.0.26 name of log_replica_updates.",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_slave_updates"
+      }
+    },
+    {
+      "name": "mysql.var.log_slow_extra",
+      "type": "bool",
+      "doc": "Percona Server: adds rows examined and lock time to the slow log.",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_slow_extra"
+      }
+    },
+    {
+      "name": "mysql.var.log_slow_verbosity",
+      "type": "string",
+      "doc": "Percona Server slow log verbosity.",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_slow_verbosity"
+      }
+    },
+    {
+      "name": "mysql.var.long_query_time",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "long_query_time"
+      }
+    },
+    {
+      "name": "mysql.var.lower_case_table_names",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory",
+        "compat"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "lower_case_table_names"
+      }
+    },
+    {
+      "name": "mysql.var.max_allowed_packet",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Also the ceiling on a single row/write set; too small breaks big BLOB writes and replication.",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "net"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "max_allowed_packet"
+      }
+    },
+    {
+      "name": "mysql.var.max_binlog_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "max_binlog_size"
+      }
+    },
+    {
+      "name": "mysql.var.max_connect_errors",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "max_connect_errors"
+      }
+    },
+    {
+      "name": "mysql.var.max_connections",
+      "type": "numeric",
+      "unit": "connections",
+      "doc": "Connection ceiling; compare with Max_used_connections and the memory each thread can allocate.",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "max_connections"
+      }
+    },
+    {
+      "name": "mysql.var.max_execution_time",
+      "type": "numeric",
+      "unit": "ms",
+      "tags": [
+        "mysql",
+        "variable",
+        "workload"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "max_execution_time"
+      }
+    },
+    {
+      "name": "mysql.var.max_heap_table_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "max_heap_table_size"
+      }
+    },
+    {
+      "name": "mysql.var.max_prepared_stmt_count",
+      "type": "numeric",
+      "unit": "statements",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "max_prepared_stmt_count"
+      }
+    },
+    {
+      "name": "mysql.var.max_user_connections",
+      "type": "numeric",
+      "unit": "connections",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "max_user_connections"
+      }
+    },
+    {
+      "name": "mysql.var.net_read_timeout",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections",
+        "net"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "net_read_timeout"
+      }
+    },
+    {
+      "name": "mysql.var.net_write_timeout",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections",
+        "net"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "net_write_timeout"
+      }
+    },
+    {
+      "name": "mysql.var.open_files_limit",
+      "type": "numeric",
+      "unit": "fds",
+      "doc": "What mysqld actually got, which is not always what the unit file asked for.",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "open_files_limit"
+      }
+    },
+    {
+      "name": "mysql.var.performance_schema",
+      "type": "bool",
+      "doc": "With P_S off, most of this collection's MySQL-side detail is unavailable.",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "performance_schema"
+      }
+    },
+    {
+      "name": "mysql.var.plugin_dir",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "plugin_dir"
+      }
+    },
+    {
+      "name": "mysql.var.port",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "port"
+      }
+    },
+    {
+      "name": "mysql.var.pxc_maint_mode",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "enum": {
+        "name": "pxc_maint_mode",
+        "values": [
+          "DISABLED",
+          "SHUTDOWN",
+          "MAINTENANCE"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "pxc_maint_mode"
+      }
+    },
+    {
+      "name": "mysql.var.pxc_strict_mode",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "enum": {
+        "name": "pxc_strict_mode",
+        "values": [
+          "DISABLED",
+          "PERMISSIVE",
+          "ENFORCING",
+          "MASTER"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "pxc_strict_mode"
+      }
+    },
+    {
+      "name": "mysql.var.read_buffer_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "read_buffer_size"
+      }
+    },
+    {
+      "name": "mysql.var.read_only",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "read_only"
+      }
+    },
+    {
+      "name": "mysql.var.read_rnd_buffer_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "read_rnd_buffer_size"
+      }
+    },
+    {
+      "name": "mysql.var.replica_parallel_type",
+      "type": "enum",
+      "doc": "LOGICAL_CLOCK is required for real parallel apply.",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "enum": {
+        "name": "replica_parallel_type",
+        "values": [
+          "DATABASE",
+          "LOGICAL_CLOCK"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "replica_parallel_type"
+      }
+    },
+    {
+      "name": "mysql.var.replica_parallel_workers",
+      "type": "numeric",
+      "unit": "threads",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "replica_parallel_workers"
+      }
+    },
+    {
+      "name": "mysql.var.replica_preserve_commit_order",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "replica_preserve_commit_order"
+      }
+    },
+    {
+      "name": "mysql.var.replica_skip_errors",
+      "type": "string",
+      "doc": "Skipping errors hides real divergence.",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "replica_skip_errors"
+      }
+    },
+    {
+      "name": "mysql.var.require_secure_transport",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "security"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "require_secure_transport"
+      }
+    },
+    {
+      "name": "mysql.var.rpl_semi_sync_master_enabled",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "rpl_semi_sync_master_enabled"
+      }
+    },
+    {
+      "name": "mysql.var.rpl_semi_sync_master_timeout",
+      "type": "numeric",
+      "unit": "ms",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "rpl_semi_sync_master_timeout"
+      }
+    },
+    {
+      "name": "mysql.var.secure_file_priv",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "security"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "secure_file_priv"
+      }
+    },
+    {
+      "name": "mysql.var.server_id",
+      "type": "numeric",
+      "doc": "0 means binary logging cannot be used for replication.",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "server_id"
+      }
+    },
+    {
+      "name": "mysql.var.server_uuid",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "server_uuid"
+      }
+    },
+    {
+      "name": "mysql.var.skip_name_resolve",
+      "type": "bool",
+      "doc": "When OFF, every connection does a reverse DNS lookup: a classic connect-latency cause.",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "skip_name_resolve"
+      }
+    },
+    {
+      "name": "mysql.var.slave_parallel_workers",
+      "type": "numeric",
+      "unit": "threads",
+      "doc": "Pre-8.0.26 name.",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "slave_parallel_workers"
+      }
+    },
+    {
+      "name": "mysql.var.slow_query_log",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "slow_query_log"
+      }
+    },
+    {
+      "name": "mysql.var.slow_query_log_file",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "slow_query_log_file"
+      }
+    },
+    {
+      "name": "mysql.var.socket",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "socket"
+      }
+    },
+    {
+      "name": "mysql.var.sort_buffer_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Per-sort allocation; oversizing it is a common cause of OOM.",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "sort_buffer_size"
+      }
+    },
+    {
+      "name": "mysql.var.sql_mode",
+      "type": "string",
+      "doc": "Full sql_mode; STRICT_* and ONLY_FULL_GROUP_BY changes are a classic upgrade regression.",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory",
+        "compat"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "sql_mode"
+      }
+    },
+    {
+      "name": "mysql.var.sql_require_primary_key",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication",
+        "schema"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "sql_require_primary_key"
+      }
+    },
+    {
+      "name": "mysql.var.super_read_only",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "super_read_only"
+      }
+    },
+    {
+      "name": "mysql.var.sync_binlog",
+      "type": "numeric",
+      "doc": "1 is durable; 0 lets the OS decide and costs data on power loss.",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog",
+        "durability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "sync_binlog"
+      }
+    },
+    {
+      "name": "mysql.var.table_definition_cache",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "table_definition_cache"
+      }
+    },
+    {
+      "name": "mysql.var.table_open_cache",
+      "type": "numeric",
+      "doc": "Table cache size; Table_open_cache_overflows tells you if it is too small.",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "table_open_cache"
+      }
+    },
+    {
+      "name": "mysql.var.temptable_max_ram",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "TempTable engine RAM ceiling (8.0+).",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "temptable_max_ram"
+      }
+    },
+    {
+      "name": "mysql.var.thread_cache_size",
+      "type": "numeric",
+      "unit": "threads",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "thread_cache_size"
+      }
+    },
+    {
+      "name": "mysql.var.thread_handling",
+      "type": "enum",
+      "doc": "one-thread-per-connection, or the thread pool (Percona Server).",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections"
+      ],
+      "enum": {
+        "name": "thread_handling",
+        "values": [
+          "one-thread-per-connection",
+          "pool-of-threads",
+          "no-threads",
+          "loaded-dynamically"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "thread_handling"
+      }
+    },
+    {
+      "name": "mysql.var.thread_pool_size",
+      "type": "numeric",
+      "unit": "threads",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "thread_pool_size"
+      }
+    },
+    {
+      "name": "mysql.var.thread_stack",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Per-thread stack: multiply by max_connections when sizing memory.",
+      "tags": [
+        "mysql",
+        "variable",
+        "memory",
+        "sizing"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "thread_stack"
+      }
+    },
+    {
+      "name": "mysql.var.tls_version",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "security"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "tls_version"
+      }
+    },
+    {
+      "name": "mysql.var.tmp_table_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "In-memory temp table ceiling, together with max_heap_table_size.",
+      "tags": [
+        "mysql",
+        "variable",
+        "sizing",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "tmp_table_size"
+      }
+    },
+    {
+      "name": "mysql.var.tmpdir",
+      "type": "string",
+      "doc": "Where on-disk temp tables land; if it shares a device with the datadir, sorts steal datadir IOPS.",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory",
+        "disk",
+        "tmp"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "tmpdir"
+      }
+    },
+    {
+      "name": "mysql.var.transaction_isolation",
+      "type": "enum",
+      "doc": "Isolation level; READ-COMMITTED changes both locking and replication behaviour.",
+      "tags": [
+        "mysql",
+        "variable",
+        "transactions"
+      ],
+      "enum": {
+        "name": "tx_isolation",
+        "values": [
+          "READ-UNCOMMITTED",
+          "READ-COMMITTED",
+          "REPEATABLE-READ",
+          "SERIALIZABLE"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "transaction_isolation"
+      }
+    },
+    {
+      "name": "mysql.var.unique_checks",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "transactions",
+        "schema"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "unique_checks"
+      }
+    },
+    {
+      "name": "mysql.var.version",
+      "type": "string",
+      "doc": "Server version string.",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "version"
+      }
+    },
+    {
+      "name": "mysql.var.version_comment",
+      "type": "string",
+      "doc": "Distribution: this is how you tell Percona Server from upstream from MariaDB.",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "version_comment"
+      }
+    },
+    {
+      "name": "mysql.var.version_compile_os",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "inventory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "version_compile_os"
+      }
+    },
+    {
+      "name": "mysql.var.wait_timeout",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wait_timeout"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_applier_threads",
+      "type": "numeric",
+      "unit": "threads",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_applier_threads"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_cluster_address",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_cluster_address"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_cluster_name",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_cluster_name"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_debug",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_debug"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_node_address",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_node_address"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_node_name",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_node_name"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_on",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_on"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_provider",
+      "type": "string",
+      "doc": "'none' means the node is running as a plain server despite the PXC binary.",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_provider"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_provider_loaded",
+      "type": "bool",
+      "doc": "True when wsrep_provider points at a real libgalera provider. A PXC/Galera binary running with provider 'none' is a standalone server, and every cluster classifier must sit this one out rather than report a healthy cluster.",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-variables",
+        "pattern": "^wsrep_provider\\t\\S*libgalera\\S*",
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_provider_options",
+      "type": "string",
+      "doc": "Full provider option string: gcache.size, evs.* timeouts and the rest.",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_provider_options"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_retry_autocommit",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_retry_autocommit"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_slave_threads",
+      "type": "numeric",
+      "unit": "threads",
+      "doc": "Apply parallelism; bounded in practice by wsrep_cert_deps_distance.",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_slave_threads"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_sst_donor",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc",
+        "sst"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_sst_donor"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_sst_method",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc",
+        "sst"
+      ],
+      "enum": {
+        "name": "wsrep_sst_method",
+        "values": [
+          "xtrabackup-v2",
+          "rsync",
+          "mysqldump",
+          "clone",
+          "skip"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_sst_method"
+      }
+    },
+    {
+      "name": "mysql.var.wsrep_sync_wait",
+      "type": "numeric",
+      "doc": "Non-zero makes reads wait for causal consistency; it shows up as read latency.",
+      "tags": [
+        "mysql",
+        "variable",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_sync_wait"
+      }
+    }
+  ]
+}

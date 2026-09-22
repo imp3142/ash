@@ -1,0 +1,1372 @@
+{
+  "pack": "os-kernel",
+  "description": "Kernel tunables, limits and host inventory: sysctl, ulimit, lsblk and the pt-summary system report.",
+  "features": [
+    {
+      "name": "os.sysctl.vm.swappiness",
+      "type": "numeric",
+      "doc": "How eagerly the kernel swaps. 1 is the usual recommendation for a dedicated database host.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.swappiness"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.dirty_ratio",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "sysctl vm.dirty_ratio.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.dirty_ratio"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.dirty_background_ratio",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "sysctl vm.dirty_background_ratio.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.dirty_background_ratio"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.dirty_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "sysctl vm.dirty_bytes.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.dirty_bytes"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.dirty_background_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "sysctl vm.dirty_background_bytes.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.dirty_background_bytes"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.dirty_expire_centisecs",
+      "type": "numeric",
+      "unit": "centiseconds",
+      "doc": "sysctl vm.dirty_expire_centisecs.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.dirty_expire_centisecs"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.dirty_writeback_centisecs",
+      "type": "numeric",
+      "unit": "centiseconds",
+      "doc": "sysctl vm.dirty_writeback_centisecs.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "io"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.dirty_writeback_centisecs"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.overcommit_memory",
+      "type": "numeric",
+      "doc": "0/1/2 overcommit policy.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.overcommit_memory"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.overcommit_ratio",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "sysctl vm.overcommit_ratio.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.overcommit_ratio"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.max_map_count",
+      "type": "numeric",
+      "unit": "mappings",
+      "doc": "Ceiling on VMAs per process; compare with os.proc.mysqld_mappings.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "limits"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.max_map_count"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.min_free_kbytes",
+      "type": "numeric",
+      "unit": "KiB",
+      "doc": "Reclaim watermark; too low causes direct reclaim stalls.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "reclaim"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.min_free_kbytes"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.zone_reclaim_mode",
+      "type": "numeric",
+      "doc": "Non-zero on NUMA hosts causes pathological reclaim for MySQL.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "numa"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.zone_reclaim_mode"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.nr_hugepages",
+      "type": "numeric",
+      "unit": "pages",
+      "doc": "sysctl vm.nr_hugepages.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "hugepages"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.nr_hugepages"
+      }
+    },
+    {
+      "name": "os.sysctl.kernel.numa_balancing",
+      "type": "numeric",
+      "doc": "Automatic NUMA balancing; usually disabled for large buffer pools.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "cpu",
+        "numa",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "kernel.numa_balancing"
+      }
+    },
+    {
+      "name": "os.sysctl.kernel.pid_max",
+      "type": "numeric",
+      "doc": "sysctl kernel.pid_max.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "limits"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "kernel.pid_max"
+      }
+    },
+    {
+      "name": "os.sysctl.kernel.threads-max",
+      "type": "numeric",
+      "doc": "sysctl kernel.threads-max.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "limits"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "kernel.threads-max"
+      }
+    },
+    {
+      "name": "os.sysctl.kernel.shmmax",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "sysctl kernel.shmmax.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "limits"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "kernel.shmmax"
+      }
+    },
+    {
+      "name": "os.sysctl.kernel.shmall",
+      "type": "numeric",
+      "unit": "pages",
+      "doc": "sysctl kernel.shmall.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "memory",
+        "limits"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "kernel.shmall"
+      }
+    },
+    {
+      "name": "os.sysctl.kernel.sched_autogroup_enabled",
+      "type": "numeric",
+      "doc": "sysctl kernel.sched_autogroup_enabled.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "cpu",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "kernel.sched_autogroup_enabled"
+      }
+    },
+    {
+      "name": "os.sysctl.kernel.sched_migration_cost_ns",
+      "type": "numeric",
+      "unit": "ns",
+      "doc": "sysctl kernel.sched_migration_cost_ns.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "cpu",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "kernel.sched_migration_cost_ns"
+      }
+    },
+    {
+      "name": "os.sysctl.fs.file-max",
+      "type": "numeric",
+      "unit": "fds",
+      "doc": "System-wide file descriptor ceiling.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "limits",
+        "fd"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "fs.file-max"
+      }
+    },
+    {
+      "name": "os.sysctl.fs.aio-max-nr",
+      "type": "numeric",
+      "unit": "requests",
+      "doc": "Ceiling on outstanding async I/O; InnoDB needs room here.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "io",
+        "limits"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "fs.aio-max-nr"
+      }
+    },
+    {
+      "name": "os.sysctl.fs.nr_open",
+      "type": "numeric",
+      "unit": "fds",
+      "doc": "sysctl fs.nr_open.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "limits",
+        "fd"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "fs.nr_open"
+      }
+    },
+    {
+      "name": "os.sysctl.net.core.somaxconn",
+      "type": "numeric",
+      "unit": "connections",
+      "doc": "Accept-queue ceiling; back_log is capped by it.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "limits",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.core.somaxconn"
+      }
+    },
+    {
+      "name": "os.sysctl.net.core.netdev_max_backlog",
+      "type": "numeric",
+      "unit": "packets",
+      "doc": "sysctl net.core.netdev_max_backlog.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "limits"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.core.netdev_max_backlog"
+      }
+    },
+    {
+      "name": "os.sysctl.net.core.rmem_max",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "sysctl net.core.rmem_max.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.core.rmem_max"
+      }
+    },
+    {
+      "name": "os.sysctl.net.core.wmem_max",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "sysctl net.core.wmem_max.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.core.wmem_max"
+      }
+    },
+    {
+      "name": "os.sysctl.net.ipv4.tcp_max_syn_backlog",
+      "type": "numeric",
+      "unit": "connections",
+      "doc": "sysctl net.ipv4.tcp_max_syn_backlog.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "limits"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.tcp_max_syn_backlog"
+      }
+    },
+    {
+      "name": "os.sysctl.net.ipv4.tcp_fin_timeout",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "sysctl net.ipv4.tcp_fin_timeout.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.tcp_fin_timeout"
+      }
+    },
+    {
+      "name": "os.sysctl.net.ipv4.tcp_tw_reuse",
+      "type": "numeric",
+      "doc": "sysctl net.ipv4.tcp_tw_reuse.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.tcp_tw_reuse"
+      }
+    },
+    {
+      "name": "os.sysctl.net.ipv4.tcp_syncookies",
+      "type": "numeric",
+      "doc": "sysctl net.ipv4.tcp_syncookies.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.tcp_syncookies"
+      }
+    },
+    {
+      "name": "os.sysctl.net.ipv4.tcp_keepalive_time",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "sysctl net.ipv4.tcp_keepalive_time.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.tcp_keepalive_time"
+      }
+    },
+    {
+      "name": "os.sysctl.net.ipv4.tcp_retries2",
+      "type": "numeric",
+      "doc": "Retransmit budget; governs how long a dead Galera peer takes to be noticed.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "galera"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.tcp_retries2"
+      }
+    },
+    {
+      "name": "os.sysctl.net.ipv4.tcp_slow_start_after_idle",
+      "type": "numeric",
+      "doc": "sysctl net.ipv4.tcp_slow_start_after_idle.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.tcp_slow_start_after_idle"
+      }
+    },
+    {
+      "name": "os.sysctl.net.netfilter.nf_conntrack_max",
+      "type": "numeric",
+      "unit": "entries",
+      "doc": "sysctl net.netfilter.nf_conntrack_max.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "net",
+        "limits"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.netfilter.nf_conntrack_max"
+      }
+    },
+    {
+      "name": "os.sysctl.net.ipv4.ip_local_port_range",
+      "type": "string",
+      "doc": "Ephemeral port range; a narrow range plus many TIME_WAIT sockets exhausts outbound ports.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.ip_local_port_range"
+      }
+    },
+    {
+      "name": "os.sysctl.kernel.core_pattern",
+      "type": "string",
+      "doc": "Where a mysqld core dump would land.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "kernel.core_pattern"
+      }
+    },
+    {
+      "name": "os.sysctl.vm.numa_stat",
+      "type": "string",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "vm.numa_stat"
+      }
+    },
+    {
+      "name": "os.sysctl",
+      "type": "string",
+      "doc": "Every sysctl key/value in the collection.",
+      "tags": [
+        "os",
+        "sysctl",
+        "kernel",
+        "bulk"
+      ],
+      "bulk": true,
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "*"
+      }
+    },
+    {
+      "name": "os.ulimit.open_files",
+      "type": "numeric",
+      "unit": "fds",
+      "doc": "Open-file limit of the shell pt-stalk ran in; not necessarily mysqld's.",
+      "tags": [
+        "os",
+        "limits",
+        "ulimit"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "ulimit_a",
+        "key": "nofiles",
+        "value_field": -1
+      }
+    },
+    {
+      "name": "os.ulimit.processes",
+      "type": "numeric",
+      "unit": "procs",
+      "tags": [
+        "os",
+        "limits",
+        "ulimit"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "ulimit_a",
+        "key": "process",
+        "value_field": -1
+      }
+    },
+    {
+      "name": "os.ulimit.stack_kb",
+      "type": "numeric",
+      "unit": "KiB",
+      "tags": [
+        "os",
+        "limits",
+        "ulimit"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "ulimit_a",
+        "key": "stack",
+        "value_field": -1
+      }
+    },
+    {
+      "name": "os.ulimit.locked_memory_kb",
+      "type": "numeric",
+      "unit": "KiB",
+      "tags": [
+        "os",
+        "limits",
+        "ulimit"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "ulimit_a",
+        "key": "locked memory",
+        "value_field": -1
+      }
+    },
+    {
+      "name": "os.ulimit.coredump_blocks",
+      "type": "numeric",
+      "unit": "blocks",
+      "doc": "0 means a crash leaves no core.",
+      "tags": [
+        "os",
+        "limits",
+        "ulimit"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "ulimit_a",
+        "key": "coredump",
+        "value_field": -1
+      }
+    },
+    {
+      "name": "os.thp",
+      "type": "enum",
+      "doc": "Transparent huge pages state. THP is the single most common cause of unexplained stalls on MySQL hosts.",
+      "tags": [
+        "os",
+        "memory",
+        "thp",
+        "tuning"
+      ],
+      "enum": {
+        "name": "thp_state",
+        "values": [
+          "enabled",
+          "disabled"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "pattern": "Transparent huge pages are (\\w+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.selinux",
+      "type": "string",
+      "tags": [
+        "os",
+        "security"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "System Summary",
+        "label": "SELinux"
+      }
+    },
+    {
+      "name": "os.kernel",
+      "type": "string",
+      "doc": "Kernel release.",
+      "tags": [
+        "os",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "System Summary",
+        "label": "Kernel"
+      }
+    },
+    {
+      "name": "os.release",
+      "type": "string",
+      "doc": "Distribution release.",
+      "tags": [
+        "os",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "System Summary",
+        "label": "Release"
+      }
+    },
+    {
+      "name": "os.platform",
+      "type": "string",
+      "tags": [
+        "os",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "System Summary",
+        "label": "Platform"
+      }
+    },
+    {
+      "name": "os.threading",
+      "type": "string",
+      "tags": [
+        "os",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "System Summary",
+        "label": "Threading"
+      }
+    },
+    {
+      "name": "os.system_model",
+      "type": "string",
+      "doc": "Vendor/model string: tells you bare metal from cloud instance.",
+      "tags": [
+        "os",
+        "inventory",
+        "hardware"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "System Summary",
+        "label": "System"
+      }
+    },
+    {
+      "name": "os.virtualization",
+      "type": "string",
+      "tags": [
+        "os",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "System Summary",
+        "label": "Virtualized"
+      }
+    },
+    {
+      "name": "os.is_virtualized",
+      "type": "bool",
+      "doc": "True when pt-summary recognised a hypervisor.",
+      "tags": [
+        "os",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "System Summary",
+        "label": "Virtualized",
+        "true_match": "(?i)(kvm|vmware|xen|virtualbox|hyper-v|qemu|openvz|lxc|docker|amazon|aws|google|azure|virtual)"
+      }
+    },
+    {
+      "name": "os.cpu.physical_sockets",
+      "type": "numeric",
+      "unit": "sockets",
+      "tags": [
+        "os",
+        "cpu",
+        "capacity",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Processor",
+        "label": "Processors",
+        "pattern": "physical = (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.cpu.cores",
+      "type": "numeric",
+      "unit": "cores",
+      "tags": [
+        "os",
+        "cpu",
+        "capacity",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Processor",
+        "label": "Processors",
+        "pattern": "cores = (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.cpu.virtual",
+      "type": "numeric",
+      "unit": "cpus",
+      "doc": "Virtual CPUs: the denominator for load average and CPU saturation.",
+      "tags": [
+        "os",
+        "cpu",
+        "capacity",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Processor",
+        "label": "Processors",
+        "pattern": "virtual = (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.cpu.hyperthreading",
+      "type": "bool",
+      "tags": [
+        "os",
+        "cpu",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Processor",
+        "label": "Processors",
+        "pattern": "hyperthreading = (\\w+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.cpu.model",
+      "type": "string",
+      "tags": [
+        "os",
+        "cpu",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Processor",
+        "label": "Models",
+        "pattern": "\\d+x(.+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.mem.dimm_sizes",
+      "type": "enum",
+      "doc": "Installed DIMM sizes.",
+      "tags": [
+        "os",
+        "memory",
+        "hardware",
+        "inventory"
+      ],
+      "enum": {
+        "name": "dimm_size",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "pattern": "^\\s+\\S+DIMM\\S*\\s+(\\d+\\s*[KMGT]B)\\s",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.numa_nodes",
+      "type": "numeric",
+      "unit": "nodes",
+      "doc": "NUMA nodes; >1 means innodb_numa_interleave and zone_reclaim_mode matter.",
+      "tags": [
+        "os",
+        "memory",
+        "numa",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Memory",
+        "label": "Numa Nodes"
+      }
+    },
+    {
+      "name": "os.numa_policy",
+      "type": "enum",
+      "tags": [
+        "os",
+        "memory",
+        "numa"
+      ],
+      "enum": {
+        "name": "numa_policy",
+        "values": [
+          "default",
+          "preferred",
+          "bind",
+          "interleave"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Memory",
+        "label": "Numa Policy"
+      }
+    },
+    {
+      "name": "os.io_scheduler",
+      "type": "enum",
+      "doc": "Active I/O scheduler per block device. 'none' is right for NVMe; cfq/bfq on a database is not.",
+      "tags": [
+        "os",
+        "disk",
+        "tuning"
+      ],
+      "enum": {
+        "name": "io_scheduler",
+        "values": [
+          "none",
+          "noop",
+          "mq-deadline",
+          "deadline",
+          "kyber",
+          "bfq",
+          "cfq"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Disk Schedulers",
+        "label": "*",
+        "pattern": "\\[([\\w-]+)\\]",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.nr_requests",
+      "type": "numeric",
+      "unit": "requests",
+      "doc": "Block queue depth per device.",
+      "tags": [
+        "os",
+        "disk",
+        "tuning"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Disk Schedulers",
+        "label": "*",
+        "pattern": "\\]\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.fs.types",
+      "type": "enum",
+      "doc": "Filesystem types in use. ext4/xfs are supported; anything else on the datadir is a finding.",
+      "tags": [
+        "os",
+        "disk",
+        "inventory"
+      ],
+      "enum": {
+        "name": "fs_type",
+        "values": [
+          "ext4",
+          "ext3",
+          "ext2",
+          "xfs",
+          "btrfs",
+          "zfs",
+          "nfs",
+          "nfs4",
+          "overlay",
+          "tmpfs",
+          "vfat",
+          "efivarfs"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "pattern": "^\\s{2}\\S+\\s+[\\d,.]+[KMGTP]?\\s+\\d+%\\s+(\\S+)\\s",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.fs.has_barrier_disabled",
+      "type": "bool",
+      "doc": "A mount disables write barriers: fast, and unsafe on power loss.",
+      "tags": [
+        "os",
+        "disk",
+        "durability",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "pattern": "(nobarrier|barrier=0)",
+        "true_match": "."
+      }
+    },
+    {
+      "name": "os.fs.has_noatime",
+      "type": "bool",
+      "tags": [
+        "os",
+        "disk",
+        "tuning"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "pattern": "noatime",
+        "true_match": "."
+      }
+    },
+    {
+      "name": "os.kernel.file_nr_open",
+      "type": "numeric",
+      "unit": "fds",
+      "doc": "Open file handles system wide.",
+      "tags": [
+        "os",
+        "limits",
+        "fd"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Kernel Inode State",
+        "label": "file-nr",
+        "pattern": "^(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.kernel.dentry_cache",
+      "type": "numeric",
+      "unit": "entries",
+      "tags": [
+        "os",
+        "kernel"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "Kernel Inode State",
+        "label": "dentry-state",
+        "pattern": "^(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.raid_controller",
+      "type": "string",
+      "tags": [
+        "os",
+        "disk",
+        "hardware",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-summary.out",
+        "section": "RAID Controller",
+        "label": "Controller"
+      }
+    },
+    {
+      "name": "os.block_devices",
+      "type": "enum",
+      "doc": "Block devices from lsblk, including LVM and crypt layers.",
+      "tags": [
+        "os",
+        "disk",
+        "inventory"
+      ],
+      "enum": {
+        "name": "block_device",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "lsblk-all",
+        "pattern": "^[^A-Za-z0-9]*([A-Za-z0-9_.-]+)\\s+\\d+:\\d+",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.block_device_size",
+      "type": "string",
+      "doc": "Size of each block device as lsblk prints it.",
+      "tags": [
+        "os",
+        "disk",
+        "inventory",
+        "capacity"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "lsblk-all",
+        "pattern": "^[^A-Za-z0-9]*([A-Za-z0-9_.-]+)\\s+\\d+:\\d+\\s+\\d+\\s+(\\S+)",
+        "group": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.has_encrypted_volume",
+      "type": "bool",
+      "doc": "A dm-crypt layer sits under the filesystem: it costs CPU on every I/O.",
+      "tags": [
+        "os",
+        "disk",
+        "inventory",
+        "performance"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "lsblk-all",
+        "pattern": "\\bcrypt\\b",
+        "true_match": "."
+      }
+    },
+    {
+      "name": "os.has_lvm",
+      "type": "bool",
+      "tags": [
+        "os",
+        "disk",
+        "inventory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "lsblk-all",
+        "pattern": "\\blvm\\b",
+        "true_match": "."
+      }
+    },
+    {
+      "name": "os.lvm.volumes",
+      "type": "enum",
+      "doc": "LVM logical volumes.",
+      "tags": [
+        "os",
+        "disk",
+        "inventory"
+      ],
+      "enum": {
+        "name": "lvm_lv",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "pattern": "^\\s{2}(\\S+)\\s+\\S+\\s+-wi",
+        "group": 1
+      }
+    }
+  ]
+}

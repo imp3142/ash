@@ -1,0 +1,243 @@
+{
+  "pack": "collection",
+  "description": "What this collection is: pt-stalk invocation, trigger, sampling interval, capture completeness.",
+  "features": [
+    {
+      "name": "collection.hostname",
+      "type": "string",
+      "doc": "Host the collection was taken on.",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-hostname",
+        "pattern": "^(\\S+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.trigger_function",
+      "type": "enum",
+      "doc": "pt-stalk --function: what was watched.",
+      "tags": [
+        "meta"
+      ],
+      "enum": {
+        "name": "pt_stalk_function",
+        "values": [
+          "status",
+          "processlist",
+          "other"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-trigger",
+        "pattern": "--function=(\\S*)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.trigger_variable",
+      "type": "string",
+      "doc": "pt-stalk --variable: the metric whose threshold fired the collect.",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-trigger",
+        "pattern": "--variable=(\\S+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.trigger_threshold",
+      "type": "numeric",
+      "doc": "pt-stalk --threshold.",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-trigger",
+        "pattern": "--threshold=([\\d.]+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.triggered_immediately",
+      "type": "bool",
+      "doc": "True when the collect was forced (pt-stalk --no-stalk), i.e. the threshold did not actually fire.",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-trigger",
+        "pattern": "collect triggered immediately",
+        "true_match": "triggered immediately"
+      }
+    },
+    {
+      "name": "collection.interval_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "Sampling interval; every counter rate is computed against it.",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-trigger",
+        "pattern": "--interval=([\\d.]+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.run_time_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "How long each iteration collected for.",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-trigger",
+        "pattern": "--run-time=(\\d+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.sleep_s",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-trigger",
+        "pattern": "--sleep=(\\d+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.iterations",
+      "type": "numeric",
+      "doc": "Number of pt-stalk iterations present in the directory.",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "*-trigger",
+        "state": "count"
+      }
+    },
+    {
+      "name": "collection.dest",
+      "type": "string",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-trigger",
+        "pattern": "--dest=(\\S+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.error_log_path",
+      "type": "string",
+      "doc": "Error log pt-stalk found, and therefore tailed into <ts>-log_error.",
+      "tags": [
+        "meta",
+        "mysql"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-output",
+        "pattern": "error log seems to be (\\S+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.collect_errors",
+      "type": "bool",
+      "doc": "True when pt-stalk's own collector logged errors: some captures in this directory are incomplete.",
+      "tags": [
+        "meta",
+        "quality"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "collect.err",
+        "state": "nonempty"
+      }
+    },
+    {
+      "name": "collection.mysqld_argv",
+      "type": "string",
+      "doc": "Full mysqld command line, including --defaults-file and --datadir.",
+      "tags": [
+        "meta",
+        "mysql"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "mysqld-instances",
+        "pattern": "(/\\S*mysqld\\s.*)$",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "collection.files",
+      "type": "numeric",
+      "doc": "Number of files in the collection.",
+      "tags": [
+        "meta"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "*",
+        "state": "count"
+      }
+    },
+    {
+      "name": "collection.captured_kinds",
+      "type": "enum",
+      "doc": "Lines pt-stalk logged while collecting.",
+      "tags": [
+        "meta"
+      ],
+      "enum": {
+        "name": "collect_log",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "bulk": true,
+      "source": {
+        "kind": "regex",
+        "file": "*-output",
+        "pattern": "^\\d{4}_\\d{2}_\\d{2}_\\d{2}_\\d{2}_\\d{2} (.+)$",
+        "group": 1
+      }
+    }
+  ]
+}

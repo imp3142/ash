@@ -1,0 +1,1133 @@
+{
+  "pack": "os-cpu",
+  "description": "CPU, run queue, scheduler and per-process CPU: mpstat, /proc/stat, vmstat, top, ps, pmap, lsof. Column indexes are positional because sysstat localises every header.",
+  "features": [
+    {
+      "name": "os.boot_time",
+      "type": "numeric",
+      "unit": "epoch_s",
+      "doc": "Kernel boot time, for computing uptime.",
+      "tags": [
+        "os",
+        "meta"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procstat",
+        "key": "btime",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.cpu.count",
+      "type": "numeric",
+      "unit": "cores",
+      "doc": "Virtual CPUs as reported in the sysstat banner.",
+      "tags": [
+        "os",
+        "cpu",
+        "capacity"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-mpstat",
+        "pattern": "\\((\\d+) CPU\\)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.cpu.gnice_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' niced guest time.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 9,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.guest_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' guest time.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 8,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.idle_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' idle time.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 10,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.iowait_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' time idle with an outstanding disk I/O -- the primary IO-saturation signal.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 4,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.irq_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' hard IRQ time.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 5,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.jiffies_idle",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "doc": "Cumulative /proc/stat idle jiffies; use .slope for jiffies/s.",
+      "tags": [
+        "os",
+        "cpu",
+        "procstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-procstat",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "cpu",
+        "field": 4
+      }
+    },
+    {
+      "name": "os.cpu.jiffies_iowait",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "doc": "Cumulative /proc/stat iowait jiffies; use .slope for jiffies/s.",
+      "tags": [
+        "os",
+        "cpu",
+        "procstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-procstat",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "cpu",
+        "field": 5
+      }
+    },
+    {
+      "name": "os.cpu.jiffies_irq",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "doc": "Cumulative /proc/stat irq jiffies; use .slope for jiffies/s.",
+      "tags": [
+        "os",
+        "cpu",
+        "procstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-procstat",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "cpu",
+        "field": 6
+      }
+    },
+    {
+      "name": "os.cpu.jiffies_nice",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "doc": "Cumulative /proc/stat nice jiffies; use .slope for jiffies/s.",
+      "tags": [
+        "os",
+        "cpu",
+        "procstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-procstat",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "cpu",
+        "field": 2
+      }
+    },
+    {
+      "name": "os.cpu.jiffies_softirq",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "doc": "Cumulative /proc/stat softirq jiffies; use .slope for jiffies/s.",
+      "tags": [
+        "os",
+        "cpu",
+        "procstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-procstat",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "cpu",
+        "field": 7
+      }
+    },
+    {
+      "name": "os.cpu.jiffies_steal",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "doc": "Cumulative /proc/stat steal jiffies; use .slope for jiffies/s.",
+      "tags": [
+        "os",
+        "cpu",
+        "procstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-procstat",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "cpu",
+        "field": 8
+      }
+    },
+    {
+      "name": "os.cpu.jiffies_system",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "doc": "Cumulative /proc/stat system jiffies; use .slope for jiffies/s.",
+      "tags": [
+        "os",
+        "cpu",
+        "procstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-procstat",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "cpu",
+        "field": 3
+      }
+    },
+    {
+      "name": "os.cpu.jiffies_user",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "doc": "Cumulative /proc/stat user jiffies; use .slope for jiffies/s.",
+      "tags": [
+        "os",
+        "cpu",
+        "procstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-procstat",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "cpu",
+        "field": 1
+      }
+    },
+    {
+      "name": "os.cpu.nice_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' niced user time.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 2,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.percpu_idle_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Per-core idle time; a single core pinned at 0 while the average looks fine means a single-threaded bottleneck.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat",
+        "imbalance"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "*",
+        "field": 10,
+        "skip": "\\ball\\b"
+      }
+    },
+    {
+      "name": "os.cpu.percpu_iowait_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "tags": [
+        "os",
+        "cpu",
+        "io",
+        "mpstat",
+        "imbalance"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "*",
+        "field": 4,
+        "skip": "\\ball\\b"
+      }
+    },
+    {
+      "name": "os.cpu.soft_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' soft IRQ time.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 6,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.steal_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' time stolen by the hypervisor -- non-zero means a noisy neighbour.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 7,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.sys_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' kernel time.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 3,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.usr_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mpstat 'all' user time.",
+      "tags": [
+        "os",
+        "cpu",
+        "mpstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 1,
+        "file": "*-mpstat",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all"
+      }
+    },
+    {
+      "name": "os.cpu.window_idle_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Idle time averaged over the whole collection window (mpstat's own summary).",
+      "tags": [
+        "os",
+        "cpu",
+        "summary"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-mpstat-overall",
+        "time": "clock",
+        "row_key_field": 0,
+        "row_key": "all",
+        "field": 10
+      }
+    },
+    {
+      "name": "os.load.15m",
+      "type": "timeseries",
+      "unit": "procs",
+      "doc": "15m load average, one point per top snapshot.",
+      "tags": [
+        "os",
+        "cpu",
+        "load",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-top",
+        "pattern": "load average:\\s*([\\d.,]+),\\s*([\\d.,]+),\\s*([\\d.,]+)",
+        "group": 3
+      }
+    },
+    {
+      "name": "os.load.1m",
+      "type": "timeseries",
+      "unit": "procs",
+      "doc": "1m load average, one point per top snapshot.",
+      "tags": [
+        "os",
+        "cpu",
+        "load",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-top",
+        "pattern": "load average:\\s*([\\d.,]+),\\s*([\\d.,]+),\\s*([\\d.,]+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.load.5m",
+      "type": "timeseries",
+      "unit": "procs",
+      "doc": "5m load average, one point per top snapshot.",
+      "tags": [
+        "os",
+        "cpu",
+        "load",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-top",
+        "pattern": "load average:\\s*([\\d.,]+),\\s*([\\d.,]+),\\s*([\\d.,]+)",
+        "group": 2
+      }
+    },
+    {
+      "name": "os.proc.count",
+      "type": "numeric",
+      "unit": "procs",
+      "doc": "Processes in the ps snapshot.",
+      "tags": [
+        "os",
+        "process"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-ps",
+        "time": "single",
+        "agg": "count",
+        "field": 1,
+        "skip": "^UID"
+      }
+    },
+    {
+      "name": "os.proc.mysqld_cpu_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mysqld %CPU from top (can exceed 100: it is summed over threads).",
+      "tags": [
+        "os",
+        "cpu",
+        "mysql",
+        "process"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-top",
+        "time": "delim",
+        "sample_delim": "^top - ",
+        "row_key_field": -1,
+        "row_key": "mysqld",
+        "field": -4
+      }
+    },
+    {
+      "name": "os.proc.mysqld_deleted_files",
+      "type": "numeric",
+      "unit": "fds",
+      "doc": "Deleted-but-open files held by mysqld: space that df counts but du cannot see.",
+      "tags": [
+        "os",
+        "mysql",
+        "fd",
+        "disk"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-lsof",
+        "time": "single",
+        "field": 1,
+        "agg": "count",
+        "require": "\\(deleted\\)"
+      }
+    },
+    {
+      "name": "os.proc.mysqld_mapped_kib",
+      "type": "numeric",
+      "unit": "KiB",
+      "doc": "Sum of mysqld's mappings from pmap.",
+      "tags": [
+        "os",
+        "memory",
+        "mysql",
+        "process"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-pmap",
+        "time": "single",
+        "field": 1,
+        "agg": "sum",
+        "require": "^[0-9a-f]{8,}"
+      }
+    },
+    {
+      "name": "os.proc.mysqld_mappings",
+      "type": "numeric",
+      "unit": "mappings",
+      "doc": "Number of mysqld VMAs; compare against vm.max_map_count.",
+      "tags": [
+        "os",
+        "memory",
+        "mysql",
+        "process"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-pmap",
+        "time": "single",
+        "field": 1,
+        "agg": "count",
+        "require": "^[0-9a-f]{8,}"
+      }
+    },
+    {
+      "name": "os.proc.mysqld_mem_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "mysqld %MEM from top.",
+      "tags": [
+        "os",
+        "memory",
+        "mysql",
+        "process"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-top",
+        "time": "delim",
+        "sample_delim": "^top - ",
+        "row_key_field": -1,
+        "row_key": "mysqld",
+        "field": -3
+      }
+    },
+    {
+      "name": "os.proc.mysqld_open_files",
+      "type": "numeric",
+      "unit": "fds",
+      "doc": "Open file descriptors of mysqld from lsof; compare against the nofile ulimit.",
+      "tags": [
+        "os",
+        "mysql",
+        "fd",
+        "limits"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-lsof",
+        "time": "single",
+        "field": 1,
+        "agg": "count",
+        "skip": "^COMMAND"
+      }
+    },
+    {
+      "name": "os.proc.mysqld_pmap_rss_kib",
+      "type": "numeric",
+      "unit": "KiB",
+      "doc": "Sum of resident pages across mysqld's mappings.",
+      "tags": [
+        "os",
+        "memory",
+        "mysql",
+        "process"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-pmap",
+        "time": "single",
+        "field": 2,
+        "agg": "sum",
+        "require": "^[0-9a-f]{8,}"
+      }
+    },
+    {
+      "name": "os.proc.mysqld_rss_kib",
+      "type": "numeric",
+      "unit": "KiB",
+      "doc": "Resident set size of the mysqld process from ps (always KiB, unlike top's suffixed column).",
+      "tags": [
+        "os",
+        "memory",
+        "mysql",
+        "process"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-ps",
+        "time": "single",
+        "row_key_field": -1,
+        "row_key": "*",
+        "field": 5,
+        "require": "mysqld\\b",
+        "agg": "max"
+      }
+    },
+    {
+      "name": "os.proc.mysqld_size_pages",
+      "type": "numeric",
+      "unit": "pages",
+      "doc": "ps SZ: virtual size of the mysqld process in pages (multiply by the page size for bytes).",
+      "tags": [
+        "os",
+        "memory",
+        "mysql",
+        "process"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-ps",
+        "time": "single",
+        "field": 4,
+        "require": "mysqld\\b",
+        "agg": "max"
+      }
+    },
+    {
+      "name": "os.sched.context_switches",
+      "type": "timeseries",
+      "unit": "switches",
+      "doc": "Cumulative context switches; .slope is switches/s and a classic thread-thrash signal.",
+      "tags": [
+        "os",
+        "cpu",
+        "sched",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procstat",
+        "key": "ctxt",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.sched.forks",
+      "type": "timeseries",
+      "unit": "forks",
+      "doc": "Cumulative process creations; .slope is forks/s.",
+      "tags": [
+        "os",
+        "sched",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procstat",
+        "key": "processes",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.sched.interrupts",
+      "type": "timeseries",
+      "unit": "interrupts",
+      "doc": "Cumulative interrupts; .slope is IRQ/s.",
+      "tags": [
+        "os",
+        "cpu",
+        "irq",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procstat",
+        "key": "intr",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.sched.procs_blocked",
+      "type": "timeseries",
+      "unit": "procs",
+      "doc": "Processes blocked on I/O (D state) at sample time -- IO saturation.",
+      "tags": [
+        "os",
+        "sched",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procstat",
+        "key": "procs_blocked",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.sched.procs_running",
+      "type": "timeseries",
+      "unit": "procs",
+      "doc": "Runnable processes at sample time.",
+      "tags": [
+        "os",
+        "sched",
+        "saturation"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procstat",
+        "key": "procs_running",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.uptime_human",
+      "type": "string",
+      "doc": "Uptime as top prints it.",
+      "tags": [
+        "os",
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-top",
+        "pattern": "up\\s+(.+?),\\s+\\d+ user",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.vmstat.blocked",
+      "type": "timeseries",
+      "unit": "procs",
+      "doc": "vmstat b: processes in uninterruptible sleep.",
+      "tags": [
+        "os",
+        "vmstat",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 1,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.blocks_in",
+      "type": "timeseries",
+      "unit": "blocks/s",
+      "doc": "vmstat bi: blocks read from devices.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 8,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.blocks_out",
+      "type": "timeseries",
+      "unit": "blocks/s",
+      "doc": "vmstat bo: blocks written to devices.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 9,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.buffers",
+      "type": "timeseries",
+      "unit": "KiB",
+      "doc": "vmstat buff.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 4,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.cache",
+      "type": "timeseries",
+      "unit": "KiB",
+      "doc": "vmstat cache.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 5,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.context_switches",
+      "type": "timeseries",
+      "unit": "per_s",
+      "doc": "vmstat cs.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 11,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.cpu_idle_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "vmstat id.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 14,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.cpu_iowait_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "vmstat wa.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 15,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.cpu_steal_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "vmstat st.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 16,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.cpu_sys_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "vmstat sy.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 13,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.cpu_user_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "vmstat us.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 12,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.free",
+      "type": "timeseries",
+      "unit": "KiB",
+      "doc": "vmstat free.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 3,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.interrupts",
+      "type": "timeseries",
+      "unit": "per_s",
+      "doc": "vmstat in.",
+      "tags": [
+        "os",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 10,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.runnable",
+      "type": "timeseries",
+      "unit": "procs",
+      "doc": "vmstat r: processes waiting for CPU.",
+      "tags": [
+        "os",
+        "vmstat",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 0,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.swap_in",
+      "type": "timeseries",
+      "unit": "KiB/s",
+      "doc": "vmstat si: memory swapped in -- non-zero means real swap pressure.",
+      "tags": [
+        "os",
+        "vmstat",
+        "memory"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 6,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.swap_out",
+      "type": "timeseries",
+      "unit": "KiB/s",
+      "doc": "vmstat so: memory swapped out.",
+      "tags": [
+        "os",
+        "vmstat",
+        "memory"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 7,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    },
+    {
+      "name": "os.vmstat.swap_used",
+      "type": "timeseries",
+      "unit": "KiB",
+      "doc": "vmstat swpd.",
+      "tags": [
+        "os",
+        "vmstat",
+        "memory"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 2,
+        "file": "*-vmstat",
+        "time": "row",
+        "require": "^\\s*\\d+\\s",
+        "skip_first": true
+      }
+    }
+  ]
+}

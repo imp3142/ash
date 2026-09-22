@@ -1,0 +1,1375 @@
+{
+  "pack": "os-memory",
+  "description": "Memory, reclaim, swap, NUMA, slab: /proc/meminfo, /proc/vmstat, numastat, slabinfo, /proc/interrupts.",
+  "features": [
+    {
+      "name": "os.mem.total_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Installed RAM.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "capacity"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "MemTotal",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.free_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Truly free RAM.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "MemFree",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.available_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "RAM available without swapping -- the number to alert on.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "saturation"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "MemAvailable",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.buffers_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Buffers.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Buffers",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.cached_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Page cache.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Cached",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.swap_cached_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo SwapCached.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "swap"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "SwapCached",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.active_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Active.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Active",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.inactive_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Inactive.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Inactive",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.active_anon_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Anonymous pages in active use -- mostly the buffer pool.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Active(anon)",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.inactive_anon_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Inactive(anon).",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Inactive(anon)",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.active_file_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Active(file).",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Active(file)",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.inactive_file_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Inactive(file).",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Inactive(file)",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.unevictable_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Unevictable.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Unevictable",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.mlocked_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Locked pages; large values point at memlock/huge pages.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Mlocked",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.swap_total_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo SwapTotal.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "swap",
+        "capacity"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "SwapTotal",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.swap_free_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo SwapFree.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "swap"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "SwapFree",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.dirty_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Dirty page cache awaiting writeback; spikes stall fsync.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "io"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Dirty",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.writeback_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Pages under writeback right now.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "io"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Writeback",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.anon_pages_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo AnonPages.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "AnonPages",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.mapped_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Mapped.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Mapped",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.shmem_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Shmem.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Shmem",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.slab_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Kernel slab total.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "kernel"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Slab",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.slab_reclaimable_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo SReclaimable.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "kernel"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "SReclaimable",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.slab_unreclaimable_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Unreclaimable slab; growth here is a kernel/driver leak.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "kernel"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "SUnreclaim",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.kernel_stack_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Scales with thread count.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "kernel"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "KernelStack",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.page_tables_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Large without huge pages on big buffer pools.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "kernel"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "PageTables",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.commit_limit_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo CommitLimit.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "overcommit"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "CommitLimit",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.committed_as_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Total address space committed; compare with CommitLimit.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "overcommit"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Committed_AS",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.vmalloc_used_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo VmallocUsed.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "kernel"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "VmallocUsed",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.hardware_corrupted_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Non-zero means failing DIMMs.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "hardware"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "HardwareCorrupted",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.anon_huge_pages_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "THP actually in use.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "thp"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "AnonHugePages",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.shmem_huge_pages_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo ShmemHugePages.",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "thp"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "ShmemHugePages",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.huge_pages_total",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "/proc/meminfo HugePages_Total.",
+      "tags": [
+        "os",
+        "memory",
+        "hugepages"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "HugePages_Total",
+        "value_field": 1,
+        "scale": 1
+      }
+    },
+    {
+      "name": "os.mem.huge_pages_free",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "/proc/meminfo HugePages_Free.",
+      "tags": [
+        "os",
+        "memory",
+        "hugepages"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "HugePages_Free",
+        "value_field": 1,
+        "scale": 1
+      }
+    },
+    {
+      "name": "os.mem.huge_pages_reserved",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "/proc/meminfo HugePages_Rsvd.",
+      "tags": [
+        "os",
+        "memory",
+        "hugepages"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "HugePages_Rsvd",
+        "value_field": 1,
+        "scale": 1
+      }
+    },
+    {
+      "name": "os.mem.huge_page_size_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "/proc/meminfo Hugepagesize.",
+      "tags": [
+        "os",
+        "memory",
+        "hugepages"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "Hugepagesize",
+        "value_field": 1,
+        "scale": 1024
+      }
+    },
+    {
+      "name": "os.mem.meminfo",
+      "type": "timeseries",
+      "doc": "Every /proc/meminfo key as its own series (raw kB, unscaled).",
+      "tags": [
+        "os",
+        "memory",
+        "meminfo",
+        "bulk"
+      ],
+      "bulk": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-meminfo",
+        "key": "*",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.pages_in",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages read from block devices.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pgpgin",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.pages_out",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages written to block devices.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pgpgout",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.swap_pages_in",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages swapped in -- any non-zero rate hurts MySQL latency.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "swap",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pswpin",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.swap_pages_out",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages swapped out.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "swap",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pswpout",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.page_faults",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Minor+major faults.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pgfault",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.major_page_faults",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Faults that needed disk I/O.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "io",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pgmajfault",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.scan_kswapd",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages scanned by kswapd: background reclaim.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "reclaim"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pgscan_kswapd",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.steal_kswapd",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages reclaimed by kswapd.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "reclaim"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pgsteal_kswapd",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.scan_direct",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages scanned in direct reclaim -- allocation stalls in process context.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "reclaim",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pgscan_direct",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.steal_direct",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages reclaimed in direct reclaim.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "reclaim",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "pgsteal_direct",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.compaction_stalls",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "Allocations stalled waiting for compaction; classic THP symptom.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "thp",
+        "reclaim"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "compact_stall",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.thp_fault_alloc",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "THP allocated on fault.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "thp"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "thp_fault_alloc",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.thp_collapse_alloc",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "THP built by khugepaged.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "thp"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "thp_collapse_alloc",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.oom_kills",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "OOM killer invocations.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "oom",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "oom_kill",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.nr_dirty_pages",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "io"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "nr_dirty",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.nr_writeback_pages",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "io"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "nr_writeback",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.nr_free_pages",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "nr_free_pages",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.nr_mlock_pages",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "nr_mlock",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.numa_hit",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Allocations satisfied from the preferred node.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "numa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "numa_hit",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.numa_miss",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Allocations that fell back to another node.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "numa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "numa_miss",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.numa_foreign",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "numa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "numa_foreign",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.workingset_refault_file",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Page cache thrash: pages re-read shortly after eviction.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "reclaim",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "workingset_refault_file",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.allocstalls",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "Direct-reclaim stalls per zone (allocstall_dma32, allocstall_normal, ...).",
+      "tags": [
+        "os",
+        "memory",
+        "reclaim",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "allocstall*",
+        "value_field": 1,
+        "instanced": true
+      }
+    },
+    {
+      "name": "os.mem.procvmstat",
+      "type": "timeseries",
+      "doc": "Every /proc/vmstat counter as its own series.",
+      "tags": [
+        "os",
+        "memory",
+        "vmstat",
+        "bulk"
+      ],
+      "bulk": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-procvmstat",
+        "key": "*",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.numa.numa_hit",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "numastat numa_hit, summed over the nodes present in the file.",
+      "tags": [
+        "os",
+        "memory",
+        "numa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-numastat",
+        "key": "numa_hit",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.numa.numa_miss",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "numastat numa_miss, summed over the nodes present in the file.",
+      "tags": [
+        "os",
+        "memory",
+        "numa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-numastat",
+        "key": "numa_miss",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.numa.numa_foreign",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "numastat numa_foreign, summed over the nodes present in the file.",
+      "tags": [
+        "os",
+        "memory",
+        "numa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-numastat",
+        "key": "numa_foreign",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.numa.interleave_hit",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "numastat interleave_hit, summed over the nodes present in the file.",
+      "tags": [
+        "os",
+        "memory",
+        "numa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-numastat",
+        "key": "interleave_hit",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.numa.local_node",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "numastat local_node, summed over the nodes present in the file.",
+      "tags": [
+        "os",
+        "memory",
+        "numa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-numastat",
+        "key": "local_node",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.numa.other_node",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "numastat other_node, summed over the nodes present in the file.",
+      "tags": [
+        "os",
+        "memory",
+        "numa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-numastat",
+        "key": "other_node",
+        "value_field": 1
+      }
+    },
+    {
+      "name": "os.mem.slab_objs.dentry",
+      "type": "timeseries",
+      "unit": "objects",
+      "doc": "Allocated objects in the dentry slab cache.",
+      "tags": [
+        "os",
+        "memory",
+        "kernel",
+        "slab"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-slabinfo",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "dentry",
+        "field": 2
+      }
+    },
+    {
+      "name": "os.mem.slab_objs.inode_cache",
+      "type": "timeseries",
+      "unit": "objects",
+      "doc": "Allocated objects in the inode_cache slab cache.",
+      "tags": [
+        "os",
+        "memory",
+        "kernel",
+        "slab"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-slabinfo",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "inode_cache",
+        "field": 2
+      }
+    },
+    {
+      "name": "os.mem.slab_objs.buffer_head",
+      "type": "timeseries",
+      "unit": "objects",
+      "doc": "Allocated objects in the buffer_head slab cache.",
+      "tags": [
+        "os",
+        "memory",
+        "kernel",
+        "slab"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-slabinfo",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "buffer_head",
+        "field": 2
+      }
+    },
+    {
+      "name": "os.mem.slab_objs.kmalloc-1k",
+      "type": "timeseries",
+      "unit": "objects",
+      "doc": "Allocated objects in the kmalloc-1k slab cache.",
+      "tags": [
+        "os",
+        "memory",
+        "kernel",
+        "slab"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-slabinfo",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "kmalloc-1k",
+        "field": 2
+      }
+    },
+    {
+      "name": "os.mem.slab_objs",
+      "type": "timeseries",
+      "unit": "objects",
+      "doc": "Allocated objects for every slab cache.",
+      "tags": [
+        "os",
+        "memory",
+        "kernel",
+        "slab",
+        "bulk"
+      ],
+      "bulk": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-slabinfo",
+        "time": "ts_line",
+        "row_key_field": 0,
+        "row_key": "*",
+        "field": 2
+      }
+    },
+    {
+      "name": "os.irq.nvme_interrupts",
+      "type": "timeseries",
+      "unit": "interrupts",
+      "doc": "Interrupts delivered by NVMe queues, summed over every CPU and queue.",
+      "tags": [
+        "os",
+        "irq",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-interrupts",
+        "time": "ts_line",
+        "require": "nvme",
+        "agg": "sum",
+        "reduce": "sum",
+        "field": 1,
+        "field_to": -1
+      }
+    }
+  ]
+}

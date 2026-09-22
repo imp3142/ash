@@ -1,0 +1,759 @@
+{
+  "pack": "mysql-locking",
+  "description": "information_schema.INNODB_TRX, SHOW ENGINE INNODB MUTEX and pt-stalk's blocking-transaction query. Newer pt-stalk versions collect all three; between them they answer \"who is blocking whom, for how long, and which InnoDB subsystem is contended\" -- which the status counters can only hint at.",
+  "features": [
+    {
+      "name": "mysql.trx.open_count",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions open inside InnoDB at each snapshot, from information_schema.INNODB_TRX. Unlike the transaction list in SHOW ENGINE INNODB STATUS this is never truncated, so on a busy server it is the reliable source.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "count"
+      }
+    },
+    {
+      "name": "mysql.trx.running_count",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions actually executing.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "count",
+        "where": [
+          {
+            "field": "trx_state",
+            "op": "eq",
+            "value": "RUNNING"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.lock_wait_count",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions blocked on a row lock. This is the direct count, measured per snapshot -- the clearest statement that threads are queued behind each other rather than behind hardware.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "locking",
+        "contention",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "count",
+        "where": [
+          {
+            "field": "trx_state",
+            "op": "eq",
+            "value": "LOCK WAIT"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.oldest_age_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Age of the oldest open transaction, from trx_started against the snapshot's own timestamp. A transaction left open holds a read view, which holds back purge, which grows the undo log and slows every read of the affected rows.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "anomaly",
+        "purge"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "age_max",
+        "agg_field": "trx_started"
+      }
+    },
+    {
+      "name": "mysql.trx.mean_age_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Mean age of the open transactions: distinguishes one forgotten transaction from a workload that holds them all open too long.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "purge"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "age_avg",
+        "agg_field": "trx_started"
+      }
+    },
+    {
+      "name": "mysql.trx.longest_wait_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "How long the longest-blocked transaction has been waiting for its lock.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "locking",
+        "contention"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "age_max",
+        "agg_field": "trx_wait_started"
+      }
+    },
+    {
+      "name": "mysql.trx.max_rows_locked",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Rows locked by the greediest transaction. A statement locking far more rows than it modifies is scanning under a lock.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "locking"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "max",
+        "agg_field": "trx_rows_locked"
+      }
+    },
+    {
+      "name": "mysql.trx.total_rows_locked",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Rows locked across all open transactions.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "locking"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "sum",
+        "agg_field": "trx_rows_locked"
+      }
+    },
+    {
+      "name": "mysql.trx.max_rows_modified",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Rows changed by the largest transaction: how much work a rollback would have to undo.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "max",
+        "agg_field": "trx_rows_modified"
+      }
+    },
+    {
+      "name": "mysql.trx.max_weight",
+      "type": "timeseries",
+      "unit": "weight",
+      "doc": "Largest transaction weight -- InnoDB's own measure of size, and what it uses to pick a deadlock victim.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "locking"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "max",
+        "agg_field": "trx_weight"
+      }
+    },
+    {
+      "name": "mysql.trx.max_lock_structs",
+      "type": "timeseries",
+      "unit": "structs",
+      "doc": "Lock structures held by one transaction.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "locking",
+        "memory"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "max",
+        "agg_field": "trx_lock_structs"
+      }
+    },
+    {
+      "name": "mysql.trx.total_lock_memory_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Memory InnoDB is holding for lock structures.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "locking",
+        "memory"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "sum",
+        "agg_field": "trx_lock_memory_bytes"
+      }
+    },
+    {
+      "name": "mysql.trx.max_tables_locked",
+      "type": "timeseries",
+      "unit": "tables",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "locking"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "max",
+        "agg_field": "trx_tables_locked"
+      }
+    },
+    {
+      "name": "mysql.trx.max_concurrency_tickets",
+      "type": "timeseries",
+      "unit": "tickets",
+      "doc": "Remaining InnoDB concurrency tickets; relevant only when innodb_thread_concurrency is set.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "max",
+        "agg_field": "trx_concurrency_tickets"
+      }
+    },
+    {
+      "name": "mysql.trx.read_only_count",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions InnoDB has marked read-only, which skip much of the transactional bookkeeping.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "count",
+        "where": [
+          {
+            "field": "trx_is_read_only",
+            "op": "eq",
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.autocommit_non_locking_count",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Single-statement autocommit selects, which are the cheapest kind.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "count",
+        "where": [
+          {
+            "field": "trx_autocommit_non_locking",
+            "op": "eq",
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.states_observed",
+      "type": "enum",
+      "doc": "Transaction states seen. LOCK WAIT anywhere in the collection means contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "locking"
+      ],
+      "enum": {
+        "name": "innodb_trx_state",
+        "values": [
+          "RUNNING",
+          "LOCK WAIT",
+          "ROLLING BACK",
+          "COMMITTING"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "distinct",
+        "agg_field": "trx_state"
+      }
+    },
+    {
+      "name": "mysql.trx.isolation_levels_observed",
+      "type": "enum",
+      "doc": "Isolation levels actually in use, which need not match the global variable.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "transactions"
+      ],
+      "enum": {
+        "name": "innodb_trx_isolation",
+        "values": [
+          "READ UNCOMMITTED",
+          "READ COMMITTED",
+          "REPEATABLE READ",
+          "SERIALIZABLE"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "distinct",
+        "agg_field": "trx_isolation_level"
+      }
+    },
+    {
+      "name": "mysql.trx.operation_states",
+      "type": "enum",
+      "doc": "What the transactions were doing inside InnoDB: 'starting index read', 'fetching rows', 'waiting for handler commit'.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "internals"
+      ],
+      "enum": {
+        "name": "innodb_trx_operation",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "distinct",
+        "agg_field": "trx_operation_state"
+      }
+    },
+    {
+      "name": "mysql.trx.has_foreign_key_error",
+      "type": "bool",
+      "doc": "A transaction recorded a foreign key error.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "schema",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "any",
+        "where": [
+          {
+            "field": "trx_last_foreign_key_error",
+            "op": "present"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.unique_checks_disabled",
+      "type": "bool",
+      "doc": "A transaction ran with unique checks off -- a bulk-load setting that silently permits duplicates if it is left on in normal operation.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "schema",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "any",
+        "where": [
+          {
+            "field": "trx_unique_checks",
+            "op": "eq",
+            "value": "0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.foreign_key_checks_disabled",
+      "type": "bool",
+      "doc": "A transaction ran with foreign key checks off.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "schema",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "any",
+        "where": [
+          {
+            "field": "trx_foreign_key_checks",
+            "op": "eq",
+            "value": "0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.queries",
+      "type": "enum",
+      "doc": "Statement text of the open transactions. Evidence, but treat it as customer data.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "workload"
+      ],
+      "enum": {
+        "name": "trx_query",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "bulk": true,
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "distinct",
+        "agg_field": "trx_query",
+        "where": [
+          {
+            "field": "trx_query",
+            "op": "present"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.thread_ids",
+      "type": "enum",
+      "doc": "Connection ids holding transactions, for cross-referencing the processlist.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "transactions"
+      ],
+      "enum": {
+        "name": "trx_thread_id",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "bulk": true,
+      "source": {
+        "kind": "record",
+        "file": "*-transactions",
+        "agg": "distinct",
+        "agg_field": "trx_mysql_thread_id"
+      }
+    },
+    {
+      "name": "mysql.innodb.mutex_waits_total",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "Total OS waits across every InnoDB mutex and rw-lock instance, from SHOW ENGINE INNODB MUTEX. Cumulative, so the interesting quantity is its derivative: .slope is waits/s.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "contention"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "regex",
+        "file": "*-mutex-status[12]",
+        "pattern": "waits=(\\d+)",
+        "group": 1,
+        "mode": "sum"
+      }
+    },
+    {
+      "name": "mysql.innodb.mutex_waits_hottest",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "Waits on the single most contended lock instance.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "contention"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "regex",
+        "file": "*-mutex-status[12]",
+        "pattern": "waits=(\\d+)",
+        "group": 1,
+        "mode": "max"
+      }
+    },
+    {
+      "name": "mysql.innodb.mutex_instances",
+      "type": "numeric",
+      "unit": "instances",
+      "doc": "Lock instances InnoDB reported waits for. SHOW ENGINE INNODB MUTEX lists only those with non-zero waits, so this is a count of contended locks, not of locks.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-mutex-status[12]",
+        "pattern": "waits=\\d+",
+        "mode": "count"
+      }
+    },
+    {
+      "name": "mysql.innodb.mutex_hotspots",
+      "type": "enum",
+      "doc": "Source locations of the contended locks: dict0dict.cc is the data dictionary, fil0fil.cc the tablespace layer, buf0buf.cc the buffer pool, log0 the redo log, trx0purge.cc purge. Which file appears tells you which subsystem is the bottleneck, and it is the one piece of evidence that names it directly.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "contention"
+      ],
+      "enum": {
+        "name": "innodb_mutex_location",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-mutex-status[12]",
+        "pattern": "^\\S+\\t(?:sum )?(?:rwlock|mutex): (\\S+)",
+        "group": 1,
+        "skip": "^Type\\tName\\tStatus"
+      }
+    },
+    {
+      "name": "mysql.innodb.mutex_types",
+      "type": "enum",
+      "doc": "Lock subsystems reported.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency"
+      ],
+      "enum": {
+        "name": "innodb_mutex_type",
+        "values": [
+          "InnoDB"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-mutex-status[12]",
+        "pattern": "^(\\S+)\\t",
+        "group": 1,
+        "skip": "^Type\\tName\\tStatus"
+      }
+    },
+    {
+      "name": "mysql.locks.blocking_thread_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads that are blocking others, from pt-stalk's blocking-transaction query. One row per blocker, with how many waiters it has behind it.",
+      "tags": [
+        "mysql",
+        "locking",
+        "contention",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-lock-waits",
+        "agg": "count"
+      }
+    },
+    {
+      "name": "mysql.locks.max_waiters",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Waiters queued behind the worst single blocker: the width of the pile-up.",
+      "tags": [
+        "mysql",
+        "locking",
+        "contention",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-lock-waits",
+        "agg": "max",
+        "agg_field": "num_waiters"
+      }
+    },
+    {
+      "name": "mysql.locks.total_waiters",
+      "type": "timeseries",
+      "unit": "threads",
+      "tags": [
+        "mysql",
+        "locking",
+        "contention"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-lock-waits",
+        "agg": "sum",
+        "agg_field": "num_waiters"
+      }
+    },
+    {
+      "name": "mysql.locks.max_wait_time_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Longest time any thread has been waiting for a lock held by a blocker.",
+      "tags": [
+        "mysql",
+        "locking",
+        "contention",
+        "latency"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-lock-waits",
+        "agg": "max",
+        "agg_field": "max_wait_time"
+      }
+    },
+    {
+      "name": "mysql.locks.max_idle_in_trx_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Longest a blocking thread has sat idle inside its transaction. Non-zero is the signature of the worst kind of blocker: an application that opened a transaction and went away, holding locks while doing nothing.",
+      "tags": [
+        "mysql",
+        "locking",
+        "contention",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-lock-waits",
+        "agg": "max",
+        "agg_field": "idle_in_trx"
+      }
+    },
+    {
+      "name": "mysql.locks.blockers",
+      "type": "enum",
+      "doc": "Who is blocking, as pt-stalk describes it: thread id and client host.",
+      "tags": [
+        "mysql",
+        "locking",
+        "contention"
+      ],
+      "enum": {
+        "name": "lock_blocker",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "bulk": true,
+      "source": {
+        "kind": "record",
+        "file": "*-lock-waits",
+        "agg": "distinct",
+        "agg_field": "who_blocks"
+      }
+    },
+    {
+      "name": "collection.lock_collection_skipped",
+      "type": "numeric",
+      "unit": "iterations",
+      "doc": "Times pt-stalk skipped its lock snapshot because the previous one had not finished. The lock series has gaps wherever this happened, and on a heavily contended server that is most of them -- which is itself evidence, and a reason not to trust the lock counts as a complete picture.",
+      "tags": [
+        "meta",
+        "quality",
+        "locking"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-lock-waits",
+        "pattern": "Lock collection already running",
+        "mode": "count"
+      }
+    }
+  ]
+}

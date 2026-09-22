@@ -1,0 +1,417 @@
+{
+  "pack": "config",
+  "description": "Configuration and sizing: instance size, durability, observability, kernel tuning, limits and security. These classify the ground the incident happened on rather than the incident itself.",
+  "classifiers": [
+    {
+      "name": "config.instance_size",
+      "title": "Instance Size",
+      "doc": "The host's overall size class, taken as the weaker of its CPU and memory size classes. \"Large instance\" and \"small instance\" are useful classifications precisely because so many thresholds and defaults depend on them, and because the same symptom means different things at each end of the range.",
+      "tags": [
+        "sizing",
+        "inventory",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "size",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "micro",
+              "when": "min({@cpu.capacity.micro}, {@memory.capacity.micro})"
+            },
+            {
+              "name": "small",
+              "when": "min({@cpu.capacity.small}, {@memory.capacity.small})"
+            },
+            {
+              "name": "medium",
+              "when": "min({@cpu.capacity.medium}, {@memory.capacity.medium})"
+            },
+            {
+              "name": "large",
+              "when": "min({@cpu.capacity.large}, {@memory.capacity.large})"
+            },
+            {
+              "name": "very_large",
+              "when": "min({@cpu.capacity.very_large}, {@memory.capacity.very_large})"
+            },
+            {
+              "name": "unbalanced",
+              "doc": "CPU and memory are provisioned at very different scales, so one of them will be the limit long before the other.",
+              "when": "probor(min({@cpu.capacity.very_large}, probor({@memory.capacity.small}, {@memory.capacity.micro})), min({@cpu.capacity.large}, {@memory.capacity.micro}), min(probor({@cpu.capacity.micro}, {@cpu.capacity.small}), probor({@memory.capacity.large}, {@memory.capacity.very_large})))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.memory_ratio",
+      "title": "Memory Per CPU",
+      "doc": "GiB of RAM per virtual CPU. Database instances are usually provisioned around 4-8 GiB per core; far below that and the buffer pool cannot cover the concurrency the CPUs invite.",
+      "tags": [
+        "sizing",
+        "inventory"
+      ],
+      "metric": "({os.mem.total_bytes.last} / 1073741824) / max(1, {os.cpu.virtual})",
+      "unit": "GiB/cpu",
+      "groups": [
+        {
+          "name": "ratio",
+          "modifiers": [
+            {
+              "name": "cpu_heavy",
+              "down": [
+                1.5,
+                3
+              ]
+            },
+            {
+              "name": "balanced",
+              "band": [
+                1.5,
+                3,
+                10,
+                16
+              ]
+            },
+            {
+              "name": "memory_heavy",
+              "up": [
+                10,
+                24
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.observability",
+      "title": "Observability Posture",
+      "doc": "Whether the instrumentation needed to diagnose this server is switched on. A collection taken with performance_schema off and the slow log disabled is missing most of its MySQL-side evidence, and saying so early is worth more than guessing later.",
+      "tags": [
+        "config",
+        "observability",
+        "quality"
+      ],
+      "groups": [
+        {
+          "name": "posture",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "well_instrumented",
+              "when": "min({mysql.var.performance_schema}, {mysql.var.slow_query_log})"
+            },
+            {
+              "name": "performance_schema_off",
+              "doc": "No processlist detail, no lock instrumentation, no wait events.",
+              "when": "fnot({mysql.var.performance_schema})"
+            },
+            {
+              "name": "slow_log_off",
+              "when": "fnot({mysql.var.slow_query_log})"
+            },
+            {
+              "name": "slow_log_threshold_high",
+              "doc": "long_query_time is set high enough to hide most of what matters.",
+              "when": "ramp({mysql.var.long_query_time}, 2, 10)"
+            },
+            {
+              "name": "general_log_on",
+              "doc": "The general log is a performance problem in its own right.",
+              "when": "{mysql.var.general_log}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.durability_posture",
+      "title": "Durability Posture",
+      "doc": "The whole durability picture: InnoDB redo, the binary log, and the doublewrite buffer.",
+      "tags": [
+        "config",
+        "durability"
+      ],
+      "groups": [
+        {
+          "name": "posture",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "fully_durable",
+              "when": "min({@innodb.durability.fully_durable}, {mysql.var.innodb_doublewrite})"
+            },
+            {
+              "name": "relaxed",
+              "when": "probor({@innodb.durability.relaxed}, {@innodb.durability.redo_durable_only}, {@innodb.durability.binlog_durable_only})"
+            },
+            {
+              "name": "unsafe",
+              "doc": "A crash can leave the data files inconsistent or lose committed transactions.",
+              "when": "probor({@innodb.durability.volatile}, fnot({mysql.var.innodb_doublewrite}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.kernel_tuning",
+      "title": "Kernel Tuning",
+      "doc": "Whether the host-level settings that matter for a database have been touched: swappiness, THP, the I/O scheduler and NUMA reclaim. Untuned defaults are not a fault, but they are the first thing to rule out when the symptoms are stalls rather than throughput.",
+      "tags": [
+        "config",
+        "tuning",
+        "os"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "tuned",
+              "when": "min({@memory.swappiness.tuned_for_database}, {@memory.thp.disabled})"
+            },
+            {
+              "name": "defaults",
+              "when": "min({@memory.swappiness.kernel_default}, {@memory.thp.enabled})"
+            },
+            {
+              "name": "thp_risk",
+              "when": "{@memory.thp.enabled}"
+            },
+            {
+              "name": "swappiness_risk",
+              "when": "{@memory.swappiness.aggressive}"
+            },
+            {
+              "name": "numa_reclaim_risk",
+              "doc": "zone_reclaim_mode on a NUMA host causes pathological reclaim for a large buffer pool.",
+              "when": "min(ramp({os.sysctl.vm.zone_reclaim_mode}, 0, 1), ramp({os.numa_nodes}, 1, 2))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.limits_headroom",
+      "title": "Limits Headroom",
+      "doc": "How close the server is to the limits that stop it working: open files, process address-space mappings, and the accept queue. These do not degrade -- they fail.",
+      "tags": [
+        "config",
+        "limits",
+        "risk"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "file_limit_tight",
+              "when": "ramp({mysql.status.Open_files.max} / max(1, {mysql.var.open_files_limit}), 0.6, 0.95)"
+            },
+            {
+              "name": "map_count_tight",
+              "when": "ramp({os.mem.mappings_vs_limit}, 0.5, 0.9)"
+            },
+            {
+              "name": "backlog_capped_by_kernel",
+              "doc": "back_log is larger than net.core.somaxconn, so the kernel silently caps it.",
+              "when": "ramp({mysql.var.back_log} / max(1, {os.sysctl.net.core.somaxconn}), 1, 1.5)"
+            },
+            {
+              "name": "aio_limit_tight",
+              "when": "ramp(({mysql.var.innodb_read_io_threads} + {mysql.var.innodb_write_io_threads}) * 256 / max(1, {os.sysctl.fs.aio-max-nr}), 0.5, 0.9)"
+            },
+            {
+              "name": "comfortable",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.security_posture",
+      "title": "Security Posture",
+      "doc": "Accounts without passwords, accounts usable from anywhere, and whether transport encryption is required. Not a performance matter, but it is a standard finding and costs nothing to extract.",
+      "tags": [
+        "config",
+        "security"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "passwordless_accounts",
+              "when": "ramp({mysql.users_without_password}, 0, 1)"
+            },
+            {
+              "name": "wildcard_host_accounts",
+              "when": "ramp({mysql.users_wildcard_host}, 0, 1)"
+            },
+            {
+              "name": "tls_not_required",
+              "when": "fnot({mysql.var.require_secure_transport})"
+            },
+            {
+              "name": "local_infile_on",
+              "when": "{mysql.var.local_infile}"
+            },
+            {
+              "name": "skip_grant_tables",
+              "doc": "Authentication is disabled in the configuration file.",
+              "when": "{mysql.cnf.has_skip_grant_tables}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.dns_dependency",
+      "title": "DNS Dependency",
+      "doc": "Whether skip_name_resolve is off. With it off, every new connection does a reverse DNS lookup, and a slow resolver turns into connection latency that looks like a database problem.",
+      "tags": [
+        "config",
+        "connections",
+        "tuning"
+      ],
+      "metric": "fnot({mysql.var.skip_name_resolve})",
+      "groups": [
+        {
+          "name": "state",
+          "modifiers": [
+            {
+              "name": "resolved_by_ip",
+              "eq": 0
+            },
+            {
+              "name": "reverse_dns_per_connection",
+              "doc": "Connection latency depends on the resolver.",
+              "eq": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.thread_handling",
+      "title": "Thread Handling",
+      "doc": "One thread per connection, or a thread pool. A pool changes how concurrency saturates: queueing moves from the scheduler into MySQL, and Threads_running stops being the whole story.",
+      "tags": [
+        "config",
+        "concurrency"
+      ],
+      "groups": [
+        {
+          "name": "mode",
+          "from": "mysql.var.thread_handling",
+          "modifiers": [
+            {
+              "name": "one_thread_per_connection",
+              "match": [
+                "(?i)one-thread-per-connection"
+              ]
+            },
+            {
+              "name": "thread_pool",
+              "match": [
+                "(?i)pool-of-threads"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.table_cache_sizing",
+      "title": "Table Cache Sizing",
+      "doc": "table_open_cache against how many tables are actually open. Undersized, it evicts under load; oversized on a huge schema it costs memory and dictionary work.",
+      "tags": [
+        "config",
+        "table_cache",
+        "sizing"
+      ],
+      "metric": "{mysql.status.Open_tables.max} / max(1, {mysql.var.table_open_cache})",
+      "unit": "ratio",
+      "groups": [
+        {
+          "name": "fit",
+          "modifiers": [
+            {
+              "name": "spacious",
+              "down": [
+                0.3,
+                0.6
+              ]
+            },
+            {
+              "name": "adequate",
+              "band": [
+                0.3,
+                0.6,
+                0.9,
+                0.98
+              ]
+            },
+            {
+              "name": "at_capacity",
+              "doc": "The cache is full; opens will evict.",
+              "up": [
+                0.9,
+                1.0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.tmpdir_placement",
+      "title": "Temporary Directory Placement",
+      "doc": "Where tmpdir points. On-disk temporary tables and filesorts land there, so a tmpdir on the same volume as the tablespaces means one reporting query can steal the I/O every write needs. A tmpfs tmpdir is fast but bounded by RAM. A path matching none of these classes is reported as placement:none rather than guessed at; resolve it against the datadir by hand.",
+      "tags": [
+        "config",
+        "disk",
+        "tmp"
+      ],
+      "groups": [
+        {
+          "name": "placement",
+          "from": "mysql.var.tmpdir",
+          "modifiers": [
+            {
+              "name": "tmpfs_or_ram",
+              "match": [
+                "^/dev/shm",
+                "^/run"
+              ],
+              "doc": "Backed by RAM: fast, and a large temporary table can exhaust it."
+            },
+            {
+              "name": "system_tmp",
+              "match": [
+                "^/tmp",
+                "^/var/tmp"
+              ]
+            },
+            {
+              "name": "alongside_data",
+              "match": [
+                "(?i)(/data|/mysql|/sandbox|/var/lib/mysql)"
+              ],
+              "doc": "Almost certainly the same device as the datadir."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

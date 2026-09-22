@@ -1,0 +1,1464 @@
+{
+  "pack": "mysql-status-extra",
+  "description": "Status counters and variables a Percona engineer reaches for that the core packs did not carry: the Percona Server InnoDB instrumentation (purge age, LSN positions, AHI and dictionary memory), the 5.6/5.7 query cache, statement-lifecycle counters, and the optimiser, purge, spin and observability settings that explain why a server behaves the way it does.",
+  "features": [
+    {
+      "name": "mysql.status.Innodb_purge_trx_id_age",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transaction ids between the newest transaction and the purge view (Percona Server). This is the purge lag stated directly, and unlike the history list length it is not confounded by how much undo each transaction generated.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "purge",
+        "anomaly"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_purge_trx_id_age"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_purge_view_trx_id_age",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Age of the oldest read view holding purge back (Percona Server): how far behind the readers are.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "purge"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_purge_view_trx_id_age"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_current_row_locks",
+      "type": "timeseries",
+      "unit": "locks",
+      "doc": "Row locks held right now (Percona Server). A gauge, so its maximum is the peak lock footprint.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "locking",
+        "contention"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_current_row_locks"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_checkpoint_max_age",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Redo capacity before InnoDB must checkpoint synchronously (Percona Server).",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "redo",
+        "checkpoint"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_checkpoint_max_age"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_lsn_current",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Current log sequence number (Percona Server); its slope is the redo generation rate.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "redo"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_lsn_current"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_lsn_flushed",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "How far the redo log has been flushed to disk (Percona Server). Its distance from Innodb_lsn_current is redo written but not yet durable.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "redo",
+        "durability"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_lsn_flushed"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_lsn_last_checkpoint",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "LSN of the last checkpoint (Percona Server).",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "redo",
+        "checkpoint"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_lsn_last_checkpoint"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_mem_adaptive_hash",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Memory the adaptive hash index occupies (Percona Server). It is taken from the buffer pool, so a large AHI is pool the data does not get.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "memory",
+        "ahi"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_mem_adaptive_hash"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_mem_dictionary",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Data dictionary cache size (Percona Server). Grows with open tables and partitions.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "memory"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_mem_dictionary"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_master_thread_active_loops",
+      "type": "timeseries",
+      "unit": "loops",
+      "doc": "Master thread loops that found work to do; with the idle count it shows how busy InnoDB's background work actually is.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "internals"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_master_thread_active_loops"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_master_thread_idle_loops",
+      "type": "timeseries",
+      "unit": "loops",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "internals"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_master_thread_idle_loops"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_pages_LRU_flushed",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages flushed from the LRU tail rather than the flush list. LRU flushing means a thread needed a free page and had to write one out first, which is a query-visible cost.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_pages_LRU_flushed"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_pages_made_young",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_pages_made_young"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_pages_made_not_young",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_pages_made_not_young"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_ibuf_merges",
+      "type": "timeseries",
+      "unit": "merges",
+      "doc": "Change buffer merges (Percona Server).",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "change_buffer"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_ibuf_merges"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_ibuf_merged_inserts",
+      "type": "timeseries",
+      "unit": "records",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "change_buffer"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_ibuf_merged_inserts"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_ibuf_size",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Change buffer size in pages. A large backlog lengthens shutdown and crash recovery.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "change_buffer"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_ibuf_size"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_truncated_status_writes",
+      "type": "timeseries",
+      "unit": "writes",
+      "doc": "Times InnoDB had to truncate its own status output. Non-zero means the transaction list was too long to print, so anything read from it is a sample rather than the whole picture.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "quality"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_truncated_status_writes"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_pages0_read",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_pages0_read"
+      }
+    },
+    {
+      "name": "mysql.status.Qcache_hits",
+      "type": "timeseries",
+      "unit": "hits",
+      "doc": "Query cache hits. On any server with concurrent writes the query cache mutex usually costs more than the cache saves, which is why it was removed in 8.0 -- but on 5.7 it is still there to be found switched on.",
+      "tags": [
+        "mysql",
+        "status",
+        "qcache",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Qcache_hits"
+      }
+    },
+    {
+      "name": "mysql.status.Qcache_inserts",
+      "type": "timeseries",
+      "unit": "inserts",
+      "tags": [
+        "mysql",
+        "status",
+        "qcache"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Qcache_inserts"
+      }
+    },
+    {
+      "name": "mysql.status.Qcache_not_cached",
+      "type": "timeseries",
+      "unit": "queries",
+      "tags": [
+        "mysql",
+        "status",
+        "qcache"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Qcache_not_cached"
+      }
+    },
+    {
+      "name": "mysql.status.Qcache_lowmem_prunes",
+      "type": "timeseries",
+      "unit": "prunes",
+      "doc": "Queries evicted because the cache was full. A high rate means the cache is churning rather than serving.",
+      "tags": [
+        "mysql",
+        "status",
+        "qcache"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Qcache_lowmem_prunes"
+      }
+    },
+    {
+      "name": "mysql.status.Qcache_queries_in_cache",
+      "type": "timeseries",
+      "unit": "queries",
+      "tags": [
+        "mysql",
+        "status",
+        "qcache"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Qcache_queries_in_cache"
+      }
+    },
+    {
+      "name": "mysql.status.Qcache_free_memory",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "status",
+        "qcache"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Qcache_free_memory"
+      }
+    },
+    {
+      "name": "mysql.status.Qcache_free_blocks",
+      "type": "timeseries",
+      "unit": "blocks",
+      "doc": "Free blocks in the cache. Many free blocks beside little free memory is fragmentation.",
+      "tags": [
+        "mysql",
+        "status",
+        "qcache"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Qcache_free_blocks"
+      }
+    },
+    {
+      "name": "mysql.status.Qcache_total_blocks",
+      "type": "timeseries",
+      "unit": "blocks",
+      "tags": [
+        "mysql",
+        "status",
+        "qcache"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Qcache_total_blocks"
+      }
+    },
+    {
+      "name": "mysql.status.Com_stmt_reprepare",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Prepared statements that had to be reprepared. A sustained rate means metadata keeps changing underneath the application -- a DDL loop, or a table being rebuilt repeatedly.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload",
+        "anomaly"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_stmt_reprepare"
+      }
+    },
+    {
+      "name": "mysql.status.Opened_files",
+      "type": "timeseries",
+      "unit": "files",
+      "doc": "Cumulative file opens. A high rate alongside table cache evictions means the server is reopening the same files continually.",
+      "tags": [
+        "mysql",
+        "status",
+        "fd",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Opened_files"
+      }
+    },
+    {
+      "name": "mysql.status.Slow_launch_threads",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads that took longer than slow_launch_time to create. Non-zero points at the host being unable to create threads promptly, not at MySQL.",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "anomaly"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Slow_launch_threads"
+      }
+    },
+    {
+      "name": "mysql.status.Max_execution_time_exceeded",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Statements killed for exceeding max_execution_time. Evidence that the timeout is doing work, and that queries are reaching it.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload",
+        "latency"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Max_execution_time_exceeded"
+      }
+    },
+    {
+      "name": "mysql.status.Com_xa_start",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "XA transactions started. A prepared XA transaction left behind blocks purge indefinitely and survives restarts, which makes it one of the more puzzling causes of a growing history list.",
+      "tags": [
+        "mysql",
+        "status",
+        "transactions",
+        "xa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_xa_start"
+      }
+    },
+    {
+      "name": "mysql.status.Com_xa_commit",
+      "type": "timeseries",
+      "unit": "statements",
+      "tags": [
+        "mysql",
+        "status",
+        "transactions",
+        "xa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_xa_commit"
+      }
+    },
+    {
+      "name": "mysql.status.Com_xa_rollback",
+      "type": "timeseries",
+      "unit": "statements",
+      "tags": [
+        "mysql",
+        "status",
+        "transactions",
+        "xa"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_xa_rollback"
+      }
+    },
+    {
+      "name": "mysql.status.Com_lock_instance",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "LOCK INSTANCE FOR BACKUP calls (8.0). Present means a backup tool is coordinating with the server rather than taking a global read lock.",
+      "tags": [
+        "mysql",
+        "status",
+        "backup",
+        "locking"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_lock_instance"
+      }
+    },
+    {
+      "name": "mysql.status.Com_change_db",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "USE statements. A very high rate usually means a connection pool switching schemas per query.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_change_db"
+      }
+    },
+    {
+      "name": "mysql.status.Key_blocks_used",
+      "type": "timeseries",
+      "unit": "blocks",
+      "tags": [
+        "mysql",
+        "status",
+        "myisam"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Key_blocks_used"
+      }
+    },
+    {
+      "name": "mysql.status.Table_open_cache_triggers_hits",
+      "type": "timeseries",
+      "unit": "lookups",
+      "tags": [
+        "mysql",
+        "status",
+        "table_cache"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Table_open_cache_triggers_hits"
+      }
+    },
+    {
+      "name": "mysql.status.Table_open_cache_triggers_misses",
+      "type": "timeseries",
+      "unit": "lookups",
+      "tags": [
+        "mysql",
+        "status",
+        "table_cache"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Table_open_cache_triggers_misses"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_page_cleaners",
+      "type": "numeric",
+      "unit": "threads",
+      "doc": "Page cleaner threads. One cleaner cannot keep up with a large multi-instance buffer pool, and the symptom is a rising checkpoint age with idle storage.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_page_cleaners"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_buffer_pool_dump_at_shutdown",
+      "type": "bool",
+      "doc": "Whether the pool is saved at shutdown. Without it every restart starts cold, which explains read I/O that has nothing to do with the workload.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_buffer_pool_dump_at_shutdown"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_buffer_pool_load_at_startup",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_buffer_pool_load_at_startup"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_buffer_pool_dump_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "How much of the pool is saved. The default of 25% on a large pool still means a mostly cold start.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "buffer_pool",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_buffer_pool_dump_pct"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_max_purge_lag",
+      "type": "numeric",
+      "unit": "transactions",
+      "doc": "History list length at which InnoDB starts delaying DML to let purge catch up. Zero means never, so the undo log can grow without bound.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "purge",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_max_purge_lag"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_max_purge_lag_delay",
+      "type": "numeric",
+      "unit": "us",
+      "doc": "Ceiling on that delay.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "purge",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_max_purge_lag_delay"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_purge_batch_size",
+      "type": "numeric",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "purge"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_purge_batch_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_spin_wait_delay",
+      "type": "numeric",
+      "doc": "How long a thread spins before parking on a mutex. Raising it trades CPU for fewer OS waits and is a standard response to mutex contention on a wide machine.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "concurrency",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_spin_wait_delay"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_sync_spin_loops",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "concurrency",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_sync_spin_loops"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_sync_array_size",
+      "type": "numeric",
+      "doc": "Shards of the OS wait array. The default of 1 serialises waiters on a very concurrent server.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "concurrency",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_sync_array_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_commit_concurrency",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_commit_concurrency"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_concurrency_tickets",
+      "type": "numeric",
+      "doc": "How much work a thread may do inside InnoDB before it has to requeue. Only relevant when innodb_thread_concurrency is non-zero.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_concurrency_tickets"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_adaptive_flushing_lwm",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_adaptive_flushing_lwm"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_flush_sync",
+      "type": "bool",
+      "doc": "When on, InnoDB ignores innodb_io_capacity during a synchronous flush -- which is what makes a checkpoint stall saturate the device.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_flush_sync"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_read_ahead_threshold",
+      "type": "numeric",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "io",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_read_ahead_threshold"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_thread_sleep_delay",
+      "type": "numeric",
+      "unit": "us",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_thread_sleep_delay"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_status_output_locks",
+      "type": "bool",
+      "doc": "Whether SHOW ENGINE INNODB STATUS prints lock detail. When off, the transaction list has no RECORD LOCKS lines at all -- so the absence of lock evidence in a collection may be a configuration fact rather than a finding.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "observability",
+        "quality"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_status_output_locks"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_status_output",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_status_output"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_checksum_algorithm",
+      "type": "enum",
+      "doc": "Page checksum algorithm. A mismatch with how the files were written is a startup failure, and 'none' removes the corruption detection the error log would otherwise give you.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "durability"
+      ],
+      "enum": {
+        "name": "innodb_checksum_algorithm",
+        "values": [
+          "crc32",
+          "strict_crc32",
+          "innodb",
+          "strict_innodb",
+          "none",
+          "strict_none"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_checksum_algorithm"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_undo_tablespaces",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "purge"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_undo_tablespaces"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_max_undo_log_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "purge"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_max_undo_log_size"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_stats_auto_recalc",
+      "type": "bool",
+      "doc": "Automatic statistics recalculation. Off means the optimiser works from whatever was last computed, which is a common cause of a plan that changed for no visible reason.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "optimizer"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_stats_auto_recalc"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_stats_sample_pages",
+      "type": "numeric",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "optimizer"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_stats_sample_pages"
+      }
+    },
+    {
+      "name": "mysql.var.innodb_stats_persistent_sample_pages",
+      "type": "numeric",
+      "unit": "pages",
+      "doc": "Pages sampled when computing persistent statistics. The default of 20 is too few for a large table with skewed data, and the resulting cardinality error shows up as a wrong index choice.",
+      "tags": [
+        "mysql",
+        "variable",
+        "innodb",
+        "optimizer"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "innodb_stats_persistent_sample_pages"
+      }
+    },
+    {
+      "name": "mysql.var.table_open_cache_instances",
+      "type": "numeric",
+      "doc": "Shards of the table cache. One instance serialises table opens across all connections.",
+      "tags": [
+        "mysql",
+        "variable",
+        "table_cache",
+        "concurrency",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "table_open_cache_instances"
+      }
+    },
+    {
+      "name": "mysql.var.query_cache_type",
+      "type": "enum",
+      "doc": "Query cache mode (5.7 and earlier). ON with concurrent writes serialises commits on the query cache mutex, which is why the feature was removed in 8.0.",
+      "tags": [
+        "mysql",
+        "variable",
+        "qcache",
+        "tuning"
+      ],
+      "enum": {
+        "name": "query_cache_type",
+        "values": [
+          "0",
+          "1",
+          "2",
+          "OFF",
+          "ON",
+          "DEMAND"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "query_cache_type"
+      }
+    },
+    {
+      "name": "mysql.var.query_cache_limit",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "qcache"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "query_cache_limit"
+      }
+    },
+    {
+      "name": "mysql.var.query_cache_min_res_unit",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "qcache"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "query_cache_min_res_unit"
+      }
+    },
+    {
+      "name": "mysql.var.eq_range_index_dive_limit",
+      "type": "numeric",
+      "doc": "Above this many equality ranges the optimiser stops diving into the index and uses statistics instead. A large IN list crossing the limit is a classic cause of a plan that flips.",
+      "tags": [
+        "mysql",
+        "variable",
+        "optimizer",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "eq_range_index_dive_limit"
+      }
+    },
+    {
+      "name": "mysql.var.range_optimizer_max_mem_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Memory the range optimiser may use before giving up and choosing a full scan.",
+      "tags": [
+        "mysql",
+        "variable",
+        "optimizer",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "range_optimizer_max_mem_size"
+      }
+    },
+    {
+      "name": "mysql.var.optimizer_switch",
+      "type": "string",
+      "doc": "Full optimiser switch string. Comparing it against the default is how a plan regression after an upgrade is usually explained.",
+      "tags": [
+        "mysql",
+        "variable",
+        "optimizer",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "optimizer_switch"
+      }
+    },
+    {
+      "name": "mysql.var.max_seeks_for_key",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "variable",
+        "optimizer"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "max_seeks_for_key"
+      }
+    },
+    {
+      "name": "mysql.var.log_output",
+      "type": "enum",
+      "doc": "Where the slow and general logs go. TABLE writes them into mysql.slow_log, which is a table the server has to insert into on the hot path.",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability",
+        "tuning"
+      ],
+      "enum": {
+        "name": "log_output",
+        "values": [
+          "FILE",
+          "TABLE",
+          "NONE",
+          "FILE,TABLE"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_output"
+      }
+    },
+    {
+      "name": "mysql.var.min_examined_row_limit",
+      "type": "numeric",
+      "unit": "rows",
+      "doc": "Statements examining fewer rows than this never reach the slow log however long they took, which is a common reason a slow query is missing from it.",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "min_examined_row_limit"
+      }
+    },
+    {
+      "name": "mysql.var.log_throttle_queries_not_using_indexes",
+      "type": "numeric",
+      "unit": "per_minute",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_throttle_queries_not_using_indexes"
+      }
+    },
+    {
+      "name": "mysql.var.slow_launch_time",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "variable",
+        "connections"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "slow_launch_time"
+      }
+    },
+    {
+      "name": "mysql.var.net_buffer_length",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "variable",
+        "net"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "net_buffer_length"
+      }
+    },
+    {
+      "name": "mysql.var.default_tmp_storage_engine",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "tmp"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "default_tmp_storage_engine"
+      }
+    },
+    {
+      "name": "mysql.var.big_tables",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "tmp"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "big_tables"
+      }
+    },
+    {
+      "name": "mysql.var.slave_pending_jobs_size_max",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Memory a parallel applier may queue. Too small and the applier stalls waiting for room.",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication",
+        "tuning"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "slave_pending_jobs_size_max"
+      }
+    },
+    {
+      "name": "mysql.var.slave_net_timeout",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "How long a replica waits before deciding the connection is dead. The default of 60 seconds means a network blip costs a minute of lag.",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication",
+        "net"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "slave_net_timeout"
+      }
+    },
+    {
+      "name": "mysql.var.rpl_semi_sync_slave_enabled",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication",
+        "durability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "rpl_semi_sync_slave_enabled"
+      }
+    },
+    {
+      "name": "mysql.var.binlog_rows_query_log_events",
+      "type": "bool",
+      "doc": "Whether the original statement is written alongside row events. Off makes binlog forensics much harder after the fact.",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog",
+        "observability"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "binlog_rows_query_log_events"
+      }
+    },
+    {
+      "name": "mysql.var.gtid_purged",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "gtid_purged"
+      }
+    }
+  ]
+}

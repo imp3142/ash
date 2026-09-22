@@ -1,0 +1,1274 @@
+{
+  "pack": "memory",
+  "description": "Memory, reclaim, swap, NUMA and MySQL's share of it. Levels are shares of installed RAM rather than absolute bytes, and availability is measured with MemAvailable rather than free.",
+  "classifiers": [
+    {
+      "name": "memory.background_reclaim",
+      "title": "Background Reclaim",
+      "doc": "kswapd scan rate. Background reclaim is normal on a host with a full page cache; it becomes interesting when it runs continuously, which means the watermarks are permanently under pressure.",
+      "tags": [
+        "memory",
+        "reclaim"
+      ],
+      "metric": "{os.mem.scan_kswapd.diff}",
+      "unit": "pages/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                1,
+                50
+              ]
+            },
+            {
+              "name": "active",
+              "band": [
+                1,
+                50,
+                5000,
+                20000
+              ]
+            },
+            {
+              "name": "continuous",
+              "up": [
+                5000,
+                50000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.buffer_pool_sizing",
+      "title": "Buffer Pool Sizing",
+      "doc": "innodb_buffer_pool_size as a share of host RAM. The familiar 70-80% guidance assumes a dedicated server; on a shared host, or one with many connections and large per-thread buffers, the same ratio is how hosts get OOM-killed. Read together with memory.mysqld_footprint.",
+      "tags": [
+        "memory",
+        "innodb",
+        "sizing"
+      ],
+      "metric": "{os.mem.buffer_pool_pct_of_ram}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "tiny",
+              "doc": "A default or untouched configuration: almost all reads will miss.",
+              "down": [
+                5,
+                15
+              ]
+            },
+            {
+              "name": "conservative",
+              "band": [
+                5,
+                15,
+                45,
+                60
+              ]
+            },
+            {
+              "name": "balanced",
+              "band": [
+                45,
+                60,
+                75,
+                82
+              ]
+            },
+            {
+              "name": "aggressive",
+              "band": [
+                75,
+                82,
+                88,
+                93
+              ]
+            },
+            {
+              "name": "oversubscribed",
+              "doc": "Little room left for per-thread buffers, the OS and the page cache.",
+              "up": [
+                88,
+                95
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.capacity",
+      "title": "Memory Capacity",
+      "doc": "How much RAM the host has. Together with cpu.capacity this is the \"small instance / large instance\" classification, and it sets the scale for every buffer pool judgement.",
+      "tags": [
+        "memory",
+        "sizing",
+        "inventory"
+      ],
+      "metric": "{os.mem.total_bytes.last} / 1073741824",
+      "unit": "GiB",
+      "groups": [
+        {
+          "name": "size",
+          "modifiers": [
+            {
+              "name": "micro",
+              "doc": "Under 4 GiB: the buffer pool competes directly with the OS.",
+              "down": [
+                2,
+                4
+              ]
+            },
+            {
+              "name": "small",
+              "band": [
+                2,
+                4,
+                16,
+                24
+              ]
+            },
+            {
+              "name": "medium",
+              "band": [
+                16,
+                24,
+                64,
+                96
+              ]
+            },
+            {
+              "name": "large",
+              "band": [
+                64,
+                96,
+                256,
+                384
+              ]
+            },
+            {
+              "name": "very_large",
+              "up": [
+                256,
+                512
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.commit_ratio",
+      "title": "Memory Overcommit",
+      "doc": "Committed address space against the commit limit. Relevant when vm.overcommit_memory is 2, where crossing the limit makes allocations fail outright.",
+      "tags": [
+        "memory",
+        "overcommit"
+      ],
+      "metric": "100 * {os.mem.committed_as_bytes.max} / max(1, {os.mem.commit_limit_bytes.last})",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                50,
+                80
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                50,
+                80,
+                100,
+                120
+              ]
+            },
+            {
+              "name": "overcommitted",
+              "up": [
+                100,
+                150
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.compaction_pressure",
+      "title": "Compaction Pressure",
+      "doc": "Rate at which allocations entered direct compaction (/proc/vmstat compact_stall). This is the measurable symptom of a transparent-huge-page stall: compaction runs in the allocating thread's context, so the pause lands inside a query with nothing in the database's own metrics to explain it. THP being enabled is only a precondition -- this is the evidence that it is actually costing anything.",
+      "tags": [
+        "memory",
+        "thp",
+        "reclaim",
+        "stall",
+        "saturation"
+      ],
+      "metric": "{os.mem.compaction_stalls.diff}",
+      "unit": "stalls/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.01,
+                0.1
+              ]
+            },
+            {
+              "name": "occasional",
+              "band": [
+                0.01,
+                0.1,
+                5,
+                20
+              ]
+            },
+            {
+              "name": "frequent",
+              "up": [
+                5,
+                50
+              ],
+              "doc": "Allocations are entering compaction many times a second; every one is a stall."
+            }
+          ]
+        },
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 0.0,
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.dirty_pressure",
+      "title": "Dirty Page Pressure",
+      "doc": "Peak dirty page cache as a share of the vm.dirty_ratio ceiling. At the ceiling, writers are throttled synchronously and every fsync queues behind the flush -- a stall the database cannot see the cause of.",
+      "tags": [
+        "memory",
+        "io",
+        "saturation"
+      ],
+      "metric": "100 * {os.mem.dirty_bytes.max} / max(1, {os.mem.total_bytes.last} * {os.sysctl.vm.dirty_ratio} / 100)",
+      "unit": "percent of ceiling",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                10,
+                25
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                10,
+                25,
+                50,
+                70
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                50,
+                70,
+                85,
+                95
+              ]
+            },
+            {
+              "name": "at_ceiling",
+              "doc": "Writers are being throttled by the kernel.",
+              "up": [
+                85,
+                100
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.major_faults",
+      "title": "Major Fault Rate",
+      "doc": "Page faults that required disk I/O, per second. For a database this is usually either the binary being paged in after a restart, or the buffer pool being swapped out.",
+      "tags": [
+        "memory",
+        "io"
+      ],
+      "metric": "{os.mem.major_page_faults.diff}",
+      "unit": "faults/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                5
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.5,
+                5,
+                100,
+                500
+              ]
+            },
+            {
+              "name": "high",
+              "up": [
+                100,
+                2000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.mysqld_footprint",
+      "title": "MySQL Memory Footprint",
+      "doc": "mysqld resident memory as a share of host RAM. The number to compare against the configured buffer pool: a large gap is per-thread buffers, the dictionary cache or an allocator that is not returning memory.",
+      "tags": [
+        "memory",
+        "mysql",
+        "sizing"
+      ],
+      "metric": "{os.mem.mysqld_rss_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "small",
+              "down": [
+                10,
+                25
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                10,
+                25,
+                55,
+                70
+              ]
+            },
+            {
+              "name": "large",
+              "band": [
+                55,
+                70,
+                85,
+                92
+              ]
+            },
+            {
+              "name": "dominant",
+              "up": [
+                85,
+                95
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.mysqld_overhead",
+      "title": "MySQL Memory Overhead",
+      "doc": "Resident memory beyond the buffer pool, relative to the pool. Everything else MySQL allocates lives here: sort and join buffers per thread, the data dictionary, performance_schema, and allocator slack. A ratio well above 1 on a large pool usually means per-thread buffers are oversized.",
+      "tags": [
+        "memory",
+        "mysql",
+        "sizing"
+      ],
+      "metric": "max(0, {os.proc.mysqld_rss_kib} * 1024 - {mysql.var.innodb_buffer_pool_size}) / max(1, {mysql.var.innodb_buffer_pool_size})",
+      "unit": "ratio",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "minimal",
+              "down": [
+                0.15,
+                0.4
+              ]
+            },
+            {
+              "name": "normal",
+              "band": [
+                0.15,
+                0.4,
+                1.0,
+                1.5
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                1.0,
+                1.5,
+                3,
+                5
+              ]
+            },
+            {
+              "name": "dominant",
+              "doc": "More memory outside the pool than in it: look at the per-thread buffer settings and the connection count.",
+              "up": [
+                3,
+                8
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.numa_locality",
+      "title": "NUMA Locality",
+      "doc": "Share of allocations that missed their preferred node. Sustained misses on a multi-node host mean memory is being served across the interconnect.",
+      "tags": [
+        "memory",
+        "numa"
+      ],
+      "metric": "100 * {os.mem.numa_miss.diff} / max(1, {os.mem.numa_hit.diff} + {os.mem.numa_miss.diff})",
+      "unit": "percent",
+      "applies_when": "{os.numa_nodes} > 1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "local",
+              "down": [
+                1,
+                5
+              ]
+            },
+            {
+              "name": "some_remote",
+              "band": [
+                1,
+                5,
+                20,
+                40
+              ]
+            },
+            {
+              "name": "mostly_remote",
+              "up": [
+                20,
+                50
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.numa_topology",
+      "title": "NUMA Topology",
+      "doc": "Number of NUMA nodes. On a multi-node host an uninterleaved buffer pool can be allocated almost entirely on one node, leaving that node under memory pressure while the other is idle.",
+      "tags": [
+        "memory",
+        "numa",
+        "inventory"
+      ],
+      "metric": "{os.numa_nodes}",
+      "unit": "nodes",
+      "groups": [
+        {
+          "name": "topology",
+          "modifiers": [
+            {
+              "name": "single_node",
+              "doc": "NUMA placement cannot be the problem.",
+              "eq": 1
+            },
+            {
+              "name": "multi_node",
+              "doc": "innodb_numa_interleave and vm.zone_reclaim_mode both matter here.",
+              "up": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.oom_risk",
+      "title": "OOM Risk",
+      "doc": "Composite risk of the OOM killer intervening, combining how little memory is available with the overcommit position, the absence of swap and any evidence that it has already happened. Built with fuzzy operators over other classifiers, which is how a composite classification stays readable.",
+      "tags": [
+        "memory",
+        "oom",
+        "risk",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "risk",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "evidence_found",
+              "doc": "An OOM kill is recorded in dmesg, /proc/vmstat or the MySQL error log.",
+              "when": "max({os.dmesg.oom_kill}, min(1, {os.mem.oom_kills.delta}), {mysql.errorlog.has_oom})"
+            },
+            {
+              "name": "imminent",
+              "when": "min({@memory.utilization.critical}, probor({@memory.commit_ratio.overcommitted}, {@memory.swap_configured.none}))"
+            },
+            {
+              "name": "elevated",
+              "when": "min(probor({@memory.utilization.tight}, {@memory.per_thread_exposure.exceeds_ram}), fnot({@memory.swap_activity.heavy}))"
+            },
+            {
+              "name": "low",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.overcommit_policy",
+      "title": "Overcommit Policy",
+      "doc": "vm.overcommit_memory: 0 heuristic, 1 always, 2 never (strict accounting).",
+      "tags": [
+        "memory",
+        "overcommit",
+        "config"
+      ],
+      "metric": "{os.sysctl.vm.overcommit_memory}",
+      "groups": [
+        {
+          "name": "policy",
+          "modifiers": [
+            {
+              "name": "heuristic",
+              "eq": 0
+            },
+            {
+              "name": "always_overcommit",
+              "eq": 1
+            },
+            {
+              "name": "strict",
+              "doc": "Allocations fail rather than overcommit; a large buffer pool needs the ratio raised.",
+              "eq": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.page_cache_thrash",
+      "title": "Page Cache Thrash",
+      "doc": "Pages re-read shortly after being evicted (workingset refaults). This distinguishes a page cache that is merely full from one that is too small for the working set -- the latter costs real I/O.",
+      "tags": [
+        "memory",
+        "reclaim",
+        "io"
+      ],
+      "metric": "{os.mem.workingset_refault_file.diff}",
+      "unit": "pages/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                1,
+                20
+              ]
+            },
+            {
+              "name": "mild",
+              "band": [
+                1,
+                20,
+                500,
+                2000
+              ]
+            },
+            {
+              "name": "severe",
+              "up": [
+                500,
+                10000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.per_thread_exposure",
+      "title": "Per-Thread Buffer Exposure",
+      "doc": "Worst-case per-thread buffer allocation across max_connections, as a share of RAM. A theoretical ceiling rather than a measurement, but it is the arithmetic behind most MySQL OOM incidents: nobody multiplies sort_buffer_size by max_connections until after the host dies.",
+      "tags": [
+        "memory",
+        "sizing",
+        "risk"
+      ],
+      "metric": "100 * {mysql.var.max_connections} * ({mysql.var.sort_buffer_size} + {mysql.var.join_buffer_size} + {mysql.var.read_buffer_size} + {mysql.var.read_rnd_buffer_size} + {mysql.var.thread_stack} + {mysql.var.binlog_cache_size}) / max(1, {os.mem.total_bytes.last})",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "safe",
+              "down": [
+                15,
+                35
+              ]
+            },
+            {
+              "name": "noticeable",
+              "band": [
+                15,
+                35,
+                75,
+                100
+              ]
+            },
+            {
+              "name": "exceeds_ram",
+              "doc": "If every connection used its buffers at once, the host would be out of memory.",
+              "up": [
+                75,
+                150
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.pressure",
+      "title": "Memory Pressure",
+      "doc": "Composite: is this host short of memory in a way that is costing the database time? Combines utilization with the three symptoms that make shortage expensive -- swapping, direct reclaim and major faults -- rather than trusting any single one.",
+      "tags": [
+        "memory",
+        "saturation",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "level",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "severe",
+              "when": "probor(min({@memory.utilization.critical}, {@memory.swap_activity.moderate}), {@memory.swap_activity.heavy}, {@memory.reclaim_pressure.heavy})"
+            },
+            {
+              "name": "moderate",
+              "when": "probor(min({@memory.utilization.tight}, {@memory.reclaim_pressure.light}), {@memory.swap_activity.light}, {@memory.page_cache_thrash.severe})"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.reclaim_pressure",
+      "title": "Reclaim Pressure",
+      "doc": "Pages scanned in direct reclaim per second. Direct reclaim happens in the allocating thread, so unlike kswapd's background work it stalls the query that asked for memory. Any sustained rate here explains latency spikes that no database metric accounts for.",
+      "tags": [
+        "memory",
+        "reclaim",
+        "saturation"
+      ],
+      "metric": "{os.mem.scan_direct.diff}",
+      "unit": "pages/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                1,
+                10
+              ]
+            },
+            {
+              "name": "light",
+              "band": [
+                1,
+                10,
+                1000,
+                5000
+              ]
+            },
+            {
+              "name": "heavy",
+              "up": [
+                1000,
+                20000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 0.0,
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.slab_footprint",
+      "title": "Kernel Slab Footprint",
+      "doc": "Kernel slab caches as a share of RAM. Large and growing unreclaimable slab is a kernel or driver leak, and it is memory the database will never get back.",
+      "tags": [
+        "memory",
+        "kernel"
+      ],
+      "metric": "100 * {os.mem.slab_bytes} / max(1, {os.mem.total_bytes.last})",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                3,
+                8
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                3,
+                8,
+                15,
+                25
+              ]
+            },
+            {
+              "name": "high",
+              "up": [
+                15,
+                30
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.swap_activity",
+      "title": "Swap Activity",
+      "doc": "Pages moved in or out of swap per second. This, not swap occupancy, is what hurts: a page fault served from disk turns a microsecond memory access into a millisecond one, and MySQL holds mutexes across memory accesses.",
+      "tags": [
+        "memory",
+        "swap",
+        "saturation"
+      ],
+      "metric": "{os.mem.swap_pages_in.diff} + {os.mem.swap_pages_out.diff}",
+      "unit": "pages/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "light",
+              "band": [
+                0.5,
+                2,
+                50,
+                200
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                50,
+                200,
+                1000,
+                4000
+              ]
+            },
+            {
+              "name": "heavy",
+              "doc": "Sustained swapping at this rate makes latency unpredictable.",
+              "up": [
+                1000,
+                8000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 0.0,
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.swap_configured",
+      "title": "Swap Configuration",
+      "doc": "Whether swap exists and how much. Swap is not harmful in itself; having none removes the OOM killer's only alternative, and having a lot invites multi-second stalls.",
+      "tags": [
+        "memory",
+        "swap",
+        "inventory"
+      ],
+      "metric": "{os.mem.swap_total_bytes.last} / 1073741824",
+      "unit": "GiB",
+      "groups": [
+        {
+          "name": "size",
+          "modifiers": [
+            {
+              "name": "none",
+              "doc": "No swap: memory pressure ends in an OOM kill, not in slowness.",
+              "down": [
+                0.01,
+                0.1
+              ]
+            },
+            {
+              "name": "small",
+              "band": [
+                0.01,
+                0.1,
+                4,
+                8
+              ]
+            },
+            {
+              "name": "large",
+              "up": [
+                4,
+                16
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.swap_occupancy",
+      "title": "Swap Occupancy",
+      "doc": "How much of swap is in use. Pages parked in swap and never touched again are harmless; this is here to be read alongside memory.swap_activity, not on its own.",
+      "tags": [
+        "memory",
+        "swap"
+      ],
+      "metric": "100 * (1 - {os.mem.swap_free_bytes} / max(1, {os.mem.swap_total_bytes.last}))",
+      "unit": "percent",
+      "applies_when": "{os.mem.swap_total_bytes.last} > 0",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "empty",
+              "down": [
+                1,
+                5
+              ]
+            },
+            {
+              "name": "partial",
+              "band": [
+                1,
+                5,
+                50,
+                75
+              ]
+            },
+            {
+              "name": "mostly_used",
+              "up": [
+                50,
+                85
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.swappiness",
+      "title": "Swappiness Setting",
+      "doc": "vm.swappiness. The kernel default of 60 is tuned for desktops; a dedicated database host wants 1, which keeps anonymous memory (the buffer pool) resident while still allowing reclaim.",
+      "tags": [
+        "memory",
+        "swap",
+        "config",
+        "tuning"
+      ],
+      "metric": "{os.sysctl.vm.swappiness}",
+      "groups": [
+        {
+          "name": "setting",
+          "modifiers": [
+            {
+              "name": "tuned_for_database",
+              "doc": "0-1: anonymous memory is kept resident.",
+              "down": [
+                1,
+                10
+              ]
+            },
+            {
+              "name": "conservative",
+              "band": [
+                1,
+                10,
+                30,
+                45
+              ]
+            },
+            {
+              "name": "kernel_default",
+              "at": [
+                45,
+                60,
+                75
+              ]
+            },
+            {
+              "name": "aggressive",
+              "up": [
+                75,
+                100
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.thp",
+      "title": "Transparent Huge Pages",
+      "doc": "THP state. Enabled THP is the single most common cause of unexplained multi-second stalls on MySQL hosts, because khugepaged compaction runs in the allocating thread's context.",
+      "tags": [
+        "memory",
+        "thp",
+        "config"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "from": "os.thp",
+          "modifiers": [
+            {
+              "name": "enabled",
+              "doc": "The recommended setting for a database host is never/madvise.",
+              "match": [
+                "(?i)^enabled"
+              ]
+            },
+            {
+              "name": "disabled",
+              "match": [
+                "(?i)^(disabled|never)"
+              ]
+            },
+            {
+              "name": "madvise",
+              "match": [
+                "(?i)madvise"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.thp_allocation",
+      "title": "THP Allocation Activity",
+      "doc": "Huge pages allocated on fault and collapsed by khugepaged. Non-zero means THP is actively being assembled rather than merely switched on, which is what makes compaction possible.",
+      "tags": [
+        "memory",
+        "thp"
+      ],
+      "metric": "{os.mem.thp_fault_alloc.diff} + {os.mem.thp_collapse_alloc.diff}",
+      "unit": "pages/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.05,
+                0.5
+              ]
+            },
+            {
+              "name": "active",
+              "band": [
+                0.05,
+                0.5,
+                50,
+                200
+              ]
+            },
+            {
+              "name": "heavy",
+              "up": [
+                50,
+                500
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.thp_in_use",
+      "title": "THP Coverage",
+      "doc": "Share of host RAM backed by anonymous huge pages. AnonHugePages is host-wide, not per-process, so this says how much THP is actually in play on the machine rather than inside mysqld -- it confirms whether the memory.thp setting is theoretical or real.",
+      "tags": [
+        "memory",
+        "thp"
+      ],
+      "metric": "100 * {os.mem.anon_huge_pages_bytes.avg} / max(1, {os.mem.total_bytes.last})",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "partial",
+              "band": [
+                0.5,
+                2,
+                25,
+                45
+              ]
+            },
+            {
+              "name": "extensive",
+              "up": [
+                25,
+                60
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.utilization",
+      "title": "Memory Utilization",
+      "doc": "Share of RAM not available for allocation, counting reclaimable page cache as available. This is the MemAvailable-based figure, not \"free\": a database host with almost no free memory and a large page cache is healthy, and the naive reading of free(1) has started more false investigations than any other number in Linux.",
+      "tags": [
+        "memory",
+        "saturation"
+      ],
+      "metric": "100 * (1 - {os.mem.available_bytes} / max(1, {os.mem.total_bytes.last}))",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "ample",
+              "down": [
+                35,
+                55
+              ]
+            },
+            {
+              "name": "adequate",
+              "band": [
+                35,
+                55,
+                72,
+                82
+              ]
+            },
+            {
+              "name": "tight",
+              "band": [
+                72,
+                82,
+                90,
+                95
+              ]
+            },
+            {
+              "name": "critical",
+              "doc": "Almost nothing left to allocate; the next large query may fail or trigger the OOM killer.",
+              "up": [
+                90,
+                96
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

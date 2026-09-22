@@ -1,0 +1,1359 @@
+{
+  "pack": "innodb",
+  "description": "InnoDB internals: buffer pool, redo and checkpointing, row locks, purge, internal concurrency and durability. Rates are derivatives over the collection window, never since-startup averages.",
+  "classifiers": [
+    {
+      "name": "innodb.buffer_pool_hit",
+      "title": "Buffer Pool Hit Rate",
+      "doc": "Share of page requests served from memory, computed from the counter derivatives over the collection window rather than from the since-startup totals. The since-startup figure is almost always above 99% and tells you nothing about the incident; this one can be 60% while that one still reads 99.9%.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "saturation"
+      ],
+      "metric": "{mysql.innodb.bp_hit_pct}",
+      "unit": "percent",
+      "applies_when": "{mysql.status.Innodb_buffer_pool_read_requests.slope} > 1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "poor",
+              "doc": "Reads are going to disk constantly: the pool is too small or the working set changed.",
+              "down": [
+                95,
+                98
+              ]
+            },
+            {
+              "name": "marginal",
+              "band": [
+                95,
+                98,
+                99.5,
+                99.8
+              ]
+            },
+            {
+              "name": "good",
+              "band": [
+                99.4,
+                99.8,
+                99.95,
+                99.99
+              ]
+            },
+            {
+              "name": "excellent",
+              "up": [
+                99.95,
+                99.99
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.buffer_pool_warmth",
+      "title": "Buffer Pool Warmth",
+      "doc": "How much of the pool holds data. A cold pool after a restart explains read I/O that has nothing to do with the query mix, and it resolves itself; reading it as a sizing problem wastes a day.",
+      "tags": [
+        "innodb",
+        "buffer_pool"
+      ],
+      "metric": "100 * {mysql.status.Innodb_buffer_pool_pages_data.last} / max(1, {mysql.status.Innodb_buffer_pool_pages_total.last})",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "cold",
+              "doc": "Mostly empty: either just restarted or far larger than the dataset.",
+              "down": [
+                15,
+                40
+              ]
+            },
+            {
+              "name": "warming",
+              "band": [
+                15,
+                40,
+                85,
+                95
+              ]
+            },
+            {
+              "name": "warm",
+              "up": [
+                85,
+                97
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.buffer_pool_pressure",
+      "title": "Buffer Pool Pressure",
+      "doc": "Free pages left, and how often a thread had to wait for one. Zero free pages is normal for a warm pool; zero free pages together with wait_free means the flush machinery cannot keep up with the rate at which pages are being dirtied, and query threads are paying for it directly.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "saturation"
+      ],
+      "metric": "{mysql.innodb.bp_free_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "free_pages",
+          "modifiers": [
+            {
+              "name": "exhausted",
+              "down": [
+                0.05,
+                1
+              ]
+            },
+            {
+              "name": "scarce",
+              "band": [
+                0.05,
+                1,
+                5,
+                15
+              ]
+            },
+            {
+              "name": "comfortable",
+              "up": [
+                5,
+                20
+              ]
+            }
+          ]
+        },
+        {
+          "name": "waits",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "waiting",
+              "when": "ramp({mysql.innodb.bp_wait_free_per_s}, 0, 1)"
+            },
+            {
+              "name": "heavily_waiting",
+              "when": "ramp({mysql.innodb.bp_wait_free_per_s}, 1, 20)"
+            },
+            {
+              "name": "no_waits",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.dirty_pages",
+      "title": "Dirty Pages",
+      "doc": "Peak dirty pages as a share of the pool, next to innodb_max_dirty_pages_pct. At the limit InnoDB flushes aggressively regardless of what else it is doing.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "metric": "{mysql.innodb.bp_dirty_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                5,
+                15
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                5,
+                15,
+                50,
+                70
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                50,
+                70,
+                85,
+                92
+              ]
+            },
+            {
+              "name": "at_limit",
+              "up": [
+                85,
+                95
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.flush_backlog",
+      "title": "Flush Backlog",
+      "doc": "Writes pending inside InnoDB -- LRU flushes and flush-list flushes waiting to be issued. A standing backlog means the page cleaner is behind the workload, and the checkpoint age will follow it up.",
+      "tags": [
+        "innodb",
+        "io",
+        "saturation"
+      ],
+      "metric": "{mysql.innodb.pending_writes_lru} + {mysql.innodb.pending_writes_flush_list}",
+      "unit": "writes",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "some",
+              "band": [
+                0.5,
+                2,
+                20,
+                100
+              ]
+            },
+            {
+              "name": "severe",
+              "up": [
+                20,
+                200
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.checkpoint_pressure",
+      "title": "Checkpoint Pressure",
+      "doc": "Peak checkpoint age against the maximum InnoDB will tolerate. Past roughly three quarters, InnoDB switches to synchronous flushing and the whole server stalls until it catches up -- a stall with no slow query, no lock and no obvious device saturation behind it.",
+      "tags": [
+        "innodb",
+        "redo",
+        "checkpoint",
+        "saturation"
+      ],
+      "metric": "{mysql.innodb.checkpoint_age_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "comfortable",
+              "down": [
+                20,
+                40
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                20,
+                40,
+                60,
+                75
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                60,
+                75,
+                85,
+                92
+              ]
+            },
+            {
+              "name": "critical",
+              "doc": "Synchronous flushing territory: expect periodic full stalls.",
+              "up": [
+                85,
+                95
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.redo_rate",
+      "title": "Redo Write Rate",
+      "doc": "Redo bytes generated per second. The number that decides both how large the redo log needs to be and how much the replicas and the binlog have to carry.",
+      "tags": [
+        "innodb",
+        "redo",
+        "throughput"
+      ],
+      "metric": "{mysql.innodb.redo_write_mb_per_s}",
+      "unit": "MiB/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "idle",
+              "down": [
+                0.05,
+                0.5
+              ]
+            },
+            {
+              "name": "light",
+              "band": [
+                0.05,
+                0.5,
+                5,
+                20
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                5,
+                20,
+                50,
+                150
+              ]
+            },
+            {
+              "name": "heavy",
+              "up": [
+                50,
+                300
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.redo_sizing",
+      "title": "Redo Log Sizing",
+      "doc": "How many seconds of redo the log can absorb at the observed write rate. Under a minute means checkpointing, not the workload, sets the pace; the usual target is comfortably over an hour.",
+      "tags": [
+        "innodb",
+        "redo",
+        "sizing"
+      ],
+      "metric": "{mysql.innodb.redo_capacity_seconds}",
+      "unit": "s",
+      "applies_when": "{mysql.innodb.redo_write_mb_per_s} > 0.01",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "undersized",
+              "doc": "Checkpoints are forced by log capacity rather than by the workload.",
+              "down": [
+                60,
+                300
+              ]
+            },
+            {
+              "name": "tight",
+              "band": [
+                60,
+                300,
+                1800,
+                3600
+              ]
+            },
+            {
+              "name": "adequate",
+              "band": [
+                1800,
+                3600,
+                86400,
+                172800
+              ]
+            },
+            {
+              "name": "generous",
+              "up": [
+                86400,
+                604800
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.log_buffer_pressure",
+      "title": "Log Buffer Pressure",
+      "doc": "Waits for space in the redo log buffer. Any non-zero rate means innodb_log_buffer_size is too small for the transaction sizes in play; it is one of the cheapest things to fix.",
+      "tags": [
+        "innodb",
+        "redo",
+        "tuning"
+      ],
+      "metric": "{mysql.innodb.log_waits_per_s}",
+      "unit": "waits/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.01,
+                0.1
+              ]
+            },
+            {
+              "name": "some",
+              "band": [
+                0.01,
+                0.1,
+                5,
+                20
+              ]
+            },
+            {
+              "name": "heavy",
+              "up": [
+                5,
+                50
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.durability",
+      "title": "Durability Configuration",
+      "doc": "The two settings that decide whether a committed transaction survives a power cut: innodb_flush_log_at_trx_commit and sync_binlog. This is not a performance verdict -- it is the context every commit-latency number has to be read in, and the first thing to establish before anyone proposes changing it.",
+      "tags": [
+        "innodb",
+        "durability",
+        "config"
+      ],
+      "metric": "{mysql.var.innodb_flush_log_at_trx_commit} + 10 * {mysql.var.sync_binlog}",
+      "groups": [
+        {
+          "name": "posture",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "fully_durable",
+              "doc": "Every commit fsyncs both the redo log and the binary log.",
+              "when": "min({mysql.var.innodb_flush_log_at_trx_commit} == 1, {mysql.var.sync_binlog} == 1)"
+            },
+            {
+              "name": "redo_durable_only",
+              "when": "min({mysql.var.innodb_flush_log_at_trx_commit} == 1, {mysql.var.sync_binlog} != 1)"
+            },
+            {
+              "name": "binlog_durable_only",
+              "when": "min({mysql.var.innodb_flush_log_at_trx_commit} != 1, {mysql.var.sync_binlog} == 1)"
+            },
+            {
+              "name": "relaxed",
+              "doc": "Commits survive a mysqld crash but not an OS or power failure.",
+              "when": "min({mysql.var.innodb_flush_log_at_trx_commit} == 2, {mysql.var.sync_binlog} != 1)"
+            },
+            {
+              "name": "volatile",
+              "doc": "Up to a second of committed transactions can be lost on any crash.",
+              "when": "min({mysql.var.innodb_flush_log_at_trx_commit} == 0, {mysql.var.sync_binlog} != 1)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.fsync_amplification",
+      "title": "Fsync Amplification",
+      "doc": "fsyncs per commit. On a fully durable configuration two to three is expected; a much larger number means group commit is not batching, which is usually a very low transaction rate, a large binlog_group_commit_sync_delay of zero with single-threaded clients, or doublewrite plus flush settings interacting badly.",
+      "tags": [
+        "innodb",
+        "durability",
+        "io"
+      ],
+      "metric": "{mysql.innodb.fsyncs_per_commit}",
+      "unit": "fsyncs",
+      "applies_when": "{mysql.tps} > 0.5",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "batched",
+              "doc": "Group commit is amortising fsyncs across transactions.",
+              "down": [
+                1.5,
+                3
+              ]
+            },
+            {
+              "name": "expected",
+              "band": [
+                1.5,
+                3,
+                4,
+                6
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                4,
+                6,
+                12,
+                25
+              ]
+            },
+            {
+              "name": "extreme",
+              "up": [
+                12,
+                50
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.io_pressure",
+      "title": "InnoDB IO Pressure",
+      "doc": "Read and write requests queued inside InnoDB. Unlike the device queue this is measured on MySQL's side of the boundary, so it separates \"the storage is slow\" from \"InnoDB is not issuing enough I/O\".",
+      "tags": [
+        "innodb",
+        "io",
+        "saturation"
+      ],
+      "metric": "{mysql.innodb.pending_io_max}",
+      "unit": "operations",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "some",
+              "band": [
+                0.5,
+                2,
+                16,
+                64
+              ]
+            },
+            {
+              "name": "severe",
+              "up": [
+                16,
+                128
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.internal_concurrency",
+      "title": "InnoDB Internal Concurrency",
+      "doc": "Threads inside the InnoDB kernel and threads queued at its gate. A non-zero queue means innodb_thread_concurrency is throttling, which is occasionally the intended remedy and more often a setting nobody remembers making.",
+      "tags": [
+        "innodb",
+        "concurrency",
+        "saturation"
+      ],
+      "metric": "{mysql.innodb.queries_inside}",
+      "unit": "queries",
+      "groups": [
+        {
+          "name": "inside",
+          "modifiers": [
+            {
+              "name": "idle",
+              "down": [
+                1,
+                4
+              ]
+            },
+            {
+              "name": "busy",
+              "band": [
+                1,
+                4,
+                32,
+                64
+              ]
+            },
+            {
+              "name": "crowded",
+              "up": [
+                32,
+                128
+              ]
+            }
+          ]
+        },
+        {
+          "name": "queue",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "queued",
+              "when": "ramp({mysql.innodb.queue_max}, 0, 4)"
+            },
+            {
+              "name": "heavily_queued",
+              "when": "ramp({mysql.innodb.queue_max}, 4, 32)"
+            },
+            {
+              "name": "no_queue",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.row_lock_contention",
+      "title": "Row Lock Contention",
+      "doc": "Row lock waits per transaction and how long each one lasted. This is the contention that shows up as high Threads_running with idle CPU and idle disks -- the case where every resource looks healthy and the server is still slow.",
+      "tags": [
+        "innodb",
+        "locking",
+        "contention",
+        "saturation"
+      ],
+      "metric": "{mysql.innodb.row_lock_wait_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.tps} > 0.5",
+      "groups": [
+        {
+          "name": "frequency",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.001,
+                0.01
+              ]
+            },
+            {
+              "name": "occasional",
+              "band": [
+                0.001,
+                0.01,
+                0.1,
+                0.3
+              ]
+            },
+            {
+              "name": "frequent",
+              "band": [
+                0.1,
+                0.3,
+                1,
+                2
+              ]
+            },
+            {
+              "name": "pervasive",
+              "doc": "Most transactions wait for a row lock at least once.",
+              "up": [
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "name": "duration",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "short_waits",
+              "when": "ramp({mysql.innodb.avg_row_lock_wait_ms}, 200, 20)"
+            },
+            {
+              "name": "long_waits",
+              "when": "ramp({mysql.innodb.avg_row_lock_wait_ms}, 100, 1000)"
+            },
+            {
+              "name": "timeout_length_waits",
+              "when": "ramp({mysql.innodb.avg_row_lock_wait_ms}, 1000, 10000)"
+            }
+          ]
+        },
+        {
+          "name": "live",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "waiting_now",
+              "when": "ramp({mysql.status.Innodb_row_lock_current_waits.max}, 0, 5)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.deadlocks",
+      "title": "Deadlock Activity",
+      "doc": "Whether deadlocks are happening. InnoDB resolves them automatically, so they are only a problem in volume or when the application does not retry -- but their presence tells you the access pattern is conflicting.",
+      "tags": [
+        "innodb",
+        "locking",
+        "errors"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "reported_in_status",
+              "doc": "SHOW ENGINE INNODB STATUS carries a deadlock report.",
+              "when": "{mysql.innodb.has_deadlock_section}"
+            },
+            {
+              "name": "counted",
+              "when": "min(1, nz({mysql.status.Innodb_deadlocks.delta}))"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.lock_waits_live",
+      "title": "Live Lock Waits",
+      "doc": "Transactions found in LOCK WAIT while the collection ran, from the InnoDB status transaction list. Direct evidence rather than a counter.",
+      "tags": [
+        "innodb",
+        "locking",
+        "contention"
+      ],
+      "metric": "{mysql.innodb.lock_wait_transactions}",
+      "unit": "transactions",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                1
+              ]
+            },
+            {
+              "name": "few",
+              "band": [
+                0.5,
+                1,
+                5,
+                15
+              ]
+            },
+            {
+              "name": "many",
+              "up": [
+                5,
+                30
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.long_transactions",
+      "title": "Long Transactions",
+      "doc": "Age of the oldest active transaction. A transaction left open holds a read view, which holds back purge, which grows the undo log and slows every read of the affected rows -- and it usually belongs to an idle connection nobody is watching.",
+      "tags": [
+        "innodb",
+        "transactions",
+        "anomaly"
+      ],
+      "metric": "{mysql.innodb.trx_active_seconds}",
+      "unit": "s",
+      "groups": [
+        {
+          "name": "level",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                1,
+                10
+              ]
+            },
+            {
+              "name": "brief",
+              "band": [
+                1,
+                10,
+                60,
+                120
+              ]
+            },
+            {
+              "name": "long",
+              "band": [
+                60,
+                120,
+                600,
+                1800
+              ]
+            },
+            {
+              "name": "abandoned",
+              "doc": "Old enough that purge is certainly blocked behind it.",
+              "up": [
+                600,
+                3600
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.purge_lag",
+      "title": "Purge Lag",
+      "doc": "Undo history length and whether it is growing. A growing history list is the clearest fingerprint of a long-running or abandoned transaction, and it degrades read performance for as long as it lasts.",
+      "tags": [
+        "innodb",
+        "purge",
+        "transactions",
+        "anomaly"
+      ],
+      "metric": "{mysql.innodb.history_list_length}",
+      "unit": "transactions",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "clean",
+              "down": [
+                1000,
+                10000
+              ]
+            },
+            {
+              "name": "elevated",
+              "band": [
+                1000,
+                10000,
+                100000,
+                500000
+              ]
+            },
+            {
+              "name": "severe",
+              "doc": "Purge is far behind; expect slow reads and a growing undo tablespace.",
+              "up": [
+                100000,
+                2000000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.read_views",
+      "title": "Open Read Views",
+      "doc": "Read views open inside InnoDB. Each one pins undo records; many long-lived views have the same effect as one long transaction.",
+      "tags": [
+        "innodb",
+        "transactions",
+        "purge"
+      ],
+      "metric": "{mysql.innodb.read_views_open}",
+      "unit": "views",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                1,
+                3
+              ]
+            },
+            {
+              "name": "few",
+              "band": [
+                1,
+                3,
+                20,
+                50
+              ]
+            },
+            {
+              "name": "many",
+              "up": [
+                20,
+                100
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.semaphore_contention",
+      "title": "Semaphore Contention",
+      "doc": "Mutex and rw-lock waits that fell through to the operating system, plus InnoDB's own long-wait warning. Spinning is cheap and normal; reaching the OS wait array is not, and a long semaphore wait is the last warning before the watchdog kills the server.",
+      "tags": [
+        "innodb",
+        "concurrency",
+        "contention",
+        "anomaly"
+      ],
+      "metric": "{mysql.innodb.rw_shared_os_waits.delta} + {mysql.innodb.rw_excl_os_waits.delta} + {mysql.innodb.rw_sx_os_waits.delta}",
+      "unit": "waits",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                1,
+                50
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                1,
+                50,
+                5000,
+                50000
+              ]
+            },
+            {
+              "name": "heavy",
+              "up": [
+                5000,
+                100000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "warnings",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "long_wait_reported",
+              "doc": "InnoDB printed a thread that has waited a long time; at 600 seconds it aborts the server.",
+              "when": "{mysql.innodb.long_semaphore_wait}"
+            },
+            {
+              "name": "logged_in_error_log",
+              "when": "{mysql.errorlog.has_semaphore_wait}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.adaptive_hash",
+      "title": "Adaptive Hash Index",
+      "doc": "How much searching the adaptive hash index actually serves. Under high concurrency the AHI itself becomes a contention point, and disabling it is a standard remedy -- but only worth it when the hit share is low, which is what this measures.",
+      "tags": [
+        "innodb",
+        "ahi",
+        "concurrency"
+      ],
+      "metric": "{mysql.innodb.hash_searches_per_s} / max(0.001, {mysql.innodb.hash_searches_per_s} + {mysql.innodb.non_hash_searches_per_s})",
+      "unit": "ratio",
+      "applies_when": "max({mysql.innodb.hash_searches_per_s}) + max({mysql.innodb.non_hash_searches_per_s}) > 1",
+      "groups": [
+        {
+          "name": "effectiveness",
+          "modifiers": [
+            {
+              "name": "ineffective",
+              "doc": "The AHI is being maintained for almost no benefit.",
+              "down": [
+                0.05,
+                0.2
+              ]
+            },
+            {
+              "name": "partial",
+              "band": [
+                0.05,
+                0.2,
+                0.6,
+                0.8
+              ]
+            },
+            {
+              "name": "effective",
+              "up": [
+                0.6,
+                0.85
+              ]
+            }
+          ]
+        },
+        {
+          "name": "enabled",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "on",
+              "when": "{mysql.var.innodb_adaptive_hash_index}"
+            },
+            {
+              "name": "off",
+              "when": "fnot({mysql.var.innodb_adaptive_hash_index})"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.change_buffer",
+      "title": "Change Buffer Backlog",
+      "doc": "Change buffer size in pages. A large backlog delays shutdown and crash recovery by the time it takes to merge, which is how a five-minute restart becomes a two-hour one.",
+      "tags": [
+        "innodb",
+        "change_buffer"
+      ],
+      "metric": "{mysql.innodb.ibuf_size}",
+      "unit": "pages",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "empty",
+              "down": [
+                2,
+                10
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                2,
+                10,
+                10000,
+                50000
+              ]
+            },
+            {
+              "name": "large",
+              "up": [
+                10000,
+                200000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.read_ahead_waste",
+      "title": "Read-Ahead Waste",
+      "doc": "Share of read-ahead pages evicted before anything used them. High waste means I/O bandwidth spent on pages nobody wanted.",
+      "tags": [
+        "innodb",
+        "io",
+        "efficiency"
+      ],
+      "metric": "{mysql.innodb.read_ahead_waste_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Innodb_buffer_pool_read_ahead.slope} > 0.05",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "efficient",
+              "down": [
+                0.05,
+                0.2
+              ]
+            },
+            {
+              "name": "wasteful",
+              "band": [
+                0.05,
+                0.2,
+                0.5,
+                0.8
+              ]
+            },
+            {
+              "name": "very_wasteful",
+              "up": [
+                0.5,
+                0.9
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.dictionary_memory",
+      "title": "Dictionary Memory",
+      "doc": "Data dictionary cache as a share of the buffer pool. It grows with the number of open tables and partitions, and on a schema with tens of thousands of partitions it becomes a memory problem of its own.",
+      "tags": [
+        "innodb",
+        "memory"
+      ],
+      "metric": "{mysql.innodb.dict_memory_pct_of_pool}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "small",
+              "down": [
+                2,
+                8
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                2,
+                8,
+                20,
+                35
+              ]
+            },
+            {
+              "name": "large",
+              "up": [
+                20,
+                50
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.io_capacity_fit",
+      "title": "IO Capacity Configuration",
+      "doc": "innodb_io_capacity against the write rate the device actually delivered. Set far below the device, InnoDB throttles its own background flushing and the checkpoint age grows; set far above it, InnoDB floods the device and foreground queries queue behind background work.",
+      "tags": [
+        "innodb",
+        "io",
+        "tuning"
+      ],
+      "metric": "{mysql.var.innodb_io_capacity} / max(1, emax({os.disk.writes_per_s}))",
+      "unit": "ratio",
+      "applies_when": "avg(emax({os.disk.writes_per_s})) > 5",
+      "groups": [
+        {
+          "name": "fit",
+          "modifiers": [
+            {
+              "name": "under_configured",
+              "doc": "Configured capacity is well below what the device is delivering.",
+              "down": [
+                0.2,
+                0.6
+              ]
+            },
+            {
+              "name": "reasonable",
+              "band": [
+                0.2,
+                0.6,
+                3,
+                8
+              ]
+            },
+            {
+              "name": "over_configured",
+              "doc": "Background flushing is allowed to outrun the device.",
+              "up": [
+                3,
+                15
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.page_size",
+      "title": "InnoDB Page Size",
+      "doc": "Configured page size. Non-default values change every page-count threshold and interact with the filesystem block size and with compression.",
+      "tags": [
+        "innodb",
+        "inventory"
+      ],
+      "metric": "{mysql.var.innodb_page_size}",
+      "unit": "bytes",
+      "groups": [
+        {
+          "name": "size",
+          "modifiers": [
+            {
+              "name": "4k",
+              "eq": 4096
+            },
+            {
+              "name": "8k",
+              "eq": 8192
+            },
+            {
+              "name": "16k_default",
+              "eq": 16384
+            },
+            {
+              "name": "32k",
+              "eq": 32768
+            },
+            {
+              "name": "64k",
+              "eq": 65536
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.pressure",
+      "title": "InnoDB Pressure",
+      "doc": "Composite: is InnoDB itself the constraint, as opposed to the host or the queries? Combines the buffer pool, the flush and checkpoint machinery, row locks and internal concurrency, each of which produces the same outward symptom -- high Threads_running -- for a different reason.",
+      "tags": [
+        "innodb",
+        "saturation",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "source",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "buffer_pool",
+              "when": "probor(min({@innodb.buffer_pool_hit.poor}, {@innodb.buffer_pool_warmth.warm}), {@innodb.buffer_pool_pressure.heavily_waiting}, min({@innodb.buffer_pool_pressure.exhausted}, {@innodb.buffer_pool_pressure.waiting}))"
+            },
+            {
+              "name": "flushing",
+              "when": "probor({@innodb.checkpoint_pressure.critical}, min({@innodb.checkpoint_pressure.high}, {@innodb.flush_backlog.some}), {@innodb.flush_backlog.severe})"
+            },
+            {
+              "name": "row_locks",
+              "when": "probor({@innodb.row_lock_contention.pervasive}, min({@innodb.row_lock_contention.frequent}, {@innodb.row_lock_contention.long_waits}), {@innodb.row_lock_contention.waiting_now})"
+            },
+            {
+              "name": "internal_concurrency",
+              "when": "probor({@innodb.internal_concurrency.heavily_queued}, {@innodb.semaphore_contention.heavy}, {@innodb.semaphore_contention.long_wait_reported})"
+            },
+            {
+              "name": "redo",
+              "when": "probor({@innodb.log_buffer_pressure.heavy}, {@innodb.redo_sizing.undersized})"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

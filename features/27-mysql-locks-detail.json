@@ -1,0 +1,781 @@
+{
+  "pack": "mysql-locks-detail",
+  "description": "The lock and semaphore detail inside SHOW ENGINE INNODB STATUS: which table and index are contended, which lock modes, whether gaps are involved, what phase the stuck transactions are in, and the deadlock report. The status counters say how much waiting there is; these say what is being waited on, which is what a lock ticket actually needs. Live contention and the retained deadlock report are kept apart by region scoping, because InnoDB prints the latter indefinitely.",
+  "features": [
+    {
+      "name": "mysql.innodb.buffer_pool_instances_reported",
+      "type": "numeric",
+      "unit": "instances",
+      "doc": "Buffer pool instances InnoDB printed. More than one means the per-pool sections carry the detail and the totals hide imbalance between them.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^---BUFFER POOL \\d+",
+        "group": 1,
+        "mode": "count"
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_age_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "How long before the end of the collection window the retained deadlock happened. Zero means it occurred during the capture and is this incident; a large value means InnoDB is still showing an old report and the deadlock section is not evidence about now. Without this the mere presence of a deadlock report looks like a finding, and it almost never is.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "deadlock",
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^(\\d{4}-\\d\\d-\\d\\d[ T][\\d:.]+Z?) 0x[0-9a-f]+\\s*$",
+        "group": 1,
+        "mode": "age",
+        "region_from": "^LATEST DETECTED DEADLOCK$",
+        "region_until": "^TRANSACTIONS$"
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_gap_locks",
+      "type": "bool",
+      "doc": "The deadlock involved gap or insert-intention locks, which means it is about ranges rather than rows -- and under REPEATABLE READ it can involve rows that do not exist yet.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "deadlock",
+        "contention",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "locks gap before rec|insert intention",
+        "group": 1,
+        "true_match": ".",
+        "region_from": "^LATEST DETECTED DEADLOCK$",
+        "region_until": "^TRANSACTIONS$"
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_indexes",
+      "type": "enum",
+      "doc": "Indexes the deadlocking locks sat on. Two transactions taking the same index in different orders is the commonest shape.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "deadlock",
+        "schema"
+      ],
+      "enum": {
+        "name": "deadlock_index",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "index (\\S+) of table",
+        "group": 1,
+        "region_from": "^LATEST DETECTED DEADLOCK$",
+        "region_until": "^TRANSACTIONS$"
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_lock_modes",
+      "type": "enum",
+      "doc": "Lock modes in the deadlock. An X waiting behind an S on the same index is the classic read-then-update pattern.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "deadlock",
+        "contention"
+      ],
+      "enum": {
+        "name": "deadlock_lock_mode",
+        "values": [
+          "S",
+          "X",
+          "IS",
+          "IX"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "lock[ _]mode (\\S+)",
+        "group": 1,
+        "region_from": "^LATEST DETECTED DEADLOCK$",
+        "region_until": "^TRANSACTIONS$"
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_queries",
+      "type": "enum",
+      "doc": "Statement text from the deadlock report. The most direct evidence there is of what conflicted, and customer data: handle accordingly.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "deadlock",
+        "workload"
+      ],
+      "enum": {
+        "name": "deadlock_query",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^(?:UPDATE|INSERT|DELETE|SELECT|REPLACE)\\b.*",
+        "group": 0,
+        "region_from": "^LATEST DETECTED DEADLOCK$",
+        "region_until": "^TRANSACTIONS$"
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_rollbacks",
+      "type": "numeric",
+      "unit": "deadlocks",
+      "doc": "Deadlock resolutions recorded in the captures. InnoDB keeps only the latest deadlock, so a count above one across the captures means deadlocks are recurring within the collection window -- which is a different problem from one deadlock in the log.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "WE ROLL BACK TRANSACTION",
+        "group": 1,
+        "mode": "count"
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_tables",
+      "type": "enum",
+      "doc": "Tables involved in the retained deadlock. InnoDB keeps only the latest one, so read this with mysql.innodb.deadlock_time: it may predate the incident. When it is recent it is the most precise evidence available, because it names both sides of the conflict.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "deadlock",
+        "schema"
+      ],
+      "enum": {
+        "name": "deadlock_table",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "of table (\\S+) trx id",
+        "group": 1,
+        "region_from": "^LATEST DETECTED DEADLOCK$",
+        "region_until": "^TRANSACTIONS$"
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_timestamp",
+      "type": "string",
+      "doc": "Timestamp of the deadlock InnoDB has retained. InnoDB keeps only the latest one, so compare it with the collection window: a deadlock from last week is not this incident.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention",
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^(\\d{4}-\\d\\d-\\d\\d[ T][\\d:.]+Z?) 0x[0-9a-f]+\\s*$",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_victim_weight",
+      "type": "timeseries",
+      "unit": "transaction",
+      "doc": "Which side InnoDB rolled back. It picks the transaction with the smaller weight, so a consistent victim tells you which of the two workloads is losing.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "WE ROLL BACK TRANSACTION \\((\\d+)\\)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_waiting_locks",
+      "type": "numeric",
+      "unit": "locks",
+      "doc": "Lock requests recorded as waiting in the deadlock report.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "deadlock",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "WAITING FOR THIS LOCK TO BE GRANTED",
+        "group": 1,
+        "mode": "count",
+        "region_from": "^LATEST DETECTED DEADLOCK$",
+        "region_until": "^TRANSACTIONS$"
+      }
+    },
+    {
+      "name": "mysql.innodb.gap_locks_present",
+      "type": "bool",
+      "doc": "Gap or next-key locks are in play. Under REPEATABLE READ these block inserts into ranges nobody has rows in yet, which is the usual explanation for a deadlock nobody can account for from the rows alone. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "locks gap before rec|gap before rec insert intention",
+        "group": 1,
+        "true_match": ".",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.has_deadlock_in_window",
+      "type": "bool",
+      "doc": "A deadlock report is present in the captured status.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "\\*\\*\\* \\(1\\) TRANSACTION",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.innodb.insert_intention_locks",
+      "type": "numeric",
+      "unit": "locks",
+      "doc": "Insert intention locks waiting. Many of these with gap locks is the signature of concurrent inserts into the same range. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "insert intention",
+        "group": 1,
+        "mode": "count",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.lock_modes",
+      "type": "enum",
+      "doc": "Lock modes held or requested. X versus S separates writers blocking writers from writers blocking readers; IX and IS are table-level intention locks. Both spellings occur -- InnoDB prints \"lock_mode X\" and \"lock mode S\". Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention"
+      ],
+      "enum": {
+        "name": "innodb_lock_mode",
+        "values": [
+          "S",
+          "X",
+          "IS",
+          "IX",
+          "SX"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "lock[ _]mode (\\S+)",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.locked_indexes",
+      "type": "enum",
+      "doc": "Indexes the record locks sit on. Together with the table this localises the contention to a specific access path -- and an index name that looks wrong for the query is often the whole finding. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "schema",
+        "contention"
+      ],
+      "enum": {
+        "name": "innodb_locked_index",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "index (\\S+) of table",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.locked_secondary_indexes",
+      "type": "enum",
+      "doc": "Secondary indexes the live record locks sit on, the clustered index excluded. Contention on a secondary index rather than on PRIMARY says the access path is the problem, not the rows -- and it is the shape behind most REPLACE and INSERT ... ON DUPLICATE KEY deadlocks.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "schema",
+        "contention"
+      ],
+      "enum": {
+        "name": "innodb_locked_secondary_index",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "index (\\S+) of table",
+        "group": 1,
+        "skip": "index PRIMARY of table",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.locked_tables",
+      "type": "enum",
+      "doc": "Tables named in RECORD LOCKS lines of the transaction list. This is the single most actionable fact in a lock ticket and the counters cannot give it: they say how much waiting there is, not what is being waited on. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "schema",
+        "contention"
+      ],
+      "enum": {
+        "name": "innodb_locked_table",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "of table (\\S+) trx id",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_aio_reads",
+      "type": "timeseries",
+      "unit": "reads",
+      "doc": "Asynchronous reads queued in InnoDB's own arrays (older layout prints a single number).",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Pending normal aio reads: (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_ibuf_aio_reads",
+      "type": "timeseries",
+      "unit": "reads",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "io",
+        "change_buffer"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "ibuf aio reads:\\s*(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_preads",
+      "type": "timeseries",
+      "unit": "reads",
+      "doc": "Synchronous pending reads, which block the thread that issued them.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "(\\d+) pending preads",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_pwrites",
+      "type": "timeseries",
+      "unit": "writes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "pending preads, (\\d+) pending pwrites",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.per_pool_free_buffers",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Free pages, one point per buffer pool section per capture. Its minimum across instances is what matters: one exhausted pool stalls the threads hashed to it while the total looks fine.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "buffer_pool",
+        "imbalance"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^Free buffers\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.read_view_low_limit",
+      "type": "timeseries",
+      "unit": "id",
+      "doc": "Low watermark of the oldest read view. Its distance from the trx id counter is how much history purge cannot yet remove. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "transactions",
+        "purge"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "read view will not see trx with id >= (\\d+)",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.semaphore_wait_locations",
+      "type": "enum",
+      "doc": "Where the semaphore waits are, as file and line. The same names as the mutex status, from a different angle.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "concurrency",
+        "contention"
+      ],
+      "enum": {
+        "name": "innodb_semaphore_location",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "has waited at (\\S+ line \\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.semaphore_wait_seconds",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "How long the listed threads have been waiting. InnoDB aborts the server at 600.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "concurrency",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "waited at .* for (\\d+) seconds",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.semaphore_waiters",
+      "type": "numeric",
+      "unit": "threads",
+      "doc": "Threads InnoDB listed as waiting on a semaphore. Each line names the source file and line, which localises the contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "concurrency",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "--Thread \\d+ has waited at",
+        "group": 1,
+        "mode": "count"
+      }
+    },
+    {
+      "name": "mysql.innodb.table_locks_held",
+      "type": "enum",
+      "doc": "Tables under an InnoDB table-level lock, which on a normal workload should be nothing: it means LOCK TABLES, an ALTER, or a statement the optimiser could not do row-level. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention",
+        "ddl"
+      ],
+      "enum": {
+        "name": "innodb_table_lock",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "TABLE LOCK table (\\S+) trx id",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.threads_declared_inside",
+      "type": "numeric",
+      "unit": "threads",
+      "doc": "Threads that entered the InnoDB kernel and are counted against innodb_thread_concurrency. Only meaningful when that is non-zero. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "thread declared inside InnoDB",
+        "group": 1,
+        "mode": "count",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.trx_heap_size",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Lock heap bytes per transaction. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "transactions",
+        "memory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "heap size (\\d+)",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.trx_lock_structs",
+      "type": "timeseries",
+      "unit": "structs",
+      "doc": "Lock structures per transaction; its maximum is the greediest transaction's footprint. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "transactions",
+        "memory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "(\\d+) lock struct\\(s\\)",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.trx_states_detail",
+      "type": "enum",
+      "doc": "What active transactions were doing: 'starting index read', 'fetching rows', 'updating or deleting', 'waiting for handler commit'. The phrase names the phase a statement is stuck in. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "transactions",
+        "internals"
+      ],
+      "enum": {
+        "name": "innodb_trx_phase",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "ACTIVE(?: \\d+ sec)?(?:, suspended)? (.+?)(?:, thread|$)",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.trx_tables_in_use",
+      "type": "timeseries",
+      "unit": "tables",
+      "doc": "Tables a transaction has open. Its maximum is a rough measure of statement complexity. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "transactions"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "mysql tables in use (\\d+)",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.trx_tables_locked",
+      "type": "timeseries",
+      "unit": "tables",
+      "doc": "Tables a transaction holds locked. Non-zero on a plain SELECT workload means locking reads (SELECT ... FOR UPDATE / LOCK IN SHARE MODE). Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "transactions",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "mysql tables in use \\d+, locked (\\d+)",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.waiting_record_locks",
+      "type": "numeric",
+      "unit": "locks",
+      "doc": "Record locks in the waiting state across the captures. Read from the live transaction list only: the retained deadlock report is excluded, so a week-old deadlock cannot be counted as current contention.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "RECORD LOCKS .* waiting$",
+        "group": 1,
+        "mode": "count",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    }
+  ]
+}

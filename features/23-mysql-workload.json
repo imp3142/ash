@@ -1,0 +1,2311 @@
+{
+  "pack": "mysql-workload",
+  "description": "What the server was actually doing: SHOW PROCESSLIST, performance_schema.threads, metadata_locks, table_handles, events_transactions_*, replica status, open tables and the error log tail. Record-oriented rules aggregate per snapshot for time-series and across the whole collection for scalars.",
+  "features": [
+    {
+      "name": "mysql.processlist.count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in the processlist at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "connections"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count"
+      }
+    },
+    {
+      "name": "mysql.processlist.active_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads doing work (not Sleep, not a replication daemon) -- the concurrency that actually matters.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "concurrency",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.sleep_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Idle connections. Many Sleep threads with few active ones is a connection-pool sizing question, not a load problem.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "connections"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "eq",
+            "value": "Sleep"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.max_time_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Age of the oldest running statement at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "latency",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "max",
+        "agg_field": "Time",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.sum_time_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Summed age of running statements: a crude 'work in flight' figure.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "latency"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "sum",
+        "agg_field": "Time",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.queries_over_1s",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Statements running longer than 1s at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "latency",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          },
+          {
+            "field": "Time",
+            "op": "gt",
+            "value": "1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.queries_over_10s",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Statements running longer than 10s at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "latency",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          },
+          {
+            "field": "Time",
+            "op": "gt",
+            "value": "10"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.queries_over_60s",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Statements running longer than 60s at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "latency",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          },
+          {
+            "field": "Time",
+            "op": "gt",
+            "value": "60"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.max_rows_examined",
+      "type": "numeric",
+      "unit": "rows",
+      "doc": "Worst Rows_examined seen (Percona Server exposes it in the processlist).",
+      "tags": [
+        "mysql",
+        "processlist",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "max",
+        "agg_field": "Rows_examined"
+      }
+    },
+    {
+      "name": "mysql.processlist.states",
+      "type": "enum",
+      "doc": "Every thread State observed during the collection. This is the highest-signal categorical feature in a pt-stalk collection: 'Waiting for table metadata lock', 'Sending data', 'Copying to tmp table', 'updating' each point at a different diagnosis.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "enum": {
+        "name": "processlist_state",
+        "values": [
+          "",
+          "init",
+          "checking permissions",
+          "Opening tables",
+          "System lock",
+          "optimizing",
+          "statistics",
+          "preparing",
+          "executing",
+          "Sending data",
+          "Sorting result",
+          "Copying to tmp table",
+          "Creating sort index",
+          "removing tmp table",
+          "end",
+          "query end",
+          "closing tables",
+          "freeing items",
+          "cleaning up",
+          "updating",
+          "Searching rows for update",
+          "Waiting for table metadata lock",
+          "Waiting for table level lock",
+          "Waiting for global read lock",
+          "Waiting for commit lock",
+          "Waiting on empty queue",
+          "User sleep",
+          "Waiting for schema metadata lock",
+          "waiting for handler commit",
+          "Update_rows() on table",
+          "altering table",
+          "committing alter table to storage engine",
+          "NULL",
+          "login",
+          "starting",
+          "Receiving from client",
+          "Sending to client",
+          "Waiting for next activation",
+          "killing slave",
+          "Waiting for dependent transaction to commit",
+          "Applying batch of row changes"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "distinct",
+        "agg_field": "State"
+      }
+    },
+    {
+      "name": "mysql.processlist.commands",
+      "type": "enum",
+      "doc": "Command types observed.",
+      "tags": [
+        "mysql",
+        "processlist"
+      ],
+      "enum": {
+        "name": "processlist_command",
+        "values": [
+          "Sleep",
+          "Query",
+          "Connect",
+          "Daemon",
+          "Binlog Dump",
+          "Binlog Dump GTID",
+          "Killed",
+          "Execute",
+          "Prepare",
+          "Close stmt",
+          "Field List",
+          "Init DB",
+          "Refresh",
+          "Shutdown",
+          "Statistics"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "distinct",
+        "agg_field": "Command"
+      }
+    },
+    {
+      "name": "mysql.processlist.users",
+      "type": "enum",
+      "doc": "Accounts connected. 'root' or a shared app account everywhere is itself a finding.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "security"
+      ],
+      "enum": {
+        "name": "mysql_user",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "distinct",
+        "agg_field": "User"
+      }
+    },
+    {
+      "name": "mysql.processlist.dbs",
+      "type": "enum",
+      "doc": "Schemas in use.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "schema"
+      ],
+      "enum": {
+        "name": "mysql_schema",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "distinct",
+        "agg_field": "db"
+      }
+    },
+    {
+      "name": "mysql.processlist.hosts",
+      "type": "enum",
+      "doc": "Client hosts and ports.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "net"
+      ],
+      "enum": {
+        "name": "client_host",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "bulk": true,
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "distinct",
+        "agg_field": "Host"
+      }
+    },
+    {
+      "name": "mysql.processlist.last_query",
+      "type": "string",
+      "doc": "The last non-null statement text captured. Useful as evidence, but treat it as customer data.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "workload"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "distinct",
+        "agg_field": "Info",
+        "where": [
+          {
+            "field": "Command",
+            "op": "eq",
+            "value": "Query"
+          },
+          {
+            "field": "Info",
+            "op": "present"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_metadata_lock",
+      "type": "bool",
+      "doc": "A thread is blocked on an MDL: an ALTER or an old open transaction is holding the table.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Waiting for (table |schema |stored program |tablespace )?metadata lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.metadata_lock_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Waiting for (table |schema |stored program |tablespace )?metadata lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_table_level_lock",
+      "type": "bool",
+      "doc": "MyISAM or explicit LOCK TABLES contention.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Waiting for table level lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.table_level_lock_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Waiting for table level lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_global_read_lock",
+      "type": "bool",
+      "doc": "FLUSH TABLES WITH READ LOCK is held -- usually a backup.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Waiting for global read lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.global_read_lock_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Waiting for global read lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_commit_lock",
+      "type": "bool",
+      "doc": "Commits are blocked; again typically a backup.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Waiting for commit lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.commit_lock_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Waiting for commit lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_sending_data",
+      "type": "bool",
+      "doc": "Threads reading rows -- despite the name, this is normally the execution phase.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^Sending data"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.sending_data_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^Sending data"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_copying_to_tmp",
+      "type": "bool",
+      "doc": "Statements materialising temporary tables.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Copying to tmp table"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.copying_to_tmp_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Copying to tmp table"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_opening_tables",
+      "type": "bool",
+      "doc": "Table cache or DDL pressure.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Opening tables"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.opening_tables_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)Opening tables"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_statistics",
+      "type": "bool",
+      "doc": "The optimizer is deciding a plan; heavy here means stats or dictionary contention.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^statistics"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.statistics_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^statistics"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_altering_table",
+      "type": "bool",
+      "doc": "A DDL is in progress.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)(altering table|committing alter table)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.altering_table_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)(altering table|committing alter table)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.has_killed",
+      "type": "bool",
+      "doc": "Threads being killed.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "any",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^Killed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.killed_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in that state at each snapshot.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^Killed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.threads.count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Rows in performance_schema.threads: every server thread, background ones included.",
+      "tags": [
+        "mysql",
+        "threads"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-threads",
+        "agg": "count"
+      }
+    },
+    {
+      "name": "mysql.threads.foreground_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Client-facing threads.",
+      "tags": [
+        "mysql",
+        "threads",
+        "connections"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-threads",
+        "agg": "count",
+        "where": [
+          {
+            "field": "TYPE",
+            "op": "eq",
+            "value": "FOREGROUND"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.threads.background_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Server background threads (I/O, purge, page cleaner, replication appliers).",
+      "tags": [
+        "mysql",
+        "threads"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-threads",
+        "agg": "count",
+        "where": [
+          {
+            "field": "TYPE",
+            "op": "eq",
+            "value": "BACKGROUND"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.threads.instrumented_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads P_S is actually instrumenting; if this is far below the total, P_S data is incomplete.",
+      "tags": [
+        "mysql",
+        "threads",
+        "observability"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-threads",
+        "agg": "count",
+        "where": [
+          {
+            "field": "INSTRUMENTED",
+            "op": "eq",
+            "value": "YES"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.threads.max_time_s",
+      "type": "timeseries",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "threads",
+        "latency"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-threads",
+        "agg": "max",
+        "agg_field": "PROCESSLIST_TIME"
+      }
+    },
+    {
+      "name": "mysql.threads.states",
+      "type": "enum",
+      "doc": "Thread states from P_S, which sees background threads that SHOW PROCESSLIST hides.",
+      "tags": [
+        "mysql",
+        "threads",
+        "states"
+      ],
+      "enum": {
+        "name": "ps_thread_state",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-threads",
+        "agg": "distinct",
+        "agg_field": "PROCESSLIST_STATE"
+      }
+    },
+    {
+      "name": "mysql.threads.names",
+      "type": "enum",
+      "doc": "Thread names, e.g. thread/innodb/page_cleaner_thread or thread/sql/replica_io. Reveals which subsystems are running.",
+      "tags": [
+        "mysql",
+        "threads",
+        "internals"
+      ],
+      "enum": {
+        "name": "ps_thread_name",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "bulk": true,
+      "source": {
+        "kind": "record",
+        "file": "*-threads",
+        "agg": "distinct",
+        "agg_field": "NAME"
+      }
+    },
+    {
+      "name": "mysql.threads.connection_types",
+      "type": "enum",
+      "doc": "How clients connect: TCP/IP, Socket, SSL/TLS, Named Pipe.",
+      "tags": [
+        "mysql",
+        "threads",
+        "net",
+        "security"
+      ],
+      "enum": {
+        "name": "connection_type",
+        "values": [
+          "TCP/IP",
+          "SSL/TLS",
+          "Socket",
+          "Named Pipe",
+          "Shared Memory"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-threads",
+        "agg": "distinct",
+        "agg_field": "CONNECTION_TYPE"
+      }
+    },
+    {
+      "name": "mysql.threads.resource_groups",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "threads"
+      ],
+      "enum": {
+        "name": "resource_group",
+        "values": [
+          "SYS_default",
+          "USR_default"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-threads",
+        "agg": "distinct",
+        "agg_field": "RESOURCE_GROUP"
+      }
+    },
+    {
+      "name": "mysql.locks.mdl_count",
+      "type": "timeseries",
+      "unit": "locks",
+      "doc": "Metadata locks held at each snapshot.",
+      "tags": [
+        "mysql",
+        "locking",
+        "mdl"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "metadata_locks",
+        "agg": "count"
+      }
+    },
+    {
+      "name": "mysql.locks.mdl_pending_count",
+      "type": "timeseries",
+      "unit": "locks",
+      "doc": "Metadata locks in PENDING: someone is queued behind an MDL. Non-zero here plus an ALTER in the processlist is the classic pile-up.",
+      "tags": [
+        "mysql",
+        "locking",
+        "mdl",
+        "contention",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "metadata_locks",
+        "agg": "count",
+        "where": [
+          {
+            "field": "LOCK_STATUS",
+            "op": "eq",
+            "value": "PENDING"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.locks.has_pending_mdl",
+      "type": "bool",
+      "doc": "Any metadata lock was waiting.",
+      "tags": [
+        "mysql",
+        "locking",
+        "mdl",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "metadata_locks",
+        "agg": "any",
+        "where": [
+          {
+            "field": "LOCK_STATUS",
+            "op": "eq",
+            "value": "PENDING"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.locks.mdl_lock_types",
+      "type": "enum",
+      "doc": "MDL types requested. EXCLUSIVE or SHARED_NO_READ_WRITE means a DDL is involved.",
+      "tags": [
+        "mysql",
+        "locking",
+        "mdl"
+      ],
+      "enum": {
+        "name": "mdl_lock_type",
+        "values": [
+          "INTENTION_EXCLUSIVE",
+          "SHARED",
+          "SHARED_HIGH_PRIO",
+          "SHARED_READ",
+          "SHARED_WRITE",
+          "SHARED_UPGRADABLE",
+          "SHARED_READ_ONLY",
+          "SHARED_NO_WRITE",
+          "SHARED_NO_READ_WRITE",
+          "EXCLUSIVE"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "metadata_locks",
+        "agg": "distinct",
+        "agg_field": "LOCK_TYPE"
+      }
+    },
+    {
+      "name": "mysql.locks.mdl_object_types",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "locking",
+        "mdl"
+      ],
+      "enum": {
+        "name": "mdl_object_type",
+        "values": [
+          "GLOBAL",
+          "SCHEMA",
+          "TABLE",
+          "FUNCTION",
+          "PROCEDURE",
+          "TRIGGER",
+          "EVENT",
+          "COMMIT",
+          "USER LEVEL LOCK",
+          "TABLESPACE",
+          "LOCKING_SERVICE",
+          "BACKUP_LOCK",
+          "ACL_CACHE"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "metadata_locks",
+        "agg": "distinct",
+        "agg_field": "OBJECT_TYPE"
+      }
+    },
+    {
+      "name": "mysql.locks.mdl_objects",
+      "type": "enum",
+      "doc": "Objects under metadata lock.",
+      "tags": [
+        "mysql",
+        "locking",
+        "mdl",
+        "schema"
+      ],
+      "enum": {
+        "name": "mdl_object",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "bulk": true,
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "metadata_locks",
+        "agg": "distinct",
+        "agg_field": "OBJECT_NAME"
+      }
+    },
+    {
+      "name": "mysql.locks.table_handle_count",
+      "type": "timeseries",
+      "unit": "handles",
+      "doc": "Open table handles: the table cache in use.",
+      "tags": [
+        "mysql",
+        "locking",
+        "table_cache"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "table_handles",
+        "agg": "count"
+      }
+    },
+    {
+      "name": "mysql.locks.table_handles_locked",
+      "type": "timeseries",
+      "unit": "handles",
+      "doc": "Table handles holding a storage-engine lock.",
+      "tags": [
+        "mysql",
+        "locking"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "table_handles",
+        "agg": "count",
+        "where": [
+          {
+            "field": "EXTERNAL_LOCK",
+            "op": "ne",
+            "value": "NULL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.current_count",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Rows in events_transactions_current: one per instrumented thread.",
+      "tags": [
+        "mysql",
+        "transactions"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_current",
+        "agg": "count"
+      }
+    },
+    {
+      "name": "mysql.trx.active_count",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions in ACTIVE state at each snapshot.",
+      "tags": [
+        "mysql",
+        "transactions",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_current",
+        "agg": "count",
+        "where": [
+          {
+            "field": "STATE",
+            "op": "eq",
+            "value": "ACTIVE"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.max_timer_wait_ns",
+      "type": "numeric",
+      "unit": "ns",
+      "doc": "Longest transaction duration P_S measured. Divide by 1e9 for seconds; this is the sharpest 'long transaction' evidence available.",
+      "tags": [
+        "mysql",
+        "transactions",
+        "latency",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_current",
+        "agg": "max",
+        "agg_field": "TIMER_WAIT"
+      }
+    },
+    {
+      "name": "mysql.trx.states",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "transactions"
+      ],
+      "enum": {
+        "name": "trx_state",
+        "values": [
+          "ACTIVE",
+          "COMMITTED",
+          "ROLLED BACK"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_current",
+        "agg": "distinct",
+        "agg_field": "STATE"
+      }
+    },
+    {
+      "name": "mysql.trx.isolation_levels",
+      "type": "enum",
+      "doc": "Isolation levels actually in use, which need not match the global variable.",
+      "tags": [
+        "mysql",
+        "transactions"
+      ],
+      "enum": {
+        "name": "trx_isolation_observed",
+        "values": [
+          "READ UNCOMMITTED",
+          "READ COMMITTED",
+          "REPEATABLE READ",
+          "SERIALIZABLE"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_current",
+        "agg": "distinct",
+        "agg_field": "ISOLATION_LEVEL"
+      }
+    },
+    {
+      "name": "mysql.trx.access_modes",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "transactions"
+      ],
+      "enum": {
+        "name": "trx_access_mode",
+        "values": [
+          "READ ONLY",
+          "READ WRITE"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_current",
+        "agg": "distinct",
+        "agg_field": "ACCESS_MODE"
+      }
+    },
+    {
+      "name": "mysql.trx.autocommit_modes",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "transactions"
+      ],
+      "enum": {
+        "name": "trx_autocommit",
+        "values": [
+          "YES",
+          "NO"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_current",
+        "agg": "distinct",
+        "agg_field": "AUTOCOMMIT"
+      }
+    },
+    {
+      "name": "mysql.trx.max_savepoints",
+      "type": "numeric",
+      "unit": "savepoints",
+      "tags": [
+        "mysql",
+        "transactions"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_current",
+        "agg": "max",
+        "agg_field": "NUMBER_OF_SAVEPOINTS"
+      }
+    },
+    {
+      "name": "mysql.trx.has_xa",
+      "type": "bool",
+      "doc": "An XA transaction was in flight; a prepared XA transaction left behind blocks purge forever.",
+      "tags": [
+        "mysql",
+        "transactions",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_current",
+        "agg": "any",
+        "where": [
+          {
+            "field": "XA_STATE",
+            "op": "ne",
+            "value": "NULL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.trx.history_long_count",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Recently finished transactions P_S still remembers.",
+      "tags": [
+        "mysql",
+        "transactions"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_history_long",
+        "agg": "count"
+      }
+    },
+    {
+      "name": "mysql.trx.history_max_timer_wait_ns",
+      "type": "numeric",
+      "unit": "ns",
+      "doc": "Longest recently completed transaction.",
+      "tags": [
+        "mysql",
+        "transactions",
+        "latency"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-ps-locks-transactions",
+        "block": "events_transactions_history_long",
+        "agg": "max",
+        "agg_field": "TIMER_WAIT"
+      }
+    },
+    {
+      "name": "mysql.replication.is_replica",
+      "type": "bool",
+      "doc": "True when SHOW REPLICA STATUS returned a row. False here means the node is not a replica -- so every other feature in this group is legitimately absent. Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+        "agg": "any"
+      }
+    },
+    {
+      "name": "mysql.replication.seconds_behind",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Replication lag as the replica reports it. Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22.",
+      "tags": [
+        "mysql",
+        "replication",
+        "lag",
+        "saturation"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+        "agg": "max",
+        "agg_field": "Seconds_Behind_Source"
+      }
+    },
+    {
+      "name": "mysql.replication.seconds_behind_legacy",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Pre-8.0.22 column name for the same thing. Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22.",
+      "tags": [
+        "mysql",
+        "replication",
+        "lag"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)SLAVE STATUS",
+        "agg": "max",
+        "agg_field": "Seconds_Behind_Master"
+      }
+    },
+    {
+      "name": "mysql.replication.io_running",
+      "type": "bool",
+      "doc": "Receiver thread is running. Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+        "agg": "any",
+        "where": [
+          {
+            "field": "Replica_IO_Running",
+            "op": "eq",
+            "value": "Yes"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.replication.sql_running",
+      "type": "bool",
+      "doc": "Applier thread is running. Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+        "agg": "any",
+        "where": [
+          {
+            "field": "Replica_SQL_Running",
+            "op": "eq",
+            "value": "Yes"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.replication.has_error",
+      "type": "bool",
+      "doc": "The replica stopped on an error. Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22.",
+      "tags": [
+        "mysql",
+        "replication",
+        "errors",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+        "agg": "any",
+        "where": [
+          {
+            "field": "Last_Errno",
+            "op": "gt",
+            "value": "0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.replication.last_error",
+      "type": "string",
+      "doc": "Last replication error text. Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22.",
+      "tags": [
+        "mysql",
+        "replication",
+        "errors"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+        "agg": "distinct",
+        "agg_field": "Last_Error"
+      }
+    },
+    {
+      "name": "mysql.replication.channels",
+      "type": "enum",
+      "doc": "Replication channels configured. Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "enum": {
+        "name": "replication_channel",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)replication_connection_status",
+        "agg": "distinct",
+        "agg_field": "CHANNEL_NAME"
+      }
+    },
+    {
+      "name": "mysql.replication.applier_states",
+      "type": "enum",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "enum": {
+        "name": "applier_service_state",
+        "values": [
+          "ON",
+          "OFF",
+          "CONNECTING"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)replication_applier_status",
+        "agg": "distinct",
+        "agg_field": "SERVICE_STATE"
+      },
+      "doc": "Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22."
+    },
+    {
+      "name": "mysql.replication.worker_count",
+      "type": "numeric",
+      "unit": "workers",
+      "doc": "Parallel applier workers seen. Matches both replica-status and slave-status: pt-stalk names the file after the server's own vocabulary, which changed in 8.0.22.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "block": "(?i)replication_applier_status_by_worker",
+        "agg": "count"
+      }
+    },
+    {
+      "name": "mysql.tables.open_count",
+      "type": "numeric",
+      "unit": "tables",
+      "doc": "Tables in SHOW OPEN TABLES.",
+      "tags": [
+        "mysql",
+        "table_cache"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-opentables*",
+        "time": "single",
+        "agg": "count",
+        "field": 2,
+        "skip": "^Database"
+      }
+    },
+    {
+      "name": "mysql.tables.in_use_sum",
+      "type": "numeric",
+      "unit": "locks",
+      "doc": "Summed In_use across open tables: table-level lock demand.",
+      "tags": [
+        "mysql",
+        "table_cache",
+        "locking"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-opentables*",
+        "time": "single",
+        "agg": "sum",
+        "field": 2,
+        "skip": "^Database"
+      }
+    },
+    {
+      "name": "mysql.tables.in_use_max",
+      "type": "numeric",
+      "unit": "locks",
+      "doc": "Most-contended open table.",
+      "tags": [
+        "mysql",
+        "table_cache",
+        "locking"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-opentables*",
+        "time": "single",
+        "agg": "max",
+        "field": 2,
+        "skip": "^Database"
+      }
+    },
+    {
+      "name": "mysql.tables.name_locked_sum",
+      "type": "numeric",
+      "unit": "locks",
+      "doc": "Tables with a name lock: a DDL is renaming or dropping.",
+      "tags": [
+        "mysql",
+        "table_cache",
+        "ddl"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-opentables*",
+        "time": "single",
+        "agg": "sum",
+        "field": 3,
+        "skip": "^Database"
+      }
+    },
+    {
+      "name": "mysql.tables.open_schemas",
+      "type": "enum",
+      "doc": "Schemas with open tables.",
+      "tags": [
+        "mysql",
+        "schema"
+      ],
+      "enum": {
+        "name": "open_schema",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-opentables*",
+        "pattern": "^(\\S+)\\t",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_error",
+      "type": "bool",
+      "doc": "An [ERROR] line is present in the captured tail.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "errors"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "\\[ERROR\\]",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_warning",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "errors"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "\\[Warning\\]",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.error_codes",
+      "type": "enum",
+      "doc": "MySQL error codes present. These map one-to-one onto documented conditions, which makes them ideal classifier input.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "errors"
+      ],
+      "enum": {
+        "name": "mysql_error_code",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "\\[(MY-\\d+)\\]",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.errorlog.subsystems",
+      "type": "enum",
+      "doc": "Subsystems that logged: Server, InnoDB, Repl, Galera, WSREP, Health.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "errors"
+      ],
+      "enum": {
+        "name": "errorlog_subsystem",
+        "values": [
+          "Server",
+          "InnoDB",
+          "Repl",
+          "Galera",
+          "WSREP",
+          "Health",
+          "Xtrabackup",
+          "Clone",
+          "Keyring"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "\\] \\[([A-Za-z]+)\\]",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_crash",
+      "type": "bool",
+      "doc": "The server crashed: a signal handler or assertion trace is in the log.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "crash",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(signal 11|signal 6|Assertion failure|got fatal signal|stack_bottom = )",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_oom",
+      "type": "bool",
+      "doc": "Memory allocation failed inside mysqld.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "memory",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(out of memory|mmap.*failed|Cannot allocate memory)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_crash_recovery",
+      "type": "bool",
+      "doc": "InnoDB performed crash recovery, so the previous shutdown was not clean.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "crash",
+        "startup"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(crash recovery|Starting crash recovery|Rolling back trx)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_startup",
+      "type": "bool",
+      "doc": "The server started during the captured window.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "startup"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)ready for connections",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_shutdown",
+      "type": "bool",
+      "doc": "A shutdown happened.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "startup"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(Shutdown complete|Normal shutdown|received SHUTDOWN)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_aborted_connection",
+      "type": "bool",
+      "doc": "Connections were aborted: timeouts, network or max_allowed_packet.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "connections"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)Aborted connection",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_access_denied",
+      "type": "bool",
+      "doc": "Failed authentication.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "security"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)Access denied for user",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_semaphore_wait",
+      "type": "bool",
+      "doc": "InnoDB logged a long semaphore wait -- the last warning before the watchdog kills the server.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "contention",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(Semaphore wait has lasted|long semaphore wait)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_page_cleaner_lag",
+      "type": "bool",
+      "doc": "The page cleaner could not keep up: flushing is behind and the redo log is filling.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "io",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)page_cleaner: 1000ms intended loop took",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_table_needs_repair",
+      "type": "bool",
+      "doc": "A table is corrupt.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "corruption",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(needs to be repaired|is marked as crashed)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_innodb_corruption",
+      "type": "bool",
+      "doc": "InnoDB reported page-level corruption.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "corruption",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(database page corruption|checksum mismatch|Space id in fsp header)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_disk_full",
+      "type": "bool",
+      "doc": "Writes failed for lack of disk space.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "disk",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(No space left on device|Disk is full)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_too_many_connections",
+      "type": "bool",
+      "doc": "max_connections was reached.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "connections",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)Too many connections",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_sst",
+      "type": "bool",
+      "doc": "An SST or IST ran: a node was joining or re-syncing.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "galera",
+        "pxc",
+        "sst"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(State Transfer|SST |wsrep_sst)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_galera_desync",
+      "type": "bool",
+      "doc": "A node desynced from the cluster.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(Desyncing|desynced from group|Member .* desyncs)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_galera_view_change",
+      "type": "bool",
+      "doc": "Cluster membership changed.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(view\\(view_id|New cluster view|members = )",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_galera_inconsistency",
+      "type": "bool",
+      "doc": "A node could not apply a write set: it will leave the cluster.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "galera",
+        "pxc",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(Inconsistency detected|Failed to apply write set|node consistency compromised)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_replication_error",
+      "type": "bool",
+      "doc": "The replica logged an error.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "replication",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(Slave|Replica).*(error|stopped)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.has_plugin_failure",
+      "type": "bool",
+      "doc": "A plugin failed to load.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "startup",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "(?i)(Plugin .* init function returned error|failed to initialize)",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.errorlog.version",
+      "type": "string",
+      "doc": "Version the running server logged at startup.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "inventory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "Version: '([^']+)'",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.errorlog.port",
+      "type": "numeric",
+      "doc": "Port the server logged at startup.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "inventory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "port: (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.errorlog.socket",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "inventory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "socket: '([^']+)'",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.errorlog.first_timestamp",
+      "type": "string",
+      "doc": "First timestamp in the captured tail: how far back the evidence reaches.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-log_error",
+        "pattern": "^(\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lines",
+      "type": "numeric",
+      "unit": "lines",
+      "doc": "Lines pt-stalk captured from the error log. pt-stalk tails only the recent portion, so a small number is normal.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "meta"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "*-log_error",
+        "state": "lines"
+      }
+    }
+  ]
+}

@@ -1,0 +1,407 @@
+{
+  "pack": "net",
+  "description": "Network: throughput, retransmission, socket states and the accept queue. Most of these matter through replication and Galera rather than through client traffic.",
+  "classifiers": [
+    {
+      "name": "net.throughput",
+      "title": "Network Throughput",
+      "doc": "Host receive plus transmit rate at the IP layer. For a replication source or a Galera node this is part of the write path, not just client traffic.",
+      "tags": [
+        "net",
+        "throughput"
+      ],
+      "metric": "{os.net.rx_mb_per_s} + {os.net.tx_mb_per_s}",
+      "unit": "MiB/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "idle",
+              "down": [
+                0.1,
+                1
+              ]
+            },
+            {
+              "name": "light",
+              "band": [
+                0.1,
+                1,
+                10,
+                50
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                10,
+                50,
+                200,
+                500
+              ]
+            },
+            {
+              "name": "heavy",
+              "doc": "Approaching the practical ceiling of a 10 GbE link.",
+              "up": [
+                200,
+                1000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.retransmission",
+      "title": "TCP Retransmission",
+      "doc": "Retransmitted segments as a share of those sent. Above roughly one percent, replication and Galera feel it long before a human notices anything wrong with the network, and it is invisible from inside the database.",
+      "tags": [
+        "net",
+        "errors",
+        "saturation"
+      ],
+      "metric": "{os.net.retrans_ratio}",
+      "unit": "ratio",
+      "applies_when": "{os.net.segs_sent.slope} > 1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.0005,
+                0.002
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.0005,
+                0.002,
+                0.01,
+                0.02
+              ]
+            },
+            {
+              "name": "elevated",
+              "band": [
+                0.01,
+                0.02,
+                0.05,
+                0.1
+              ]
+            },
+            {
+              "name": "high",
+              "doc": "A lossy path: expect stalls on every synchronous replication wait.",
+              "up": [
+                0.05,
+                0.15
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.connection_states",
+      "title": "Socket State Profile",
+      "doc": "Sockets by TCP state. TIME_WAIT accumulation points at connection churn without pooling; SYN_RECV at an accept queue that cannot keep up; CLOSE_WAIT at an application that never closes.",
+      "tags": [
+        "net",
+        "connections"
+      ],
+      "metric": "{os.net.conn_time_wait}",
+      "unit": "sockets",
+      "groups": [
+        {
+          "name": "time_wait",
+          "modifiers": [
+            {
+              "name": "few",
+              "down": [
+                100,
+                1000
+              ]
+            },
+            {
+              "name": "many",
+              "band": [
+                100,
+                1000,
+                10000,
+                25000
+              ]
+            },
+            {
+              "name": "port_exhaustion_risk",
+              "doc": "Approaching the ephemeral port range: outbound connections will start failing.",
+              "up": [
+                10000,
+                30000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "anomalies",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "half_open_backlog",
+              "doc": "Connections stuck in SYN_RECV: the accept queue or the backlog is too small.",
+              "when": "ramp({os.net.conn_syn_recv.max}, 0, 20)"
+            },
+            {
+              "name": "unclosed_sockets",
+              "doc": "CLOSE_WAIT sockets: the application is not closing what it opens.",
+              "when": "ramp({os.net.conn_close_wait.max}, 5, 100)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.accept_queue",
+      "title": "Accept Queue",
+      "doc": "Whether the listen backlog overflowed. An overflow is a dropped connection attempt -- the client sees a timeout, and MySQL never learns the connection existed, so nothing in the server's own metrics records it.",
+      "tags": [
+        "net",
+        "connections",
+        "saturation"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "overflowed",
+              "doc": "Raise back_log and net.core.somaxconn together; the smaller of the two wins.",
+              "when": "{os.net.has_accept_queue_overflow}"
+            },
+            {
+              "name": "syn_cookies_sent",
+              "when": "ramp({os.net.tcp_syncookies_sent.delta}, 0, 1)"
+            },
+            {
+              "name": "clean",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.socket_errors",
+      "title": "Socket Errors",
+      "doc": "Receive-buffer overruns, checksum errors and UDP buffer errors. Each points at a different layer: the application not reading, the hardware corrupting, or the buffers being too small.",
+      "tags": [
+        "net",
+        "errors"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "receive_queue_pruned",
+              "when": "ramp({os.net.tcp_pruned_from_recvq.delta}, 0, 5)"
+            },
+            {
+              "name": "checksum_errors",
+              "when": "ramp({os.net.in_csum_errors.delta}, 0, 1)"
+            },
+            {
+              "name": "udp_buffer_errors",
+              "when": "ramp({os.net.udp_rcvbuf_errors.delta}, 0, 10)"
+            },
+            {
+              "name": "interface_errors",
+              "when": "ramp({os.net.interface_rx_errors} + {os.net.interface_tx_errors}, 0, 1)"
+            },
+            {
+              "name": "clean",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.client_connection_rate",
+      "title": "Client Connection Rate",
+      "doc": "Passive opens per second as the kernel sees them, next to what MySQL counted. A gap between the two means connections were dropped before MySQL accepted them.",
+      "tags": [
+        "net",
+        "connections"
+      ],
+      "metric": "{os.net.passive_opens.slope}",
+      "unit": "connections/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "negligible",
+              "down": [
+                1,
+                5
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                1,
+                5,
+                50,
+                150
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                50,
+                150,
+                500,
+                1500
+              ]
+            },
+            {
+              "name": "extreme",
+              "up": [
+                500,
+                2000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "accounting",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "kernel_exceeds_mysql",
+              "doc": "The kernel accepted more connections than MySQL counted: some were dropped in between.",
+              "when": "ramp({os.net.passive_opens.slope} - {mysql.connections_per_s}, 1, 10)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.queue_backlog",
+      "title": "Socket Queue Backlog",
+      "doc": "Deepest receive and send queue on any TCP socket. A standing receive queue means the process is not reading fast enough; a standing send queue means the peer or the path is not draining.",
+      "tags": [
+        "net",
+        "saturation"
+      ],
+      "metric": "max({os.net.recvq_max}, {os.net.sendq_max})",
+      "unit": "bytes",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "empty",
+              "down": [
+                1000,
+                10000
+              ]
+            },
+            {
+              "name": "some",
+              "band": [
+                1000,
+                10000,
+                200000,
+                1000000
+              ]
+            },
+            {
+              "name": "deep",
+              "up": [
+                200000,
+                2000000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.encryption",
+      "title": "Client Transport Encryption",
+      "doc": "Whether clients connect over TLS. TLS costs CPU per connection and per byte, which matters at a high connection rate and is easy to forget when comparing two otherwise identical servers.",
+      "tags": [
+        "net",
+        "security",
+        "cpu"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "from": "mysql.threads.connection_types",
+          "modifiers": [
+            {
+              "name": "tls",
+              "match": [
+                "(?i)ssl|tls"
+              ]
+            },
+            {
+              "name": "plain_tcp",
+              "match": [
+                "(?i)^tcp/ip$"
+              ]
+            },
+            {
+              "name": "unix_socket",
+              "match": [
+                "(?i)socket"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.saturation",
+      "title": "Network Saturation",
+      "doc": "Composite: is the network the constraint? Retransmissions and accept-queue overflow are weighed together, because either alone is survivable and both together is not.",
+      "tags": [
+        "net",
+        "saturation",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "level",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "severe",
+              "when": "probor({@net.retransmission.high}, min({@net.retransmission.elevated}, {@net.accept_queue.overflowed}))"
+            },
+            {
+              "name": "moderate",
+              "when": "probor({@net.retransmission.elevated}, {@net.accept_queue.overflowed}, {@net.connection_states.port_exhaustion_risk}, {@net.queue_backlog.deep})"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

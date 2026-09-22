@@ -1,0 +1,491 @@
+{
+  "pack": "incident",
+  "description": "Discrete events and their traces: crashes, OOM kills, storage failures, stalls, lock pile-ups, DDL, backups and how much the collection itself can be trusted.",
+  "classifiers": [
+    {
+      "name": "incident.crash",
+      "title": "Crash Evidence",
+      "doc": "Whether this server crashed or recovered from a crash. A restart during the window invalidates every rate and explains a cold buffer pool, and crash recovery in the log means the previous shutdown was not clean.",
+      "tags": [
+        "incident",
+        "crash",
+        "anomaly"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "crash_trace",
+              "doc": "A signal handler or assertion trace is in the error log.",
+              "when": "{mysql.errorlog.has_crash}"
+            },
+            {
+              "name": "crash_recovery",
+              "when": "{mysql.errorlog.has_crash_recovery}"
+            },
+            {
+              "name": "recent_start",
+              "when": "{@mysql.uptime.just_started}"
+            },
+            {
+              "name": "startup_logged",
+              "when": "{mysql.errorlog.has_startup}"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.oom",
+      "title": "OOM Evidence",
+      "doc": "Whether the kernel OOM killer or a failed allocation is on record. mysqld being OOM-killed is a host sizing problem that presents as a MySQL crash, and the two are constantly confused.",
+      "tags": [
+        "incident",
+        "oom",
+        "memory",
+        "anomaly"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "kernel_oom_kill",
+              "when": "{os.dmesg.oom_kill}"
+            },
+            {
+              "name": "cgroup_oom",
+              "doc": "A container hit its memory limit.",
+              "when": "{os.dmesg.cgroup_oom}"
+            },
+            {
+              "name": "vmstat_oom_counter",
+              "when": "min(1, nz({os.mem.oom_kills.delta}))"
+            },
+            {
+              "name": "mysqld_allocation_failure",
+              "when": "{mysql.errorlog.has_oom}"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.storage_failure",
+      "title": "Storage Failure Evidence",
+      "doc": "Hardware and filesystem errors from the kernel log, plus corruption reported by InnoDB. These turn a performance investigation into a data-integrity one.",
+      "tags": [
+        "incident",
+        "disk",
+        "corruption",
+        "anomaly"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "io_errors",
+              "when": "{os.dmesg.io_error}"
+            },
+            {
+              "name": "filesystem_errors",
+              "when": "{os.dmesg.fs_error}"
+            },
+            {
+              "name": "device_resets",
+              "when": "probor({os.dmesg.nvme_error}, {os.dmesg.scsi_error})"
+            },
+            {
+              "name": "memory_errors",
+              "doc": "Machine-check or ECC events: failing DIMMs.",
+              "when": "{os.dmesg.mce}"
+            },
+            {
+              "name": "innodb_corruption",
+              "when": "probor({mysql.errorlog.has_innodb_corruption}, {mysql.errorlog.has_table_needs_repair})"
+            },
+            {
+              "name": "disk_full",
+              "when": "probor({mysql.errorlog.has_disk_full}, {@io.filesystem_capacity.critical})"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.stall",
+      "title": "Stall Evidence",
+      "doc": "The specific warnings that accompany a server-wide stall: an InnoDB semaphore wait, a page cleaner that missed its loop, a hung kernel task or a soft lockup. These are the traces a stall leaves behind after the fact, when the metrics show only a gap.",
+      "tags": [
+        "incident",
+        "stall",
+        "anomaly"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "innodb_semaphore_wait",
+              "when": "probor({mysql.innodb.long_semaphore_wait}, {mysql.errorlog.has_semaphore_wait})"
+            },
+            {
+              "name": "page_cleaner_lag",
+              "when": "{mysql.errorlog.has_page_cleaner_lag}"
+            },
+            {
+              "name": "kernel_hung_task",
+              "when": "{os.dmesg.hung_task}"
+            },
+            {
+              "name": "soft_lockup",
+              "when": "{os.dmesg.soft_lockup}"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.lock_pileup",
+      "title": "Lock Pile-Up",
+      "doc": "Whether threads were queued behind locks rather than working: pending metadata locks, InnoDB lock waits, or processlist threads sitting in a lock-wait state. This is the shape of an incident where every resource looks idle and nothing completes.",
+      "tags": [
+        "incident",
+        "locking",
+        "contention",
+        "anomaly"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "metadata_lock_queue",
+              "when": "probor({@innodb.lock_waits_live.few}, ramp({mysql.locks.mdl_pending_count.max}, 0, 3))"
+            },
+            {
+              "name": "row_lock_queue",
+              "when": "ramp({mysql.status.Innodb_row_lock_current_waits.max}, 0, 5)"
+            },
+            {
+              "name": "processlist_lock_waits",
+              "when": "probor({@mysql.state_profile.waiting_on_metadata_lock}, {@mysql.state_profile.waiting_on_table_lock}, {@mysql.state_profile.locked})"
+            },
+            {
+              "name": "global_read_lock",
+              "doc": "FLUSH TABLES WITH READ LOCK is held, which is almost always a backup.",
+              "when": "{@mysql.state_profile.waiting_on_global_read_lock}"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.ddl_activity",
+      "title": "DDL Activity",
+      "doc": "Whether schema changes were running. A DDL explains metadata lock queues, a growing online-alter log, heavy temporary I/O and a pile-up that has nothing to do with the query mix.",
+      "tags": [
+        "incident",
+        "ddl",
+        "locking"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "altering_table",
+              "when": "{@mysql.state_profile.altering_table}"
+            },
+            {
+              "name": "alter_statements",
+              "when": "ramp({mysql.status.Com_alter_table.delta}, 0, 1)"
+            },
+            {
+              "name": "exclusive_metadata_locks",
+              "when": "{@innodb.lock_waits_live.few}"
+            },
+            {
+              "name": "table_name_locks",
+              "when": "ramp({mysql.tables.name_locked_sum}, 0, 1)"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.backup_activity",
+      "title": "Backup Activity",
+      "doc": "Whether a backup was running. Backups take global read locks, saturate storage and desync Galera donors, and they are routinely absent from the ticket description.",
+      "tags": [
+        "incident",
+        "backup",
+        "io"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "global_read_lock_held",
+              "when": "{@mysql.state_profile.waiting_on_global_read_lock}"
+            },
+            {
+              "name": "commit_lock_held",
+              "when": "{@mysql.state_profile.waiting_on_commit_lock}"
+            },
+            {
+              "name": "flush_statements",
+              "when": "ramp({mysql.status.Com_flush.delta}, 0, 1)"
+            },
+            {
+              "name": "state_transfer",
+              "when": "{mysql.errorlog.has_sst}"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.error_log_severity",
+      "title": "Error Log Severity",
+      "doc": "What severity of message the captured error log tail contains, and which subsystems logged. pt-stalk captures only a short tail, so absence here is weak evidence -- which is worth stating rather than assuming.",
+      "tags": [
+        "incident",
+        "errors",
+        "quality"
+      ],
+      "groups": [
+        {
+          "name": "severity",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "errors",
+              "when": "{mysql.errorlog.has_error}"
+            },
+            {
+              "name": "warnings",
+              "when": "{mysql.errorlog.has_warning}"
+            },
+            {
+              "name": "clean",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        },
+        {
+          "name": "subsystems",
+          "from": "mysql.errorlog.subsystems",
+          "modifiers": [
+            {
+              "name": "innodb",
+              "match": [
+                "(?i)innodb"
+              ]
+            },
+            {
+              "name": "replication",
+              "match": [
+                "(?i)repl"
+              ]
+            },
+            {
+              "name": "galera",
+              "match": [
+                "(?i)(galera|wsrep)"
+              ]
+            },
+            {
+              "name": "server",
+              "match": [
+                "(?i)server"
+              ]
+            },
+            {
+              "name": "health",
+              "match": [
+                "(?i)health"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.connection_rejection",
+      "title": "Connection Rejection",
+      "doc": "Whether clients were actually turned away. This is the difference between a slow server and an unavailable one, and it is the symptom the application team reports.",
+      "tags": [
+        "incident",
+        "connections",
+        "availability"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "max_connections_reached",
+              "when": "ramp({mysql.status.Connection_errors_max_connections.delta}, 0, 1)"
+            },
+            {
+              "name": "logged_too_many_connections",
+              "when": "{mysql.errorlog.has_too_many_connections}"
+            },
+            {
+              "name": "aborted_connects",
+              "when": "ramp({mysql.status.Aborted_connects.delta}, 0, 10)"
+            },
+            {
+              "name": "access_denied",
+              "when": "{mysql.errorlog.has_access_denied}"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.network_trouble",
+      "title": "Network Trouble",
+      "doc": "Retransmissions, accept-queue overflow and socket errors. On a replicated or clustered server the network is a first-class failure domain, and these are the host-side traces of it.",
+      "tags": [
+        "incident",
+        "net",
+        "anomaly"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "retransmissions",
+              "when": "ramp({os.net.retrans_ratio}, 0.002, 0.02)"
+            },
+            {
+              "name": "accept_queue_overflow",
+              "when": "{os.net.has_accept_queue_overflow}"
+            },
+            {
+              "name": "receive_buffer_overrun",
+              "when": "ramp({os.net.tcp_pruned_from_recvq.delta}, 0, 5)"
+            },
+            {
+              "name": "checksum_errors",
+              "doc": "Bad NIC, bad cable or a broken offload.",
+              "when": "ramp({os.net.in_csum_errors.delta}, 0, 1)"
+            },
+            {
+              "name": "kernel_tcp_pressure",
+              "when": "{os.dmesg.tcp_pressure}"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.collection_quality",
+      "title": "Collection Quality",
+      "doc": "How much this collection can be asked to support. A forced collect may not contain the incident at all; a truncated capture, a just-restarted server or missing instrumentation each limit what any later stage may legitimately conclude. Stage #4's ability to decline rests on classifications like this one.",
+      "tags": [
+        "quality",
+        "meta",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "forced_collection",
+              "doc": "pt-stalk was run by hand rather than fired by its threshold: the data may not contain the problem.",
+              "when": "{collection.triggered_immediately}"
+            },
+            {
+              "name": "collector_errors",
+              "when": "{collection.collect_errors}"
+            },
+            {
+              "name": "short_window",
+              "when": "ramp({collection.run_time_s}, 30, 10)"
+            },
+            {
+              "name": "single_iteration",
+              "when": "ramp({collection.iterations}, 2, 1)"
+            },
+            {
+              "name": "server_just_restarted",
+              "when": "{@mysql.uptime.just_started}"
+            },
+            {
+              "name": "instrumentation_missing",
+              "when": "probor({@config.observability.performance_schema_off}, {@config.observability.slow_log_off})"
+            },
+            {
+              "name": "good",
+              "when": "min(fnot({collection.triggered_immediately}), fnot({collection.collect_errors}), fnot({@mysql.uptime.just_started+}))"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

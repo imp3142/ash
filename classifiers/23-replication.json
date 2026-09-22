@@ -1,0 +1,401 @@
+{
+  "pack": "replication",
+  "description": "Asynchronous replication: lag, thread health, parallel apply and the binary log. The lag and thread classifiers apply only to a server that is actually a replica.",
+  "classifiers": [
+    {
+      "name": "replication.lag",
+      "title": "Replication Lag",
+      "doc": "Seconds_Behind_Source as the replica reports it. The figure is the age of the event being applied, so it goes to zero the moment the applier idles even if the replica is missing data -- read it with replication.thread_health.",
+      "tags": [
+        "replication",
+        "lag",
+        "saturation"
+      ],
+      "metric": "{mysql.replication.seconds_behind}",
+      "unit": "s",
+      "applies_when": "{mysql.replication.is_replica}",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                1,
+                5
+              ]
+            },
+            {
+              "name": "small",
+              "band": [
+                1,
+                5,
+                30,
+                60
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                30,
+                60,
+                300,
+                900
+              ]
+            },
+            {
+              "name": "large",
+              "band": [
+                300,
+                900,
+                3600,
+                7200
+              ]
+            },
+            {
+              "name": "severe",
+              "doc": "Hours behind: point-in-time recovery may be faster than catching up.",
+              "up": [
+                3600,
+                86400
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.thread_health",
+      "title": "Replication Thread Health",
+      "doc": "Whether the receiver and applier threads are running, and whether the replica stopped on an error. A stopped applier reports zero lag, which is the most misread number in replication.",
+      "tags": [
+        "replication",
+        "availability",
+        "errors"
+      ],
+      "applies_when": "{mysql.replication.is_replica}",
+      "groups": [
+        {
+          "name": "state",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "both_running",
+              "when": "min({mysql.replication.io_running}, {mysql.replication.sql_running})"
+            },
+            {
+              "name": "receiver_stopped",
+              "when": "fnot({mysql.replication.io_running})"
+            },
+            {
+              "name": "applier_stopped",
+              "when": "fnot({mysql.replication.sql_running})"
+            },
+            {
+              "name": "error_reported",
+              "when": "{mysql.replication.has_error}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.parallel_apply",
+      "title": "Parallel Apply Configuration",
+      "doc": "Applier worker count and type. LOGICAL_CLOCK with several workers is what makes a replica keep up with a multi-threaded source; DATABASE-level parallelism rarely helps a single-schema workload.",
+      "tags": [
+        "replication",
+        "tuning"
+      ],
+      "metric": "coalesce({mysql.var.replica_parallel_workers}, {mysql.var.slave_parallel_workers})",
+      "unit": "workers",
+      "applies_when": "{mysql.replication.is_replica}",
+      "groups": [
+        {
+          "name": "workers",
+          "modifiers": [
+            {
+              "name": "single_threaded",
+              "doc": "One applier thread cannot keep up with a parallel source.",
+              "down": [
+                1,
+                2
+              ]
+            },
+            {
+              "name": "few",
+              "band": [
+                1,
+                2,
+                8,
+                16
+              ]
+            },
+            {
+              "name": "many",
+              "up": [
+                8,
+                32
+              ]
+            }
+          ]
+        },
+        {
+          "name": "type",
+          "from": "mysql.var.replica_parallel_type",
+          "modifiers": [
+            {
+              "name": "logical_clock",
+              "match": [
+                "(?i)logical_clock"
+              ]
+            },
+            {
+              "name": "database",
+              "doc": "Only parallel across schemas.",
+              "match": [
+                "(?i)database"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.role_config",
+      "title": "Replication Role Configuration",
+      "doc": "read_only and super_read_only on a replica. A writable replica is how split brain starts, and the resulting divergence is usually discovered weeks later.",
+      "tags": [
+        "replication",
+        "config",
+        "risk"
+      ],
+      "applies_when": "{mysql.replication.is_replica}",
+      "groups": [
+        {
+          "name": "protection",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "protected",
+              "when": "{mysql.var.super_read_only}"
+            },
+            {
+              "name": "read_only_only",
+              "doc": "Users with SUPER can still write.",
+              "when": "min({mysql.var.read_only}, fnot({mysql.var.super_read_only}))"
+            },
+            {
+              "name": "writable",
+              "doc": "This replica accepts writes.",
+              "when": "min(fnot({mysql.var.read_only}), fnot({mysql.var.super_read_only}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.gtid",
+      "title": "GTID Configuration",
+      "doc": "GTID mode. Without GTIDs, failover and replica repositioning are manual and error-prone; the setting also decides which of the crash-safety guarantees apply.",
+      "tags": [
+        "replication",
+        "config"
+      ],
+      "groups": [
+        {
+          "name": "mode",
+          "from": "mysql.var.gtid_mode",
+          "modifiers": [
+            {
+              "name": "on",
+              "match": [
+                "(?i)^on$"
+              ]
+            },
+            {
+              "name": "off",
+              "match": [
+                "(?i)^off$"
+              ]
+            },
+            {
+              "name": "transitioning",
+              "match": [
+                "(?i)permissive"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.binlog_format",
+      "title": "Binary Log Format",
+      "doc": "ROW is required for a Galera cluster and for safe parallel apply; STATEMENT is smaller but non-deterministic statements diverge silently.",
+      "tags": [
+        "replication",
+        "binlog",
+        "config"
+      ],
+      "groups": [
+        {
+          "name": "format",
+          "from": "mysql.var.binlog_format",
+          "modifiers": [
+            {
+              "name": "row",
+              "match": [
+                "(?i)^row$"
+              ]
+            },
+            {
+              "name": "statement",
+              "doc": "Non-deterministic statements can diverge the replica.",
+              "match": [
+                "(?i)^statement$"
+              ]
+            },
+            {
+              "name": "mixed",
+              "match": [
+                "(?i)^mixed$"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.binlog_volume",
+      "title": "Binary Log Volume",
+      "doc": "Binary log bytes on disk, from the file list. Retention against free space: the commonest way a database host fills its own disk.",
+      "tags": [
+        "replication",
+        "binlog",
+        "capacity"
+      ],
+      "metric": "{mysql.binlog_total_bytes} / 1073741824",
+      "unit": "GiB",
+      "groups": [
+        {
+          "name": "size",
+          "modifiers": [
+            {
+              "name": "small",
+              "down": [
+                1,
+                10
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                1,
+                10,
+                100,
+                300
+              ]
+            },
+            {
+              "name": "large",
+              "up": [
+                100,
+                500
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.binlog_cache_spill",
+      "title": "Binary Log Cache Spill",
+      "doc": "Transactions whose binlog cache did not fit in memory and spilled to disk. Means binlog_cache_size is too small for the transaction sizes, and each spill is extra I/O in the commit path.",
+      "tags": [
+        "replication",
+        "binlog",
+        "tuning"
+      ],
+      "metric": "{mysql.binlog.cache_disk_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Binlog_cache_use.slope} > 0.05",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.005,
+                0.02
+              ]
+            },
+            {
+              "name": "some",
+              "band": [
+                0.005,
+                0.02,
+                0.2,
+                0.4
+              ]
+            },
+            {
+              "name": "frequent",
+              "up": [
+                0.2,
+                0.6
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.semisync",
+      "title": "Semi-Synchronous Replication",
+      "doc": "Whether semi-sync is active and whether it is falling back to asynchronous. A fallback means commits stopped waiting for a replica -- the durability guarantee quietly disappeared.",
+      "tags": [
+        "replication",
+        "durability"
+      ],
+      "applies_when": "defined({mysql.status.Rpl_semi_sync_master_status})",
+      "groups": [
+        {
+          "name": "state",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "active",
+              "when": "{mysql.status.Rpl_semi_sync_master_status}"
+            },
+            {
+              "name": "fallen_back",
+              "doc": "Transactions committed without any replica acknowledging.",
+              "when": "min(1, nz({mysql.status.Rpl_semi_sync_master_no_tx.delta}))"
+            },
+            {
+              "name": "inactive",
+              "when": "fnot({mysql.status.Rpl_semi_sync_master_status})"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

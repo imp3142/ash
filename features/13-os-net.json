@@ -1,0 +1,975 @@
+{
+  "pack": "os-net",
+  "description": "Network counters and socket states: netstat -s (section-scoped), netstat -antp, pt-summary interface statistics.",
+  "features": [
+    {
+      "name": "os.net.packets_received",
+      "type": "timeseries",
+      "unit": "packets",
+      "doc": "netstat -s Ip: total packets received.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Ip$",
+        "key": "total packets received"
+      }
+    },
+    {
+      "name": "os.net.packets_delivered",
+      "type": "timeseries",
+      "unit": "packets",
+      "doc": "netstat -s Ip: incoming packets delivered.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Ip$",
+        "key": "incoming packets delivered"
+      }
+    },
+    {
+      "name": "os.net.packets_discarded_in",
+      "type": "timeseries",
+      "unit": "packets",
+      "doc": "netstat -s Ip: incoming packets discarded.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Ip$",
+        "key": "incoming packets discarded"
+      }
+    },
+    {
+      "name": "os.net.requests_sent",
+      "type": "timeseries",
+      "unit": "packets",
+      "doc": "netstat -s Ip: requests sent out.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Ip$",
+        "key": "requests sent out"
+      }
+    },
+    {
+      "name": "os.net.packets_dropped_out",
+      "type": "timeseries",
+      "unit": "packets",
+      "doc": "netstat -s Ip: outgoing packets dropped.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Ip$",
+        "key": "outgoing packets dropped"
+      }
+    },
+    {
+      "name": "os.net.invalid_headers",
+      "type": "timeseries",
+      "unit": "packets",
+      "doc": "netstat -s Ip: with invalid headers.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Ip$",
+        "key": "with invalid headers"
+      }
+    },
+    {
+      "name": "os.net.active_opens",
+      "type": "timeseries",
+      "unit": "connections",
+      "doc": "Outbound connections opened; a high rate with a small thread cache means connection storms.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "active connection* openings"
+      }
+    },
+    {
+      "name": "os.net.passive_opens",
+      "type": "timeseries",
+      "unit": "connections",
+      "doc": "Inbound connections accepted -- MySQL connect rate as the kernel sees it.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "passive connection* openings"
+      }
+    },
+    {
+      "name": "os.net.failed_connect_attempts",
+      "type": "timeseries",
+      "unit": "attempts",
+      "doc": "netstat -s Tcp: failed connection attempts.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "failed connection attempts"
+      }
+    },
+    {
+      "name": "os.net.resets_received",
+      "type": "timeseries",
+      "unit": "resets",
+      "doc": "netstat -s Tcp: connection resets received.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "connection resets received"
+      }
+    },
+    {
+      "name": "os.net.established",
+      "type": "timeseries",
+      "unit": "connections",
+      "doc": "Sockets in ESTABLISHED at sample time (a gauge).",
+      "tags": [
+        "os",
+        "net",
+        "netstat"
+      ],
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "connections established"
+      }
+    },
+    {
+      "name": "os.net.segs_received",
+      "type": "timeseries",
+      "unit": "segments",
+      "doc": "netstat -s Tcp: segments received.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "segments received"
+      }
+    },
+    {
+      "name": "os.net.segs_sent",
+      "type": "timeseries",
+      "unit": "segments",
+      "doc": "netstat -s Tcp: segments sent out.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "segments sent out"
+      }
+    },
+    {
+      "name": "os.net.segs_retransmitted",
+      "type": "timeseries",
+      "unit": "segments",
+      "doc": "Retransmits: the cleanest signal of a lossy network under Galera/replication.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "segments retransmitted"
+      }
+    },
+    {
+      "name": "os.net.bad_segments",
+      "type": "timeseries",
+      "unit": "segments",
+      "doc": "netstat -s Tcp: bad segments received.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "bad segments received"
+      }
+    },
+    {
+      "name": "os.net.resets_sent",
+      "type": "timeseries",
+      "unit": "resets",
+      "doc": "netstat -s Tcp: resets sent.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Tcp$",
+        "key": "resets sent"
+      }
+    },
+    {
+      "name": "os.net.udp_packets_received",
+      "type": "timeseries",
+      "unit": "packets",
+      "doc": "netstat -s Udp: packets received.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Udp$",
+        "key": "packets received"
+      }
+    },
+    {
+      "name": "os.net.udp_receive_errors",
+      "type": "timeseries",
+      "unit": "errors",
+      "doc": "netstat -s Udp: packet receive errors.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Udp$",
+        "key": "packet receive errors"
+      }
+    },
+    {
+      "name": "os.net.udp_rcvbuf_errors",
+      "type": "timeseries",
+      "unit": "errors",
+      "doc": "netstat -s Udp: receive buffer errors.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Udp$",
+        "key": "receive buffer errors"
+      }
+    },
+    {
+      "name": "os.net.udp_sndbuf_errors",
+      "type": "timeseries",
+      "unit": "errors",
+      "doc": "netstat -s Udp: send buffer errors.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^Udp$",
+        "key": "send buffer errors"
+      }
+    },
+    {
+      "name": "os.net.tcp_timeouts",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "netstat -s TcpExt: TCPTimeouts.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "TCPTimeouts"
+      }
+    },
+    {
+      "name": "os.net.tcp_lost_retransmit",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "netstat -s TcpExt: TCPLostRetransmit.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "TCPLostRetransmit"
+      }
+    },
+    {
+      "name": "os.net.tcp_syn_retrans",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "SYN retransmits: connections that took >1s to establish.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "TCPSynRetrans"
+      }
+    },
+    {
+      "name": "os.net.tcp_ofo_queue",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "Out-of-order segments queued.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "TCPOFOQueue"
+      }
+    },
+    {
+      "name": "os.net.tcp_pruned_from_recvq",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "Receive buffer exhaustion.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "packets pruned from receive queue because of socket buffer overrun"
+      }
+    },
+    {
+      "name": "os.net.tcp_timewait_fast",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "netstat -s TcpExt: TCP sockets finished time wait in fast timer.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "TCP sockets finished time wait in fast timer"
+      }
+    },
+    {
+      "name": "os.net.tcp_abort_on_timeout",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "netstat -s TcpExt: connections aborted due to timeout.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "connections aborted due to timeout"
+      }
+    },
+    {
+      "name": "os.net.tcp_reset_unexpected_data",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "netstat -s TcpExt: connections reset due to unexpected data.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "connections reset due to unexpected data"
+      }
+    },
+    {
+      "name": "os.net.in_octets",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes received at the IP layer; .slope is B/s.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^IpExt$",
+        "key": "InOctets"
+      }
+    },
+    {
+      "name": "os.net.out_octets",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes sent at the IP layer; .slope is B/s.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^IpExt$",
+        "key": "OutOctets"
+      }
+    },
+    {
+      "name": "os.net.in_csum_errors",
+      "type": "timeseries",
+      "unit": "errors",
+      "doc": "Checksum errors: bad NIC, bad cable or bad offload.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "counter"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^IpExt$",
+        "key": "InCsumErrors"
+      }
+    },
+    {
+      "name": "os.net.tcp_listen_overflows",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "Accept queue overflow: back_log/somaxconn too small for the connect rate. Absent from netstat output when zero.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "times the listen queue of a socket overflowed",
+        "default": "0"
+      }
+    },
+    {
+      "name": "os.net.tcp_listen_drops",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "Dropped SYNs.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "SYNs to LISTEN sockets ignored",
+        "default": "0"
+      }
+    },
+    {
+      "name": "os.net.tcp_syncookies_sent",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "SYN cookies: the accept queue was overwhelmed.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "TCPSynCookiesSent",
+        "default": "0"
+      }
+    },
+    {
+      "name": "os.net.tcp_memory_pressure",
+      "type": "timeseries",
+      "unit": "events",
+      "doc": "The TCP stack entered memory pressure.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "section": "^TcpExt$",
+        "key": "TCPMemoryPressures",
+        "default": "0"
+      }
+    },
+    {
+      "name": "os.net.netstat_s",
+      "type": "timeseries",
+      "doc": "Every netstat -s counter as its own series.",
+      "tags": [
+        "os",
+        "net",
+        "netstat",
+        "bulk"
+      ],
+      "bulk": true,
+      "source": {
+        "kind": "ts_kv",
+        "file": "*-netstat_s",
+        "sep": "netstat",
+        "key": "*"
+      }
+    },
+    {
+      "name": "os.net.conn_established",
+      "type": "timeseries",
+      "unit": "sockets",
+      "doc": "Sockets in ESTABLISHED.",
+      "tags": [
+        "os",
+        "net",
+        "sockets"
+      ],
+      "source": {
+        "kind": "columnar",
+        "require": "\\bESTABLISHED\\b",
+        "file": "*-netstat",
+        "time": "ts_line",
+        "agg": "count",
+        "field": 1
+      }
+    },
+    {
+      "name": "os.net.conn_time_wait",
+      "type": "timeseries",
+      "unit": "sockets",
+      "doc": "Sockets in TIME_WAIT; tens of thousands means port exhaustion is near.",
+      "tags": [
+        "os",
+        "net",
+        "sockets",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "require": "\\bTIME_WAIT\\b",
+        "file": "*-netstat",
+        "time": "ts_line",
+        "agg": "count",
+        "field": 1
+      }
+    },
+    {
+      "name": "os.net.conn_close_wait",
+      "type": "timeseries",
+      "unit": "sockets",
+      "doc": "Sockets the application never closed.",
+      "tags": [
+        "os",
+        "net",
+        "sockets"
+      ],
+      "source": {
+        "kind": "columnar",
+        "require": "\\bCLOSE_WAIT\\b",
+        "file": "*-netstat",
+        "time": "ts_line",
+        "agg": "count",
+        "field": 1
+      }
+    },
+    {
+      "name": "os.net.conn_syn_recv",
+      "type": "timeseries",
+      "unit": "sockets",
+      "doc": "Half-open connections: SYN flood or an overwhelmed accept queue.",
+      "tags": [
+        "os",
+        "net",
+        "sockets",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "require": "\\bSYN_RECV\\b",
+        "file": "*-netstat",
+        "time": "ts_line",
+        "agg": "count",
+        "field": 1
+      }
+    },
+    {
+      "name": "os.net.conn_fin_wait",
+      "type": "timeseries",
+      "unit": "sockets",
+      "doc": "Closing sockets.",
+      "tags": [
+        "os",
+        "net",
+        "sockets"
+      ],
+      "source": {
+        "kind": "columnar",
+        "require": "\\bFIN_WAIT[12]\\b",
+        "file": "*-netstat",
+        "time": "ts_line",
+        "agg": "count",
+        "field": 1
+      }
+    },
+    {
+      "name": "os.net.conn_listen",
+      "type": "timeseries",
+      "unit": "sockets",
+      "doc": "Listening sockets.",
+      "tags": [
+        "os",
+        "net",
+        "sockets"
+      ],
+      "source": {
+        "kind": "columnar",
+        "require": "\\bLISTEN\\b",
+        "file": "*-netstat",
+        "time": "ts_line",
+        "agg": "count",
+        "field": 1
+      }
+    },
+    {
+      "name": "os.net.conn_mysqld",
+      "type": "timeseries",
+      "unit": "sockets",
+      "doc": "Sockets owned by mysqld.",
+      "tags": [
+        "os",
+        "net",
+        "sockets"
+      ],
+      "source": {
+        "kind": "columnar",
+        "require": "/mysqld\\b",
+        "file": "*-netstat",
+        "time": "ts_line",
+        "agg": "count",
+        "field": 1
+      }
+    },
+    {
+      "name": "os.net.recvq_max",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Deepest TCP receive queue: the application is not reading fast enough.",
+      "tags": [
+        "os",
+        "net",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-netstat",
+        "time": "ts_line",
+        "agg": "max",
+        "field": 1,
+        "require": "^tcp"
+      }
+    },
+    {
+      "name": "os.net.sendq_max",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Deepest TCP send queue: the peer or the network is not draining.",
+      "tags": [
+        "os",
+        "net",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-netstat",
+        "time": "ts_line",
+        "agg": "max",
+        "field": 2,
+        "require": "^tcp"
+      }
+    },
+    {
+      "name": "os.net.interface_rx_errors",
+      "type": "numeric",
+      "unit": "errors",
+      "doc": "Interface receive errors from pt-summary (values are fuzzy-rounded by pt-summary).",
+      "tags": [
+        "os",
+        "net",
+        "errors"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "pt-summary.out",
+        "time": "single",
+        "agg": "sum",
+        "field": 3,
+        "require": "^\\s{2}\\S+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s*$"
+      }
+    },
+    {
+      "name": "os.net.interface_tx_errors",
+      "type": "numeric",
+      "unit": "errors",
+      "tags": [
+        "os",
+        "net",
+        "errors"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "pt-summary.out",
+        "time": "single",
+        "agg": "sum",
+        "field": 6,
+        "require": "^\\s{2}\\S+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s*$"
+      }
+    },
+    {
+      "name": "os.net.interfaces",
+      "type": "enum",
+      "doc": "Network interfaces pt-summary found statistics for.",
+      "tags": [
+        "os",
+        "net",
+        "inventory"
+      ],
+      "enum": {
+        "name": "net_interface",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "pattern": "^\\s{2}(\\S+)\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s*$",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.net.remote_ip_count",
+      "type": "numeric",
+      "unit": "hosts",
+      "doc": "Distinct remote IPs connected, from pt-summary's Network Connections section.",
+      "tags": [
+        "os",
+        "net"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "pattern": "^\\s{4}(\\d+\\.\\d+\\.\\d+\\.\\d+)\\s+\\d+",
+        "group": 1,
+        "mode": "count"
+      }
+    }
+  ]
+}

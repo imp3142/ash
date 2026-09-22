@@ -1,0 +1,641 @@
+{
+  "pack": "saturation",
+  "description": "Cross-cutting verdicts. Every classifier here is a fuzzy combination of the layer-specific ones, or a correlation-based attribution over the raw series -- this is where the classifiers stop describing signals and start describing the problem.",
+  "classifiers": [
+    {
+      "name": "attribution.concurrency_driver",
+      "title": "Concurrency Driver",
+      "doc": "What the rise in running threads tracks. Threads_running is the symptom every MySQL incident shares, and it says nothing about the cause on its own -- so this correlates it, sample by sample, against each candidate cause and reports which one moves with it. Correlation is not causation, but a candidate that does not move with the symptom can usually be ruled out, which is most of the value.",
+      "tags": [
+        "attribution",
+        "saturation",
+        "correlation",
+        "algorithm"
+      ],
+      "metric": "{mysql.status.Threads_running}",
+      "groups": [
+        {
+          "name": "driver",
+          "algo": "correlate",
+          "candidates": [
+            {
+              "name": "io_wait",
+              "feature": "os.cpu.iowait_pct",
+              "doc": "Threads pile up because they are waiting for storage."
+            },
+            {
+              "name": "disk_latency",
+              "feature": "os.disk.write_await_ms",
+              "doc": "Concurrency tracks device write latency directly."
+            },
+            {
+              "name": "cpu_busy",
+              "feature": "os.cpu.usr_pct",
+              "doc": "Threads pile up because the CPU is the limit."
+            },
+            {
+              "name": "run_queue",
+              "feature": "os.sched.procs_running",
+              "doc": "The host run queue and MySQL concurrency move together."
+            },
+            {
+              "name": "row_locks",
+              "feature": "mysql.status.Innodb_row_lock_current_waits",
+              "doc": "Threads are queued behind row locks."
+            },
+            {
+              "name": "memory_pressure",
+              "feature": "os.mem.available_bytes",
+              "doc": "Concurrency tracks memory availability."
+            },
+            {
+              "name": "query_rate",
+              "feature": "mysql.qps_series",
+              "doc": "Concurrency simply follows the offered load: the server is scaling, not stuck."
+            },
+            {
+              "name": "connection_rate",
+              "feature": "mysql.status.Threads_connected",
+              "doc": "Concurrency follows the connection count rather than the work."
+            }
+          ],
+          "modifiers": [
+            {
+              "name": "io_wait"
+            },
+            {
+              "name": "disk_latency"
+            },
+            {
+              "name": "cpu_busy"
+            },
+            {
+              "name": "run_queue"
+            },
+            {
+              "name": "row_locks"
+            },
+            {
+              "name": "memory_pressure"
+            },
+            {
+              "name": "query_rate"
+            },
+            {
+              "name": "connection_rate"
+            },
+            {
+              "name": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "attribution.latency_driver",
+      "title": "IO Latency Driver",
+      "doc": "What device write latency tracks. Separates \"the database is asking for more I/O\" from \"the device got slower without being asked for more\", which is the difference between a tuning problem and an infrastructure one.",
+      "tags": [
+        "attribution",
+        "io",
+        "correlation",
+        "algorithm"
+      ],
+      "metric": "emax({os.disk.write_await_ms})",
+      "groups": [
+        {
+          "name": "driver",
+          "algo": "correlate",
+          "candidates": [
+            {
+              "name": "write_volume",
+              "feature": "os.disk.total_sectors_written.diff",
+              "doc": "Latency rises with the write rate: the device is being asked for more."
+            },
+            {
+              "name": "read_volume",
+              "feature": "os.disk.total_sectors_read.diff"
+            },
+            {
+              "name": "queue_depth",
+              "feature": "os.disk.queue_len",
+              "doc": "Latency is queueing delay, not device service time."
+            },
+            {
+              "name": "dirty_pages",
+              "feature": "os.mem.dirty_bytes",
+              "doc": "Writeback of the page cache is competing with the database."
+            },
+            {
+              "name": "redo_writes",
+              "feature": "mysql.status.Innodb_os_log_written.diff"
+            }
+          ],
+          "modifiers": [
+            {
+              "name": "write_volume"
+            },
+            {
+              "name": "read_volume"
+            },
+            {
+              "name": "queue_depth"
+            },
+            {
+              "name": "dirty_pages"
+            },
+            {
+              "name": "redo_writes"
+            },
+            {
+              "name": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "attribution.throughput_limiter",
+      "title": "Throughput Limiter",
+      "doc": "What query throughput moves against. A negative relationship with a resource is the interesting case: throughput falling as that resource rises is what a bottleneck looks like from the outside.",
+      "tags": [
+        "attribution",
+        "saturation",
+        "correlation",
+        "algorithm"
+      ],
+      "metric": "{mysql.qps_series}",
+      "groups": [
+        {
+          "name": "tracks",
+          "algo": "correlate",
+          "candidates": [
+            {
+              "name": "concurrency",
+              "feature": "mysql.status.Threads_running"
+            },
+            {
+              "name": "cpu_busy",
+              "feature": "os.cpu.usr_pct"
+            },
+            {
+              "name": "io_wait",
+              "feature": "os.cpu.iowait_pct"
+            },
+            {
+              "name": "disk_latency",
+              "feature": "os.disk.write_await_ms"
+            },
+            {
+              "name": "lock_waits",
+              "feature": "mysql.status.Innodb_row_lock_waits.diff"
+            }
+          ],
+          "modifiers": [
+            {
+              "name": "concurrency"
+            },
+            {
+              "name": "cpu_busy"
+            },
+            {
+              "name": "io_wait"
+            },
+            {
+              "name": "disk_latency"
+            },
+            {
+              "name": "lock_waits"
+            },
+            {
+              "name": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "attribution.cpu_owner",
+      "title": "CPU Owner",
+      "doc": "Whether the CPU on this host belongs to MySQL. When it does not, the investigation belongs somewhere else -- a backup agent, a monitoring collector, another instance, or a container neighbour.",
+      "tags": [
+        "attribution",
+        "cpu",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "owner",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "mysqld",
+              "when": "{@cpu.mysqld_share.dominant}"
+            },
+            {
+              "name": "mysqld_mostly",
+              "when": "{@cpu.mysqld_share.significant}"
+            },
+            {
+              "name": "shared",
+              "when": "{@cpu.mysqld_share.minor}"
+            },
+            {
+              "name": "elsewhere",
+              "doc": "The host is busy and MySQL is not the one making it busy.",
+              "when": "min({@cpu.mysqld_share.negligible}, probor({@cpu.usage.moderate}, {@cpu.usage.high}, {@cpu.usage.saturated}))"
+            },
+            {
+              "name": "host_idle",
+              "when": "probor({@cpu.usage.idle}, {@cpu.usage.low})"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturation.cpu",
+      "title": "CPU Saturation",
+      "doc": "Composite: is the processor the constraint? Requires both a high level and a queue -- utilisation without a run queue is a busy server doing its job, and a run queue without utilisation is something other than CPU. Steal is treated as saturation in its own right, because the CPU the instance thinks it has is not there.",
+      "tags": [
+        "saturation",
+        "cpu",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "level",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "severe",
+              "when": "probor(min({@cpu.usage.saturated}, {@cpu.run_queue.saturated}), {@cpu.run_queue.severely_saturated}, {@cpu.steal.severe})"
+            },
+            {
+              "name": "moderate",
+              "when": "probor(min({@cpu.usage.high}, {@cpu.run_queue.loaded}), {@cpu.run_queue.saturated}, {@cpu.load_average.high}, {@cpu.steal.significant})"
+            },
+            {
+              "name": "single_core_bound",
+              "doc": "One core is pinned while the host looks quiet: a single-threaded bottleneck.",
+              "when": "min({@cpu.busiest_core.pinned}, probor({@cpu.usage.low}, {@cpu.usage.moderate}))"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturation.memory",
+      "title": "Memory Saturation",
+      "doc": "Composite: is memory the constraint? Delegates to memory.pressure and adds the OOM evidence, because an OOM kill is the terminal form of the same problem.",
+      "tags": [
+        "saturation",
+        "memory",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "level",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "severe",
+              "when": "probor({@memory.pressure.severe}, {@incident.oom.kernel_oom_kill}, {@incident.oom.cgroup_oom})"
+            },
+            {
+              "name": "moderate",
+              "when": "probor({@memory.pressure.moderate}, {@memory.oom_risk.imminent})"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturation.storage",
+      "title": "IO Saturation",
+      "doc": "Composite: is storage the constraint? Wraps io.saturation and adds the two MySQL-side views -- InnoDB's own pending I/O and the buffer pool's inability to find a free page -- so that a device which looks fine to the host but not to InnoDB is still caught.",
+      "tags": [
+        "saturation",
+        "io",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "level",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "severe",
+              "when": "probor({@io.saturation.severe}, min({@innodb.io_pressure.severe}, {@io.write_latency.poor}), {@innodb.buffer_pool_pressure.heavily_waiting})"
+            },
+            {
+              "name": "moderate",
+              "when": "probor({@io.saturation.moderate}, {@innodb.io_pressure.some}, {@innodb.flush_backlog.severe})"
+            },
+            {
+              "name": "mild",
+              "when": "{@io.saturation.mild}"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturation.locking",
+      "title": "Lock Saturation",
+      "doc": "Composite: are threads queued behind locks rather than resources? This is the case that looks like nothing at all in host metrics -- idle CPU, idle disks, high concurrency -- and it is the reason a resource-only reading of a pt-stalk collection reaches the wrong conclusion.",
+      "tags": [
+        "saturation",
+        "locking",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "level",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "severe",
+              "when": "probor(min({@innodb.row_lock_contention.pervasive}, {@innodb.row_lock_contention.long_waits}), {@incident.lock_pileup.metadata_lock_queue}, {@incident.lock_pileup.global_read_lock})"
+            },
+            {
+              "name": "moderate",
+              "when": "probor({@innodb.row_lock_contention.frequent}, {@incident.lock_pileup.row_lock_queue}, {@incident.lock_pileup.processlist_lock_waits}, {@mysql.table_lock_contention.high})"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturation.connections",
+      "title": "Connection Saturation",
+      "doc": "Composite: is the connection layer the constraint? Being at max_connections is an outage for new clients regardless of how idle the server looks.",
+      "tags": [
+        "saturation",
+        "connections",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "level",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "severe",
+              "when": "probor({@mysql.connection_load.at_limit}, {@incident.connection_rejection.max_connections_reached})"
+            },
+            {
+              "name": "moderate",
+              "when": "probor({@mysql.connection_load.high}, {@mysql.connection_churn.extreme}, {@net.accept_queue.overflowed}, {@net.connection_states.port_exhaustion_risk})"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturation.replication",
+      "title": "Replication Saturation",
+      "doc": "Composite: is the replication or cluster layer the constraint? Applies only where such a layer exists.",
+      "tags": [
+        "saturation",
+        "replication",
+        "galera",
+        "composite"
+      ],
+      "applies_when": "probor({mysql.replication.is_replica}, {mysql.var.wsrep_provider_loaded})",
+      "groups": [
+        {
+          "name": "level",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "severe",
+              "when": "probor({@replication.lag.severe}, {@galera.saturation.severe}, {@replication.thread_health.applier_stopped})"
+            },
+            {
+              "name": "moderate",
+              "when": "probor({@replication.lag.moderate}, {@replication.lag.large}, {@galera.saturation.moderate})"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturation.dominant",
+      "title": "Dominant Bottleneck",
+      "doc": "Which resource is most saturated, across every layer. The point of ranking them in one place is that the answer is frequently \"none of them\" -- a server can be slow with every resource idle, and that outcome deserves to be a named classification rather than the absence of one.",
+      "tags": [
+        "saturation",
+        "composite",
+        "summary"
+      ],
+      "groups": [
+        {
+          "name": "bottleneck",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "cpu",
+              "when": "probor({@saturation.cpu.severe}, min({@saturation.cpu.moderate}, 0.6))"
+            },
+            {
+              "name": "storage",
+              "when": "probor({@saturation.storage.severe}, min({@saturation.storage.moderate}, 0.6))"
+            },
+            {
+              "name": "memory",
+              "when": "probor({@saturation.memory.severe}, min({@saturation.memory.moderate}, 0.6))"
+            },
+            {
+              "name": "locking",
+              "when": "probor({@saturation.locking.severe}, min({@saturation.locking.moderate}, 0.6))"
+            },
+            {
+              "name": "connections",
+              "when": "probor({@saturation.connections.severe}, min({@saturation.connections.moderate}, 0.6))"
+            },
+            {
+              "name": "replication",
+              "when": "probor({@saturation.replication.severe}, min({@saturation.replication.moderate}, 0.6))"
+            },
+            {
+              "name": "innodb_internal",
+              "when": "probor({@innodb.pressure.flushing}, {@innodb.pressure.internal_concurrency}, {@innodb.pressure.buffer_pool}, {@innodb.pressure.redo})"
+            },
+            {
+              "name": "none_saturated",
+              "doc": "No resource is saturated. If the server is nevertheless slow, look at query efficiency, single-thread limits, or something outside this host.",
+              "when": "min({@saturation.cpu.none}, {@saturation.storage.none}, {@saturation.memory.none}, {@saturation.locking.none}, {@saturation.connections.none})"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturation.profile",
+      "title": "Saturation Profile",
+      "doc": "How the load presents in time, independent of which resource it lands on. A steady overload, an intermittent pile-up and a single step change call for completely different next steps, and the same averages describe all three.",
+      "tags": [
+        "saturation",
+        "composite",
+        "summary"
+      ],
+      "metric": "{mysql.status.Threads_running}",
+      "unit": "threads",
+      "groups": [
+        {
+          "name": "shape",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        },
+        {
+          "name": "modality",
+          "doc": "Bimodal concurrency means the server alternates between two regimes rather than varying around one.",
+          "algo": "bimodality",
+          "modifiers": [
+            {
+              "name": "unimodal"
+            },
+            {
+              "name": "bimodal"
+            }
+          ]
+        },
+        {
+          "name": "change",
+          "doc": "Whether the window contains a level shift, and where.",
+          "algo": "changepoint",
+          "modifiers": [
+            {
+              "name": "stable"
+            },
+            {
+              "name": "shifted"
+            }
+          ]
+        },
+        {
+          "name": "overload_duty",
+          "doc": "How much of the window had more than 8 threads running.",
+          "algo": "duty_cycle",
+          "threshold": 8.0,
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturation.headline",
+      "title": "Headline",
+      "doc": "One line for a human: is anything wrong here, and how confident can we be about it? Deliberately coarse. It exists so that the first thing a reader sees is either a direction or an honest admission that the collection does not support one.",
+      "tags": [
+        "summary",
+        "composite",
+        "quality"
+      ],
+      "groups": [
+        {
+          "name": "verdict",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "resource_saturation",
+              "when": "probor({@saturation.cpu.severe}, {@saturation.storage.severe}, {@saturation.memory.severe}, {@saturation.replication.severe})"
+            },
+            {
+              "name": "contention_without_saturation",
+              "doc": "Threads are queued behind each other while the hardware is idle.",
+              "when": "min(probor({@saturation.locking.severe}, {@saturation.locking.moderate}), min({@saturation.cpu.none}, {@saturation.storage.none}))"
+            },
+            {
+              "name": "incident_evidence",
+              "when": "probor({@incident.crash.crash_trace}, {@incident.oom.kernel_oom_kill}, {@incident.storage_failure.io_errors}, {@incident.stall.innodb_semaphore_wait})"
+            },
+            {
+              "name": "workload_inefficiency",
+              "doc": "The resources are working hard on queries that should not need them.",
+              "when": "min(probor({@mysql.query_efficiency.pathological}, {@mysql.scan_prevalence.scan_driven}), probor({@saturation.cpu.moderate}, {@saturation.storage.moderate}, {@cpu.usage.high}))"
+            },
+            {
+              "name": "insufficient_evidence",
+              "doc": "The collection has limits that any conclusion has to be qualified by. Stage #4 should be willing to decline on the strength of this alone.",
+              "when": "probor({@incident.collection_quality.forced_collection}, {@incident.collection_quality.collector_errors}, {@incident.collection_quality.instrumentation_missing}, {@incident.collection_quality.server_just_restarted})"
+            },
+            {
+              "name": "healthy",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

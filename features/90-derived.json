@@ -1,0 +1,2005 @@
+{
+  "pack": "derived",
+  "description": "Computed features: ratios, per-second derivatives and cross-layer correlations. This is where Percona Support's condensed knowledge about *reading* the data lives -- not about fixing anything. Every rule is one expression over other features, so adding knowledge means adding a line of JSON, not code.",
+  "features": [
+    {
+      "name": "ash.collection_covers_incident",
+      "type": "bool",
+      "doc": "The collection fired on its own threshold rather than being forced by hand. A forced collect may not contain the problem at all.",
+      "tags": [
+        "ash",
+        "indicator",
+        "quality"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{collection.triggered_immediately} == 0"
+      }
+    },
+    {
+      "name": "ash.corr_cpu_busy_qps",
+      "type": "numeric",
+      "unit": "r",
+      "doc": "Does CPU usage track query rate? Near +1 is a healthy CPU-bound server; low correlation with high CPU means work that is not queries.",
+      "tags": [
+        "ash",
+        "correlation",
+        "cpu"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "corr(100 - {os.cpu.idle_pct}, diff({mysql.status.Queries}))"
+      }
+    },
+    {
+      "name": "ash.corr_dirty_write_await",
+      "type": "numeric",
+      "unit": "r",
+      "doc": "Dirty page cache against write latency: the writeback-storm signature.",
+      "tags": [
+        "ash",
+        "correlation",
+        "io",
+        "memory"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "corr({os.mem.dirty_bytes}, {os.disk.write_await_ms{nvme0n1}})"
+      }
+    },
+    {
+      "name": "ash.corr_disk_util_threads_running",
+      "type": "numeric",
+      "unit": "r",
+      "doc": "Device utilisation against MySQL concurrency, for one named device.",
+      "tags": [
+        "ash",
+        "correlation",
+        "io"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "corr({os.disk.util_pct{nvme0n1}}, {mysql.status.Threads_running})"
+      }
+    },
+    {
+      "name": "ash.corr_free_mem_qps",
+      "type": "numeric",
+      "unit": "r",
+      "doc": "Available memory against query rate; strongly negative means the workload is allocating hard.",
+      "tags": [
+        "ash",
+        "correlation",
+        "memory"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "corr({os.mem.available_bytes}, diff({mysql.status.Queries}))"
+      }
+    },
+    {
+      "name": "ash.corr_iowait_threads_running",
+      "type": "numeric",
+      "unit": "r",
+      "doc": "Pearson correlation between host iowait and MySQL concurrency, aligned on sample index. Near +1 means the thread pile-up is disk-driven; near 0 with high concurrency points at locking or CPU instead.",
+      "tags": [
+        "ash",
+        "correlation",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "corr({os.cpu.iowait_pct}, {mysql.status.Threads_running})"
+      }
+    },
+    {
+      "name": "ash.corr_lsn_write_mb",
+      "type": "numeric",
+      "unit": "r",
+      "doc": "Consistency check between two independent views of redo generation.",
+      "tags": [
+        "ash",
+        "correlation",
+        "quality"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "corr(diff({mysql.innodb.lsn}), diff({mysql.status.Innodb_os_log_written}))"
+      }
+    },
+    {
+      "name": "ash.corr_qps_threads_running",
+      "type": "numeric",
+      "unit": "r",
+      "doc": "Query rate against concurrency. Positive is normal scaling; negative means concurrency is rising while throughput falls, which is the definition of a saturated server.",
+      "tags": [
+        "ash",
+        "correlation",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "corr(diff({mysql.status.Queries}), {mysql.status.Threads_running})"
+      }
+    },
+    {
+      "name": "ash.corr_runq_threads_running",
+      "type": "numeric",
+      "unit": "r",
+      "doc": "Host run queue against MySQL concurrency: separates 'MySQL is the load' from 'something else is the load'.",
+      "tags": [
+        "ash",
+        "correlation",
+        "cpu"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "corr({os.sched.procs_running}, {mysql.status.Threads_running})"
+      }
+    },
+    {
+      "name": "ash.mysql_is_the_load",
+      "type": "bool",
+      "doc": "More than half of the host's consumed CPU belongs to mysqld. When false during a CPU problem, look outside the database.",
+      "tags": [
+        "ash",
+        "indicator",
+        "cpu"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Threads_running.avg} > 0 && ({os.proc.mysqld_cpu_pct.avg} / max(1, 100 - {os.cpu.idle_pct.avg})) > 0.5"
+      }
+    },
+    {
+      "name": "ash.samples_per_feature",
+      "type": "numeric",
+      "unit": "samples",
+      "doc": "Expected samples per iteration; compare with the n of any series to spot truncated captures.",
+      "tags": [
+        "ash",
+        "quality"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{collection.run_time_s} / max(1, {collection.interval_s})"
+      }
+    },
+    {
+      "name": "mysql.aborted_clients_per_s",
+      "type": "numeric",
+      "unit": "clients/s",
+      "doc": "Clients that disappeared without closing: timeouts, OOM-killed app processes or a load balancer.",
+      "tags": [
+        "mysql",
+        "derived",
+        "connections",
+        "errors"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Aborted_clients.slope}"
+      }
+    },
+    {
+      "name": "mysql.aborted_connect_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Handshakes that failed.",
+      "tags": [
+        "mysql",
+        "derived",
+        "connections",
+        "errors"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Aborted_connects.slope} / max(0.001, {mysql.status.Connections.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.cache_disk_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Transactions whose binlog cache spilled to disk: binlog_cache_size is too small for the transaction size.",
+      "tags": [
+        "mysql",
+        "derived",
+        "binlog"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Binlog_cache_disk_use.slope} / max(0.001, {mysql.status.Binlog_cache_use.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.commits_per_group",
+      "type": "numeric",
+      "unit": "commits",
+      "doc": "Group commit efficiency (Percona Server). Close to 1 means every commit paid its own fsync.",
+      "tags": [
+        "mysql",
+        "derived",
+        "binlog",
+        "durability"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Binlog_commits.slope} / max(0.001, {mysql.status.Binlog_group_commits.slope})"
+      }
+    },
+    {
+      "name": "mysql.bytes_sent_per_query",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Result-set bytes per statement. Very large values mean missing LIMIT or SELECT *.",
+      "tags": [
+        "mysql",
+        "derived",
+        "workload"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Bytes_sent.slope} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.connection_utilization_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Peak connections against max_connections.",
+      "tags": [
+        "mysql",
+        "derived",
+        "connections",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.status.Threads_connected.max} / max(1, {mysql.var.max_connections})"
+      }
+    },
+    {
+      "name": "mysql.connections_per_s",
+      "type": "numeric",
+      "unit": "connections/s",
+      "doc": "New connection rate. High rates without a pool cost measurable CPU.",
+      "tags": [
+        "mysql",
+        "derived",
+        "connections"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Connections.slope}"
+      }
+    },
+    {
+      "name": "mysql.file_open_rate",
+      "type": "numeric",
+      "unit": "files/s",
+      "doc": "File opens per second. High alongside table cache evictions means the same files are being reopened continually.",
+      "tags": [
+        "mysql",
+        "fd",
+        "io",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Opened_files.slope}"
+      }
+    },
+    {
+      "name": "mysql.full_join_per_s",
+      "type": "numeric",
+      "unit": "joins/s",
+      "doc": "Joins executed with no usable index.",
+      "tags": [
+        "mysql",
+        "derived",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Select_full_join.slope}"
+      }
+    },
+    {
+      "name": "mysql.full_scan_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of row reads that came from table scans rather than index access.",
+      "tags": [
+        "mysql",
+        "derived",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_read_rnd_next.slope} / max(0.001, {mysql.status.Handler_read_key.slope} + {mysql.status.Handler_read_next.slope} + {mysql.status.Handler_read_rnd_next.slope})"
+      }
+    },
+    {
+      "name": "mysql.galera.bf_aborts_per_s",
+      "type": "numeric",
+      "unit": "aborts/s",
+      "doc": "Local transactions killed to let a replicated one through.",
+      "tags": [
+        "mysql",
+        "derived",
+        "galera",
+        "pxc",
+        "contention"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.wsrep_local_bf_aborts.slope}"
+      }
+    },
+    {
+      "name": "mysql.galera.cert_failure_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Write sets that failed certification: cluster-wide write conflicts.",
+      "tags": [
+        "mysql",
+        "derived",
+        "galera",
+        "pxc",
+        "contention"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.wsrep_local_cert_failures.slope} / max(0.001, {mysql.status.wsrep_replicated.slope})"
+      }
+    },
+    {
+      "name": "mysql.galera.flow_control_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Share of the interval the cluster spent flow-control paused. Anything sustained above a few percent is a cluster-wide stall.",
+      "tags": [
+        "mysql",
+        "derived",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.status.wsrep_flow_control_paused.max}"
+      }
+    },
+    {
+      "name": "mysql.galera.parallelism_headroom",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Certification dependency distance against configured apply threads. Below 1 there is no point adding more threads.",
+      "tags": [
+        "mysql",
+        "derived",
+        "galera",
+        "pxc",
+        "tuning"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.wsrep_cert_deps_distance.avg} / max(1, {mysql.var.wsrep_slave_threads})"
+      }
+    },
+    {
+      "name": "mysql.galera.recv_queue_max",
+      "type": "numeric",
+      "unit": "transactions",
+      "doc": "Deepest local apply queue: this node is behind.",
+      "tags": [
+        "mysql",
+        "derived",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({mysql.status.wsrep_local_recv_queue})"
+      }
+    },
+    {
+      "name": "mysql.galera.send_queue_max",
+      "type": "numeric",
+      "unit": "transactions",
+      "tags": [
+        "mysql",
+        "derived",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({mysql.status.wsrep_local_send_queue})"
+      }
+    },
+    {
+      "name": "mysql.innodb.ahi_memory_share",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Adaptive hash index memory as a share of the buffer pool. The AHI is taken out of the pool, so on a workload it does not help this is simply pool the data does not get.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "memory",
+        "ahi",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.status.Innodb_mem_adaptive_hash.last} / max(1, {mysql.var.innodb_buffer_pool_size})"
+      }
+    },
+    {
+      "name": "mysql.innodb.avg_row_lock_wait_ms",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "Mean row lock wait during the window.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "locking",
+        "latency"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_row_lock_time.slope} / max(0.001, {mysql.status.Innodb_row_lock_waits.slope})"
+      }
+    },
+    {
+      "name": "mysql.innodb.bp_dirty_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Peak dirty pages; compare with innodb_max_dirty_pages_pct.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.status.Innodb_buffer_pool_pages_dirty.max} / max(1, {mysql.status.Innodb_buffer_pool_pages_total.last})"
+      }
+    },
+    {
+      "name": "mysql.innodb.bp_free_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Lowest free-page share. Zero free pages plus Innodb_buffer_pool_wait_free means flushing cannot keep up.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "buffer_pool",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.status.Innodb_buffer_pool_pages_free.min} / max(1, {mysql.status.Innodb_buffer_pool_pages_total.last})"
+      }
+    },
+    {
+      "name": "mysql.innodb.bp_hit_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * (1 - {mysql.status.Innodb_buffer_pool_reads.slope} / max(0.001, {mysql.status.Innodb_buffer_pool_read_requests.slope}))"
+      }
+    },
+    {
+      "name": "mysql.innodb.bp_miss_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Buffer pool miss rate computed from the counters over the window, not since server start. This is the only version of the number worth quoting during an incident.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "buffer_pool",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_buffer_pool_reads.slope} / max(0.001, {mysql.status.Innodb_buffer_pool_read_requests.slope})"
+      }
+    },
+    {
+      "name": "mysql.innodb.bp_wait_free_per_s",
+      "type": "numeric",
+      "unit": "waits/s",
+      "doc": "Threads per second that had to wait for a free page.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "buffer_pool",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_buffer_pool_wait_free.slope}"
+      }
+    },
+    {
+      "name": "mysql.innodb.checkpoint_age_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Peak checkpoint age against the maximum. Past roughly 75% InnoDB flushes synchronously and everything stalls.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "redo",
+        "checkpoint",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.innodb.checkpoint_age.max} / max(1, {mysql.innodb.max_checkpoint_age.last})"
+      }
+    },
+    {
+      "name": "mysql.innodb.data_fsyncs_per_s",
+      "type": "numeric",
+      "unit": "fsyncs/s",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "io",
+        "durability"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_data_fsyncs.slope}"
+      }
+    },
+    {
+      "name": "mysql.innodb.data_read_mb_per_s",
+      "type": "numeric",
+      "unit": "MiB/s",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "io",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_data_read.slope} / 1048576"
+      }
+    },
+    {
+      "name": "mysql.innodb.data_written_mb_per_s",
+      "type": "numeric",
+      "unit": "MiB/s",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "io",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_data_written.slope} / 1048576"
+      }
+    },
+    {
+      "name": "mysql.innodb.dict_memory_pct_of_pool",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Data dictionary cache relative to the buffer pool; it grows with open tables and partitions.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "memory"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.innodb.dictionary_memory.max} / max(1, {mysql.var.innodb_buffer_pool_size})"
+      }
+    },
+    {
+      "name": "mysql.innodb.fsyncs_per_commit",
+      "type": "numeric",
+      "unit": "fsyncs",
+      "doc": "fsyncs per commit. Around 2-3 is normal for a durable configuration; far more means group commit is not working.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "durability"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_data_fsyncs.slope} / max(0.001, {mysql.status.Com_commit.slope})"
+      }
+    },
+    {
+      "name": "mysql.innodb.history_growth_per_s",
+      "type": "numeric",
+      "unit": "transactions/s",
+      "doc": "Derivative of the undo history list. Positive and sustained means purge is losing.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "purge",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.innodb.history_list_length.slope}"
+      }
+    },
+    {
+      "name": "mysql.innodb.ibuf_merge_efficiency",
+      "type": "numeric",
+      "unit": "records",
+      "doc": "Records merged per change buffer merge. A low value means the merges are reading pages back for very little benefit.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "change_buffer",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_ibuf_merged_inserts.slope} / max(0.001, {mysql.status.Innodb_ibuf_merges.slope})"
+      }
+    },
+    {
+      "name": "mysql.innodb.lock_wait_time_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of each running thread's time spent waiting for row locks: lock wait milliseconds accrued per second, divided by the threads that could have been accruing them. Above a few percent the server is spending a real fraction of its capacity queueing rather than working, and unlike a raw wait count this is comparable between servers.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_row_lock_time.slope} / 1000 / max(0.01, {mysql.status.Threads_running.avg})"
+      }
+    },
+    {
+      "name": "mysql.innodb.log_waits_per_s",
+      "type": "numeric",
+      "unit": "waits/s",
+      "doc": "Waits for log buffer space: innodb_log_buffer_size is too small.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "redo"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_log_waits.slope}"
+      }
+    },
+    {
+      "name": "mysql.innodb.lru_flush_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of flushing done from the LRU tail rather than by the page cleaner. LRU flushing happens because a query thread needed a free page and had to write one first, so a high share means the background flusher is losing and queries are paying for it.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_buffer_pool_pages_LRU_flushed.slope} / max(0.001, {mysql.status.Innodb_buffer_pool_pages_flushed.slope})"
+      }
+    },
+    {
+      "name": "mysql.innodb.lsn_flush_lag_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Redo generated but not yet flushed to disk (Percona Server). This is what would be lost on an OS crash at innodb_flush_log_at_trx_commit=2, and how far behind the log writer is.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo",
+        "durability",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_lsn_current.last} - {mysql.status.Innodb_lsn_flushed.last}"
+      }
+    },
+    {
+      "name": "mysql.innodb.lsn_growth_mb_per_s",
+      "type": "numeric",
+      "unit": "MiB/s",
+      "doc": "Redo growth measured from the LSN in SHOW ENGINE INNODB STATUS -- an independent check on the status counter.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "redo"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.innodb.lsn.slope} / 1048576"
+      }
+    },
+    {
+      "name": "mysql.innodb.pages_flushed_per_s",
+      "type": "numeric",
+      "unit": "pages/s",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_buffer_pool_pages_flushed.slope}"
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_io_max",
+      "type": "numeric",
+      "unit": "operations",
+      "doc": "Peak I/O queued inside InnoDB.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({mysql.status.Innodb_data_pending_reads}) + max({mysql.status.Innodb_data_pending_writes})"
+      }
+    },
+    {
+      "name": "mysql.innodb.purge_lag_growth",
+      "type": "numeric",
+      "unit": "transactions/s",
+      "doc": "Rate at which the purge lag is growing (Percona Server). Positive and sustained means purge will not catch up on its own.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "purge",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_purge_trx_id_age.slope}"
+      }
+    },
+    {
+      "name": "mysql.innodb.purge_lag_trx",
+      "type": "numeric",
+      "unit": "transactions",
+      "doc": "Transactions between the trx id counter and purge. A large, growing gap is the fingerprint of an abandoned transaction.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "purge",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.innodb.trx_id_counter.last} - {mysql.innodb.purge_done_trx_id.last}"
+      }
+    },
+    {
+      "name": "mysql.innodb.queue_max",
+      "type": "numeric",
+      "unit": "queries",
+      "doc": "Worst InnoDB entry queue: innodb_thread_concurrency is throttling.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({mysql.innodb.queries_in_queue})"
+      }
+    },
+    {
+      "name": "mysql.innodb.read_ahead_waste_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Read-ahead pages evicted before use: I/O spent for nothing.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_buffer_pool_read_ahead_evicted.slope} / max(0.001, {mysql.status.Innodb_buffer_pool_read_ahead.slope})"
+      }
+    },
+    {
+      "name": "mysql.innodb.redo_capacity_seconds",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "How many seconds of redo the log can absorb at the current write rate. Small values mean checkpointing dictates throughput.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "redo",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.innodb.max_checkpoint_age.last} / max(1, {mysql.status.Innodb_os_log_written.slope})"
+      }
+    },
+    {
+      "name": "mysql.innodb.redo_per_commit",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Redo bytes written per commit. Large values mean large transactions; a value near the redo block size means many tiny ones, each paying a full block.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_os_log_written.slope} / max(0.001, {mysql.status.Com_commit.slope})"
+      }
+    },
+    {
+      "name": "mysql.innodb.redo_write_mb_per_s",
+      "type": "numeric",
+      "unit": "MiB/s",
+      "doc": "Redo generation rate.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "redo"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_os_log_written.slope} / 1048576"
+      }
+    },
+    {
+      "name": "mysql.innodb.row_lock_wait_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Row lock waits per transaction.",
+      "tags": [
+        "mysql",
+        "derived",
+        "innodb",
+        "locking",
+        "contention"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_row_lock_waits.slope} / max(0.001, {mysql.status.Com_commit.slope} + {mysql.status.Com_rollback.slope})"
+      }
+    },
+    {
+      "name": "mysql.innodb.young_making_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of touched pages promoted to the young end of the LRU. Very low means pages are being read, used once and evicted -- a scan pattern washing the pool -- which is what innodb_old_blocks_time exists to limit.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_buffer_pool_pages_made_young.slope} / max(0.001, {mysql.status.Innodb_buffer_pool_pages_made_young.slope} + {mysql.status.Innodb_buffer_pool_pages_made_not_young.slope})"
+      }
+    },
+    {
+      "name": "mysql.open_files_headroom",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Open files against the limit the server actually got. Running out does not degrade -- it fails.",
+      "tags": [
+        "mysql",
+        "fd",
+        "limits",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Open_files.max} / max(1, {mysql.var.open_files_limit})"
+      }
+    },
+    {
+      "name": "mysql.qcache_hit_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of selects served from the query cache. Below roughly 20% the cache is almost certainly costing more in mutex contention than it saves, which is the usual finding on a 5.7 server that still has it on.",
+      "tags": [
+        "mysql",
+        "qcache",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Qcache_hits.slope} / max(0.001, {mysql.status.Qcache_hits.slope} + {mysql.status.Com_select.slope})"
+      }
+    },
+    {
+      "name": "mysql.qcache_prune_rate",
+      "type": "numeric",
+      "unit": "prunes/s",
+      "doc": "Query cache evictions per second. A high rate means the cache is churning rather than serving, and every eviction is taken under the cache mutex.",
+      "tags": [
+        "mysql",
+        "qcache",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Qcache_lowmem_prunes.slope}"
+      }
+    },
+    {
+      "name": "mysql.qps",
+      "type": "numeric",
+      "unit": "queries/s",
+      "doc": "Least-squares derivative of the Queries counter across the collection.",
+      "tags": [
+        "mysql",
+        "derived",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Queries.slope}"
+      }
+    },
+    {
+      "name": "mysql.qps_series",
+      "type": "timeseries",
+      "unit": "queries/s",
+      "doc": "Per-interval QPS as a series, so its own shape (min, max, p95, slope) is available.",
+      "tags": [
+        "mysql",
+        "derived",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "diff({mysql.status.Queries})"
+      }
+    },
+    {
+      "name": "mysql.questions_per_s",
+      "type": "numeric",
+      "unit": "queries/s",
+      "tags": [
+        "mysql",
+        "derived",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Questions.slope}"
+      }
+    },
+    {
+      "name": "mysql.reprepare_rate",
+      "type": "numeric",
+      "unit": "statements/s",
+      "doc": "Prepared statement repreparations per second. Sustained means table metadata keeps changing under the application.",
+      "tags": [
+        "mysql",
+        "workload",
+        "anomaly",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_stmt_reprepare.slope}"
+      }
+    },
+    {
+      "name": "mysql.rollback_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of transactions that rolled back. A high ratio means deadlocks, lock timeouts or application retries.",
+      "tags": [
+        "mysql",
+        "derived",
+        "transactions",
+        "errors"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_rollback.slope} / max(0.001, {mysql.status.Com_commit.slope} + {mysql.status.Com_rollback.slope})"
+      }
+    },
+    {
+      "name": "mysql.rows_read_per_query",
+      "type": "numeric",
+      "unit": "rows",
+      "doc": "InnoDB rows touched per statement: the sharpest single indicator of missing indexes.",
+      "tags": [
+        "mysql",
+        "derived",
+        "query_plan",
+        "workload"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_rows_read.slope} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.select_scan_per_s",
+      "type": "numeric",
+      "unit": "scans/s",
+      "tags": [
+        "mysql",
+        "derived",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Select_scan.slope}"
+      }
+    },
+    {
+      "name": "mysql.select_scan_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of SELECTs whose first table was scanned in full. Unlike the handler ratio this is per statement rather than per row, so it is not dominated by one enormous scan.",
+      "tags": [
+        "mysql",
+        "query_plan",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Select_scan.slope} / max(0.001, {mysql.status.Com_select.slope})"
+      }
+    },
+    {
+      "name": "mysql.slow_query_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of statements exceeding long_query_time.",
+      "tags": [
+        "mysql",
+        "derived",
+        "latency"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Slow_queries.slope} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.sort_merge_per_s",
+      "type": "numeric",
+      "unit": "passes/s",
+      "doc": "Sort merge passes: sort_buffer_size is too small for the sorts being run.",
+      "tags": [
+        "mysql",
+        "derived",
+        "sort"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Sort_merge_passes.slope}"
+      }
+    },
+    {
+      "name": "mysql.table_cache_miss_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "tags": [
+        "mysql",
+        "derived",
+        "table_cache"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Table_open_cache_misses.slope} / max(0.001, {mysql.status.Table_open_cache_hits.slope} + {mysql.status.Table_open_cache_misses.slope})"
+      }
+    },
+    {
+      "name": "mysql.table_cache_overflow_per_s",
+      "type": "numeric",
+      "unit": "evictions/s",
+      "doc": "Tables evicted from the cache per second: the direct measure of table_open_cache pressure.",
+      "tags": [
+        "mysql",
+        "derived",
+        "table_cache",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Table_open_cache_overflows.slope}"
+      }
+    },
+    {
+      "name": "mysql.table_lock_wait_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "tags": [
+        "mysql",
+        "derived",
+        "locking"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Table_locks_waited.slope} / max(0.001, {mysql.status.Table_locks_immediate.slope})"
+      }
+    },
+    {
+      "name": "mysql.thread_cache_miss_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Fraction of connections that needed a fresh thread: thread_cache_size is too small when this stays high.",
+      "tags": [
+        "mysql",
+        "derived",
+        "connections",
+        "tuning"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Threads_created.slope} / max(0.001, {mysql.status.Connections.slope})"
+      }
+    },
+    {
+      "name": "mysql.threads_running_per_core",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Peak concurrency per CPU. Above 1 the server is oversubscribed and every query slows down.",
+      "tags": [
+        "mysql",
+        "derived",
+        "concurrency",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Threads_running.max} / max(1, {os.cpu.virtual})"
+      }
+    },
+    {
+      "name": "mysql.tmp_disk_table_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Temporary tables that spilled to disk. High values mean tmp_table_size/max_heap_table_size, or a query returning blobs.",
+      "tags": [
+        "mysql",
+        "derived",
+        "tmp",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Created_tmp_disk_tables.slope} / max(0.001, {mysql.status.Created_tmp_tables.slope})"
+      }
+    },
+    {
+      "name": "mysql.tmp_tables_per_query",
+      "type": "numeric",
+      "unit": "tables",
+      "tags": [
+        "mysql",
+        "derived",
+        "tmp"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Created_tmp_tables.slope} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.tps",
+      "type": "numeric",
+      "unit": "transactions/s",
+      "doc": "Commits plus rollbacks per second.",
+      "tags": [
+        "mysql",
+        "derived",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_commit.slope} + {mysql.status.Com_rollback.slope}"
+      }
+    },
+    {
+      "name": "mysql.xa_open_balance",
+      "type": "numeric",
+      "unit": "transactions",
+      "doc": "XA transactions started but neither committed nor rolled back during the window. A prepared XA transaction left behind holds locks and blocks purge across restarts, and nothing in the usual metrics points at it.",
+      "tags": [
+        "mysql",
+        "transactions",
+        "xa",
+        "anomaly",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_xa_start.delta} - {mysql.status.Com_xa_commit.delta} - {mysql.status.Com_xa_rollback.delta}"
+      }
+    },
+    {
+      "name": "os.cpu.busy_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Element-wise 100 - idle: CPU actually consumed, as a series.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 - {os.cpu.idle_pct}"
+      }
+    },
+    {
+      "name": "os.cpu.busy_pct_avg",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "os",
+        "cpu",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "avg(100 - {os.cpu.idle_pct})"
+      }
+    },
+    {
+      "name": "os.cpu.context_switches_per_s",
+      "type": "numeric",
+      "unit": "switches/s",
+      "doc": "Derivative of the /proc/stat context switch counter.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "sched"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.sched.context_switches.slope}"
+      }
+    },
+    {
+      "name": "os.cpu.core_idle_spread_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Spread between the least and most idle core sample: how unevenly work is distributed.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "imbalance"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.cpu.percpu_idle_pct}) - min({os.cpu.percpu_idle_pct})"
+      }
+    },
+    {
+      "name": "os.cpu.forks_per_s",
+      "type": "numeric",
+      "unit": "forks/s",
+      "doc": "Process creation rate; high values point at a script, not at the database.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "sched"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.sched.forks.slope}"
+      }
+    },
+    {
+      "name": "os.cpu.interrupts_per_s",
+      "type": "numeric",
+      "unit": "interrupts/s",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "irq"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.sched.interrupts.slope}"
+      }
+    },
+    {
+      "name": "os.cpu.iowait_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Fraction of consumed CPU time that was actually waiting for disk.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "io"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "avg({os.cpu.iowait_pct}) / max(0.01, avg(100 - {os.cpu.idle_pct}))"
+      }
+    },
+    {
+      "name": "os.cpu.load_per_core",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "1-minute load average per virtual CPU. Above 1.0 means the run queue is longer than the machine is wide.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.load.1m.avg} / max(1, {os.cpu.virtual})"
+      }
+    },
+    {
+      "name": "os.cpu.min_core_idle_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Idle time of the busiest core at its worst moment. A pinned single core with plenty of average idle is the signature of a single-threaded bottleneck: one hot query, or the purge thread.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "imbalance"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "min({os.cpu.percpu_idle_pct})"
+      }
+    },
+    {
+      "name": "os.cpu.runq_per_core",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Runnable processes per CPU, measured from /proc/stat rather than the smoothed load average.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.sched.procs_running.avg} / max(1, {os.cpu.virtual})"
+      }
+    },
+    {
+      "name": "os.cpu.steal_present",
+      "type": "bool",
+      "doc": "The hypervisor took CPU away from this guest during the window.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "virtualization"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.cpu.steal_pct.max} > 0"
+      }
+    },
+    {
+      "name": "os.cpu.switches_per_query",
+      "type": "numeric",
+      "unit": "switches/query",
+      "doc": "Context switches per query. Rising here while QPS is flat means threads are blocking, not working.",
+      "tags": [
+        "os",
+        "cpu",
+        "derived",
+        "mysql",
+        "contention"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.sched.context_switches.slope} / max(1, {mysql.status.Queries.slope})"
+      }
+    },
+    {
+      "name": "os.disk.avg_queue_depth",
+      "type": "numeric",
+      "unit": "requests",
+      "doc": "Average number of requests in flight, from the weighted I/O time in /proc/diskstats. This is Little's law applied to the block layer, and it is available even when iostat is not in the collection.",
+      "tags": [
+        "os",
+        "disk",
+        "saturation",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.disk.total_weighted_io_ms.slope} / 1000"
+      }
+    },
+    {
+      "name": "os.disk.io_latency_elevated",
+      "type": "bool",
+      "doc": "Some device exceeded 20ms average write latency in a sample.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "latency",
+        "indicator"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.disk.write_await_ms}) > 20"
+      }
+    },
+    {
+      "name": "os.disk.max_flush_await_ms",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "Worst flush (barrier/fsync) latency. This is what a durable commit actually costs.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "latency",
+        "durability"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.disk.flush_await_ms})"
+      }
+    },
+    {
+      "name": "os.disk.max_queue_len",
+      "type": "numeric",
+      "unit": "requests",
+      "doc": "Deepest average queue seen on any device.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.disk.queue_len})"
+      }
+    },
+    {
+      "name": "os.disk.max_read_await_ms",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "Worst read latency over all devices, queueing included.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "latency"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.disk.read_await_ms})"
+      }
+    },
+    {
+      "name": "os.disk.max_util_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Worst %util over every device and sample. Meaningful for spindles and single-queue devices; on NVMe treat it as a hint only.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.disk.util_pct})"
+      }
+    },
+    {
+      "name": "os.disk.max_write_await_ms",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "Worst write latency over all devices.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "latency"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.disk.write_await_ms})"
+      }
+    },
+    {
+      "name": "os.disk.p95_write_await_ms",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "95th percentile write latency: the tail, not the outlier.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "latency"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "p({os.disk.write_await_ms}, 95)"
+      }
+    },
+    {
+      "name": "os.disk.read_mb_per_s",
+      "type": "numeric",
+      "unit": "MiB/s",
+      "doc": "Host read throughput, derived from the /proc/diskstats sector counters over whole devices only.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.disk.total_sectors_read.slope} * 512 / 1048576"
+      }
+    },
+    {
+      "name": "os.disk.service_time_ms",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "Time the device spent on I/O per request, from /proc/diskstats. Unlike iostat's await this excludes queueing, so it separates a device that is slow from one that is merely busy -- the difference between replacing hardware and reducing concurrency.",
+      "tags": [
+        "os",
+        "disk",
+        "latency",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "1000 * {os.disk.total_io_ms.slope} / max(1, {os.disk.total_sectors_read.slope} / 8 + {os.disk.total_sectors_written.slope} / 8)"
+      }
+    },
+    {
+      "name": "os.disk.write_mb_per_s",
+      "type": "numeric",
+      "unit": "MiB/s",
+      "doc": "Host write throughput from /proc/diskstats.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.disk.total_sectors_written.slope} * 512 / 1048576"
+      }
+    },
+    {
+      "name": "os.fs.near_full",
+      "type": "bool",
+      "doc": "A real filesystem is at or above 90% used.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "capacity",
+        "indicator"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.fs.max_used_pct}) >= 90"
+      }
+    },
+    {
+      "name": "os.fs.worst_used_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Fullest block-device filesystem during the window.",
+      "tags": [
+        "os",
+        "disk",
+        "derived",
+        "capacity"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.fs.max_used_pct})"
+      }
+    },
+    {
+      "name": "os.mem.buffer_pool_pct_of_ram",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Buffer pool as a share of host RAM. The classic sizing question, and the first thing to check when a host OOMs.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "mysql",
+        "sizing"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.var.innodb_buffer_pool_size} / max(1, {os.mem.total_bytes.last})"
+      }
+    },
+    {
+      "name": "os.mem.commit_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Committed address space against the overcommit limit.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "overcommit"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.mem.committed_as_bytes.max} / max(1, {os.mem.commit_limit_bytes.last})"
+      }
+    },
+    {
+      "name": "os.mem.direct_reclaim_pages_per_s",
+      "type": "numeric",
+      "unit": "pages/s",
+      "doc": "Direct reclaim scanning rate. Non-zero means allocations are stalling in process context, which MySQL feels as latency spikes.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "reclaim",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.mem.scan_direct.slope}"
+      }
+    },
+    {
+      "name": "os.mem.dirty_headroom_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "How close dirty memory came to the vm.dirty_ratio wall, where writers get throttled synchronously.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.mem.dirty_pct_of_ram} / max(0.01, {os.sysctl.vm.dirty_ratio})"
+      }
+    },
+    {
+      "name": "os.mem.dirty_pct_of_ram",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Peak dirty page cache as a share of RAM; compare with vm.dirty_ratio.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "io"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {os.mem.dirty_bytes.max} / max(1, {os.mem.total_bytes.last})"
+      }
+    },
+    {
+      "name": "os.mem.is_swapping",
+      "type": "bool",
+      "doc": "The host moved pages to or from swap during the window.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "swap",
+        "indicator"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({os.mem.swap_pages_in.slope} + {os.mem.swap_pages_out.slope}) > 1"
+      }
+    },
+    {
+      "name": "os.mem.kswapd_reclaim_pages_per_s",
+      "type": "numeric",
+      "unit": "pages/s",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "reclaim"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.mem.scan_kswapd.slope}"
+      }
+    },
+    {
+      "name": "os.mem.major_faults_per_s",
+      "type": "numeric",
+      "unit": "faults/s",
+      "doc": "Major fault rate: memory accesses that had to go to disk.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "io"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.mem.major_page_faults.slope}"
+      }
+    },
+    {
+      "name": "os.mem.mappings_vs_limit",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "mysqld VMAs against vm.max_map_count. Approaching 1 means mmap failures ahead.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "limits"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.proc.mysqld_mappings} / max(1, {os.sysctl.vm.max_map_count})"
+      }
+    },
+    {
+      "name": "os.mem.mysqld_overhead_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Resident memory beyond the buffer pool: per-thread buffers, the dictionary cache, P_S and allocator overhead.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "mysql",
+        "sizing"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.proc.mysqld_rss_kib} * 1024 - {mysql.var.innodb_buffer_pool_size}"
+      }
+    },
+    {
+      "name": "os.mem.mysqld_rss_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "mysqld resident memory as a share of host RAM.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "mysql"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {os.proc.mysqld_rss_kib} * 1024 / max(1, {os.mem.total_bytes.last})"
+      }
+    },
+    {
+      "name": "os.mem.slab_pct_of_ram",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "kernel"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {os.mem.slab_bytes.max} / max(1, {os.mem.total_bytes.last})"
+      }
+    },
+    {
+      "name": "os.mem.swap_pages_per_s",
+      "type": "numeric",
+      "unit": "pages/s",
+      "doc": "Combined swap-in and swap-out rate: the number that matters.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "swap",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.mem.swap_pages_in.slope} + {os.mem.swap_pages_out.slope}"
+      }
+    },
+    {
+      "name": "os.mem.swap_used_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "How much of swap is occupied. Occupied swap is not by itself a problem; swap *activity* is.",
+      "tags": [
+        "os",
+        "memory",
+        "derived",
+        "swap"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * (1 - {os.mem.swap_free_bytes.last} / max(1, {os.mem.swap_total_bytes.last}))"
+      }
+    },
+    {
+      "name": "os.mem.used_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "RAM in use, counting reclaimable cache as available.",
+      "tags": [
+        "os",
+        "memory",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * (1 - {os.mem.available_bytes.avg} / max(1, {os.mem.total_bytes.last}))"
+      }
+    },
+    {
+      "name": "os.net.has_accept_queue_overflow",
+      "type": "bool",
+      "doc": "The accept queue overflowed during the window: back_log or somaxconn is too small.",
+      "tags": [
+        "os",
+        "net",
+        "derived",
+        "saturation",
+        "indicator"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.net.tcp_listen_overflows.delta} > 0"
+      }
+    },
+    {
+      "name": "os.net.new_conns_per_s",
+      "type": "numeric",
+      "unit": "connections/s",
+      "doc": "Inbound connection rate as the kernel sees it. Compare with mysql.connections_per_s to spot connections rejected before MySQL saw them.",
+      "tags": [
+        "os",
+        "net",
+        "derived",
+        "connections"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.net.passive_opens.slope}"
+      }
+    },
+    {
+      "name": "os.net.retrans_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Retransmitted segments over segments sent. Above roughly 0.01 the network is hurting replication and Galera.",
+      "tags": [
+        "os",
+        "net",
+        "derived",
+        "errors"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.net.segs_retransmitted.slope} / max(0.001, {os.net.segs_sent.slope})"
+      }
+    },
+    {
+      "name": "os.net.rx_mb_per_s",
+      "type": "numeric",
+      "unit": "MiB/s",
+      "tags": [
+        "os",
+        "net",
+        "derived",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.net.in_octets.slope} / 1048576"
+      }
+    },
+    {
+      "name": "os.net.timewait_port_pressure",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "TIME_WAIT sockets per distinct peer: a crude read on ephemeral port exhaustion.",
+      "tags": [
+        "os",
+        "net",
+        "derived",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.net.conn_time_wait.max} / max(1, {os.net.remote_ip_count})"
+      }
+    },
+    {
+      "name": "os.net.tx_mb_per_s",
+      "type": "numeric",
+      "unit": "MiB/s",
+      "tags": [
+        "os",
+        "net",
+        "derived",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.net.out_octets.slope} / 1048576"
+      }
+    }
+  ]
+}

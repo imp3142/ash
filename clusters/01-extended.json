@@ -1,0 +1,1764 @@
+{
+  "pack": "extended",
+  "description": "A second pass of curated clusters, built on the classifiers the first pack did not reach: the lock and deadlock detail from SHOW ENGINE INNODB STATUS, InnoDB's internal contention points, the purge and redo machinery, the query cache, host memory and NUMA, connection setup, and the availability shapes in Galera and replication. Each is a shape a Percona engineer would recognise by name.",
+  "clusters": [
+    {
+      "name": "cluster.idle_transaction_blocker",
+      "title": "Idle transaction holding locks",
+      "doc": "An application opened a transaction, stopped doing anything, and is holding locks while idle. Waiters queue behind it until they time out. This is the commonest lock ticket there is and the easiest to fix -- in the application, not the database -- which is why it is worth separating from contention caused by work.",
+      "tags": [
+        "locking",
+        "contention",
+        "application"
+      ],
+      "members": [
+        {
+          "classifier": "locking.idle_in_transaction",
+          "modifier": "idle_blocker",
+          "or": [
+            "abandoned_blocker"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "locking.blocking_threads",
+          "modifier": "few",
+          "or": [
+            "many",
+            "severe"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "locking.wait_duration",
+          "modifier": "long",
+          "or": [
+            "near_timeout"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb.lock_wait_queue",
+          "modifier": "few",
+          "or": [
+            "many",
+            "severe"
+          ],
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.hot_row_contention",
+      "title": "Hot row contention",
+      "doc": "Many waiters queued behind one lock. The workload concentrates writes on a few rows -- a counter, a queue table, a sequence row -- so the queue is deep rather than wide. Adding hardware does not help; the access pattern has to change.",
+      "tags": [
+        "locking",
+        "contention",
+        "schema"
+      ],
+      "members": [
+        {
+          "classifier": "locking.pileup_width",
+          "modifier": "wide",
+          "or": [
+            "very_wide"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.lock_wait_queue",
+          "modifier": "many",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.contended_object",
+          "modifier": "primary_key",
+          "weight": 0.5
+        },
+        {
+          "classifier": "locking.blocking_threads",
+          "modifier": "few",
+          "weight": 0.4
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "locking.idle_in_transaction",
+          "modifier": "idle_blocker",
+          "weight": 0.6
+        }
+      ]
+    },
+    {
+      "name": "cluster.broad_write_conflict",
+      "title": "Broad write conflict",
+      "doc": "Many blockers each with one or two waiters: not one bad transaction but a workload-wide access pattern where everything contends a little with everything else. The remedy is usually shorter transactions or a different isolation level, not finding the offender -- because there isn't one.",
+      "tags": [
+        "locking",
+        "contention",
+        "workload"
+      ],
+      "members": [
+        {
+          "classifier": "locking.blocking_threads",
+          "modifier": "many",
+          "or": [
+            "severe"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "locking.pileup_width",
+          "modifier": "narrow",
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.lock_wait_cost",
+          "modifier": "noticeable",
+          "or": [
+            "substantial",
+            "dominant"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "mysql.workload_mix",
+          "modifier": "write_heavy",
+          "or": [
+            "balanced"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.lock_wait_timeout_storm",
+      "title": "Lock waits reaching timeout",
+      "doc": "Waits are approaching innodb_lock_wait_timeout, so they are about to stop being slowness and start being errors the application sees. Rollbacks rising alongside confirms it is already happening.",
+      "tags": [
+        "locking",
+        "contention",
+        "availability"
+      ],
+      "members": [
+        {
+          "classifier": "locking.wait_duration",
+          "modifier": "near_timeout",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.lock_wait_queue",
+          "modifier": "near_timeout",
+          "weight": 0.8
+        },
+        {
+          "classifier": "mysql.rollback_rate",
+          "modifier": "high",
+          "or": [
+            "dominant"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "locking.wait_duration",
+          "modifier": "rising",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.deadlock_active",
+      "title": "Deadlocks happening now",
+      "doc": "A deadlock that occurred inside the collection window, with the table, index and lock modes it involved. The recency test is the point: InnoDB retains its latest deadlock indefinitely, so a report is nearly always present and its existence proves nothing about the present.",
+      "tags": [
+        "locking",
+        "deadlock",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.deadlock_recency",
+          "modifier": "during_collection",
+          "or": [
+            "recent"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.deadlock_shape",
+          "modifier": "shared_then_exclusive",
+          "or": [
+            "exclusive"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "mysql.rollback_rate",
+          "modifier": "low",
+          "or": [
+            "high",
+            "dominant"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "innodb.deadlock_shape",
+          "modifier": "gap_locking",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.gap_lock_deadlock",
+      "title": "Gap lock deadlock",
+      "doc": "A deadlock over ranges rather than rows. Under REPEATABLE READ, concurrent inserts into the same gap deadlock without ever touching a common row, which is why the application team cannot find the conflict by reading the statements. REPLACE and INSERT ... ON DUPLICATE KEY on a secondary unique index are the usual sources.",
+      "tags": [
+        "locking",
+        "deadlock",
+        "schema"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.deadlock_shape",
+          "modifier": "gap_locking",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.deadlock_recency",
+          "modifier": "during_collection",
+          "or": [
+            "recent"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.contended_object",
+          "modifier": "secondary_index",
+          "weight": 0.5
+        },
+        {
+          "classifier": "mysql.workload_mix",
+          "modifier": "write_heavy",
+          "or": [
+            "balanced"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.secondary_index_contention",
+      "title": "Secondary index contention",
+      "doc": "The locks sit on a secondary index rather than on the clustered one, so the access path is what conflicts, not the rows. A unique secondary index under concurrent upserts is the classic case.",
+      "tags": [
+        "locking",
+        "schema",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.contended_object",
+          "modifier": "secondary_index",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.live_lock_contention",
+          "modifier": "few",
+          "or": [
+            "many"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.locking_reads",
+          "modifier": "some",
+          "or": [
+            "many"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "mysql.workload_mix",
+          "modifier": "write_heavy",
+          "or": [
+            "balanced"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.locking_reads_workload",
+      "title": "Locking reads",
+      "doc": "Transactions are holding table locks on a read workload, which means SELECT ... FOR UPDATE or LOCK IN SHARE MODE. These take row locks that ordinary reads do not, and an application that uses them by habit serialises itself without anyone intending it.",
+      "tags": [
+        "locking",
+        "workload",
+        "application"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.locking_reads",
+          "modifier": "many",
+          "or": [
+            "some"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.workload_mix",
+          "modifier": "read_heavy",
+          "or": [
+            "read_only",
+            "balanced"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb.lock_wait_queue",
+          "modifier": "few",
+          "or": [
+            "many"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb.contended_object",
+          "modifier": "primary_key",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.dictionary_contention",
+      "title": "Data dictionary contention",
+      "doc": "The contended locks are in the data dictionary. Almost always too many tables or partitions being opened and closed: the table cache evicts, every reopen reads the dictionary, and the dictionary mutex serialises them. It presents as CPU in system time with no slow query to blame.",
+      "tags": [
+        "innodb",
+        "concurrency",
+        "contention",
+        "schema"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.mutex_hotspot",
+          "modifier": "data_dictionary",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.mutex_contention",
+          "modifier": "high",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "mysql.table_cache_pressure",
+          "modifier": "moderate",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "config.table_cache_sharding",
+          "modifier": "single",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.buffer_pool_latch_contention",
+      "title": "Buffer pool latch contention",
+      "doc": "The contention is on buffer pool page latches. On a wide machine with a single pool instance this is a configuration problem; with many instances it usually means the pool is too small and threads are fighting over eviction rather than over data.",
+      "tags": [
+        "innodb",
+        "concurrency",
+        "buffer_pool"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.mutex_hotspot",
+          "modifier": "buffer_pool",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.semaphore_location",
+          "modifier": "buffer_pool",
+          "or": [
+            "mini_transaction"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.mutex_contention",
+          "modifier": "high",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb.pool_instance_balance",
+          "modifier": "exhausted",
+          "or": [
+            "low"
+          ],
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.adaptive_hash_contention",
+      "title": "Adaptive hash index contention",
+      "doc": "The adaptive hash index is a contention point rather than a help: latch waits in btr0sea, high concurrency, and a low hit share. Disabling it is a standard remedy and costs little when the index is not earning its keep.",
+      "tags": [
+        "innodb",
+        "concurrency",
+        "ahi"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.mutex_hotspot",
+          "modifier": "adaptive_hash",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.adaptive_hash",
+          "modifier": "ineffective",
+          "or": [
+            "partial"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "mysql.concurrency",
+          "modifier": "high",
+          "or": [
+            "pile_up"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb.adaptive_hash_cost",
+          "modifier": "noticeable",
+          "or": [
+            "large"
+          ],
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.pool_washed_by_scan",
+      "title": "Buffer pool washed by a scan",
+      "doc": "A scan is pulling pages through the buffer pool and evicting the working set behind it: almost nothing survives to the young end of the LRU. The read I/O and the miss rate both look like an undersized pool, but the cause is one query, and innodb_old_blocks_time is the setting that limits the damage.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "query_plan"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.pool_washing",
+          "modifier": "washing",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.scan_prevalence",
+          "modifier": "scan_driven",
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.buffer_pool_hit",
+          "modifier": "marginal",
+          "weight": 0.6
+        },
+        {
+          "classifier": "io.mix",
+          "modifier": "read_dominated",
+          "or": [
+            "read_heavy"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.pool_instance_starvation",
+      "title": "Buffer pool instance starvation",
+      "doc": "One buffer pool instance is out of free pages while others are not. Pages hash to an instance, so the threads that hash to the starved one stall while every total still looks healthy -- and totals are all the status counters report.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "imbalance"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.pool_instance_balance",
+          "modifier": "exhausted",
+          "or": [
+            "low"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.pool_instance_balance",
+          "modifier": "uneven",
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.buffer_pool_pressure",
+          "modifier": "waiting",
+          "or": [
+            "heavily_waiting"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb.lru_flushing",
+          "modifier": "some_foreground",
+          "or": [
+            "foreground_flushing"
+          ],
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.page_cleaner_behind",
+      "title": "Page cleaner behind the workload",
+      "doc": "Query threads are doing the flushing because the page cleaner cannot keep up. Every LRU flush is a write a query had to wait for before it could have a free page, and the fix is more cleaners or more io_capacity rather than anything in the application.",
+      "tags": [
+        "innodb",
+        "io",
+        "buffer_pool"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.lru_flushing",
+          "modifier": "foreground_flushing",
+          "or": [
+            "some_foreground"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.dirty_pages",
+          "modifier": "high",
+          "or": [
+            "at_limit"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.buffer_pool_pressure",
+          "modifier": "waiting",
+          "or": [
+            "heavily_waiting"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb.checkpoint_pressure",
+          "modifier": "moderate",
+          "or": [
+            "high",
+            "critical"
+          ],
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.log_buffer_undersized",
+      "title": "Redo log buffer too small",
+      "doc": "Threads are waiting for space in the redo log buffer. It is the cheapest thing in MySQL to fix and one of the easiest to miss, because the symptom is commit latency with no device saturation behind it.",
+      "tags": [
+        "innodb",
+        "redo",
+        "tuning"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.log_buffer_pressure",
+          "modifier": "some",
+          "or": [
+            "heavy"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.transaction_size",
+          "modifier": "moderate",
+          "or": [
+            "large",
+            "huge"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb.redo_rate",
+          "modifier": "moderate",
+          "or": [
+            "heavy"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "innodb.redo_durability_lag",
+          "modifier": "noticeable",
+          "or": [
+            "large"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.purge_starvation",
+      "title": "Purge starvation",
+      "doc": "Purge is falling behind and nothing is stopping it: a long-running transaction pins a read view, the history list grows, and innodb_max_purge_lag is at its default of zero so DML is never slowed to let purge catch up. The undo tablespace grows and will not shrink afterwards.",
+      "tags": [
+        "innodb",
+        "purge",
+        "transactions"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.purge_lag",
+          "modifier": "elevated",
+          "or": [
+            "severe"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.transaction_age",
+          "modifier": "long",
+          "or": [
+            "abandoned"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "config.purge_throttling",
+          "modifier": "unbounded",
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb.read_views",
+          "modifier": "many",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.huge_transaction",
+      "title": "Single huge transaction",
+      "doc": "One transaction is modifying an enormous number of rows. It holds locks for as long as it runs, its rollback would take longer than it did, and on a replica it applies as one serialised unit -- so it is simultaneously a locking problem, an availability risk and a lag problem.",
+      "tags": [
+        "innodb",
+        "transactions",
+        "locking"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.transaction_size",
+          "modifier": "large",
+          "or": [
+            "huge"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.transaction_age",
+          "modifier": "minutes",
+          "or": [
+            "long",
+            "abandoned"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb.purge_lag",
+          "modifier": "elevated",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "innodb.redo_rate",
+          "modifier": "moderate",
+          "or": [
+            "heavy"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.xa_left_prepared",
+      "title": "XA transaction left prepared",
+      "doc": "An XA transaction was started and never finished. A prepared XA transaction keeps its locks and blocks purge across restarts, and none of the usual metrics point at it -- which makes it one of the most puzzling causes of an undo log that will not stop growing.",
+      "tags": [
+        "innodb",
+        "transactions",
+        "xa",
+        "anomaly"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.xa_transactions",
+          "modifier": "left_open",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.xa_transactions",
+          "modifier": "in_use",
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.purge_lag",
+          "modifier": "elevated",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb.transaction_age",
+          "modifier": "long",
+          "or": [
+            "abandoned"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.redo_not_durable",
+      "title": "Redo not reaching disk",
+      "doc": "A large amount of redo has been generated but not yet flushed. At innodb_flush_log_at_trx_commit=2 that is exactly what an operating-system crash would lose, and it also means the log writer is behind the workload.",
+      "tags": [
+        "innodb",
+        "redo",
+        "durability",
+        "risk"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.redo_durability_lag",
+          "modifier": "large",
+          "or": [
+            "noticeable"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.durability",
+          "modifier": "relaxed",
+          "or": [
+            "volatile",
+            "redo_durable_only"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb.redo_rate",
+          "modifier": "heavy",
+          "weight": 0.5
+        },
+        {
+          "classifier": "io.flush_latency",
+          "modifier": "slow",
+          "or": [
+            "very_slow"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.query_cache_overhead",
+      "title": "Query cache costing more than it saves",
+      "doc": "The query cache is on, the hit share is low, and there is real select traffic. Every insert and every invalidation is taken under one global mutex, so on a server with concurrent writes it serialises commits for no benefit. It was removed in 8.0 for this reason.",
+      "kind": "context",
+      "tags": [
+        "qcache",
+        "contention",
+        "config"
+      ],
+      "members": [
+        {
+          "classifier": "qcache.state",
+          "modifier": "enabled",
+          "or": [
+            "on_demand"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "qcache.state",
+          "modifier": "not_earning_its_keep",
+          "or": [
+            "churning"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "mysql.throughput",
+          "modifier": "moderate",
+          "or": [
+            "heavy",
+            "very_heavy"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "mysql.workload_mix",
+          "modifier": "balanced",
+          "or": [
+            "write_heavy",
+            "write_only"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.page_cache_thrash",
+      "title": "Page cache thrashing",
+      "doc": "Pages are being re-read shortly after being evicted: the file cache is too small for the working set, so the same blocks are fetched over and over. It looks like a storage problem and is a memory problem.",
+      "tags": [
+        "memory",
+        "io",
+        "reclaim"
+      ],
+      "members": [
+        {
+          "classifier": "memory.page_cache_thrash",
+          "modifier": "severe",
+          "or": [
+            "mild"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "memory.major_faults",
+          "modifier": "low",
+          "or": [
+            "high"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "memory.utilization",
+          "modifier": "tight",
+          "or": [
+            "critical"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "io.mix",
+          "modifier": "read_dominated",
+          "or": [
+            "read_heavy"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.numa_imbalance",
+      "title": "NUMA imbalance",
+      "doc": "On a multi-node host, allocations are missing their preferred node and reclaim is being driven locally. This is the shape behind the old 'swap insanity' behaviour: one node under pressure while the machine as a whole has free memory, with the buffer pool paying for the interconnect on every access it gets wrong.",
+      "tags": [
+        "memory",
+        "numa",
+        "infrastructure"
+      ],
+      "members": [
+        {
+          "classifier": "memory.numa_locality",
+          "modifier": "mostly_remote",
+          "or": [
+            "some_remote"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "memory.numa_topology",
+          "modifier": "multi_node",
+          "weight": 0.8
+        },
+        {
+          "classifier": "memory.reclaim_pressure",
+          "modifier": "light",
+          "or": [
+            "heavy"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "memory.buffer_pool_sizing",
+          "modifier": "aggressive",
+          "or": [
+            "oversubscribed"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.dirty_writeback_storm",
+      "title": "Dirty page writeback storm",
+      "doc": "Dirty page cache has climbed towards the kernel's throttling threshold and write latency is following it. Past vm.dirty_ratio the kernel throttles writers synchronously, so every fsync queues behind a flush the database did not ask for and cannot see.",
+      "tags": [
+        "memory",
+        "io",
+        "kernel"
+      ],
+      "members": [
+        {
+          "classifier": "memory.dirty_pressure",
+          "modifier": "high",
+          "or": [
+            "at_ceiling"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "io.write_latency",
+          "modifier": "acceptable",
+          "or": [
+            "poor",
+            "severe"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "attribution.latency_driver",
+          "modifier": "dirty_pages",
+          "weight": 0.6
+        },
+        {
+          "classifier": "io.flush_latency",
+          "modifier": "moderate",
+          "or": [
+            "slow",
+            "very_slow"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.mysqld_memory_growth",
+      "title": "MySQL memory beyond the buffer pool",
+      "doc": "Resident memory is far larger than the configured buffer pool. The difference is per-thread buffers, the dictionary cache, performance_schema and allocator slack -- and on a host with many connections and generous per-thread settings it is how a server that 'fits' gets OOM-killed.",
+      "tags": [
+        "memory",
+        "sizing",
+        "risk"
+      ],
+      "members": [
+        {
+          "classifier": "memory.mysqld_overhead",
+          "modifier": "high",
+          "or": [
+            "dominant"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "memory.mysqld_footprint",
+          "modifier": "large",
+          "or": [
+            "dominant"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "memory.per_thread_exposure",
+          "modifier": "noticeable",
+          "or": [
+            "exceeds_ram"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "mysql.connection_load",
+          "modifier": "moderate",
+          "or": [
+            "high",
+            "at_limit"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.slow_device",
+      "title": "Slow storage device",
+      "doc": "The device's own service time is high, with a shallow queue. The distinction from a busy device matters: nothing the database does will make a slow device faster, whereas a deep queue can be relieved by reducing concurrency.",
+      "tags": [
+        "io",
+        "latency",
+        "infrastructure"
+      ],
+      "members": [
+        {
+          "classifier": "io.service_vs_queueing",
+          "modifier": "slow",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "io.service_vs_queueing",
+          "modifier": "shallow",
+          "weight": 0.8
+        },
+        {
+          "classifier": "io.write_latency",
+          "modifier": "poor",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "io.throughput",
+          "modifier": "light",
+          "or": [
+            "moderate"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.queue_bound_storage",
+      "title": "Queue-bound storage",
+      "doc": "Latency is queueing rather than device slowness: the service time is reasonable but many requests are in flight. Reducing concurrency, or raising the device's queue depth, helps here -- replacing the hardware does not.",
+      "tags": [
+        "io",
+        "saturation"
+      ],
+      "members": [
+        {
+          "classifier": "io.service_vs_queueing",
+          "modifier": "deep",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "io.service_vs_queueing",
+          "modifier": "fast",
+          "or": [
+            "moderate"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "io.write_latency",
+          "modifier": "poor",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "mysql.concurrency",
+          "modifier": "high",
+          "or": [
+            "pile_up"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.accept_queue_overflow",
+      "title": "Accept queue overflow",
+      "doc": "The kernel's listen backlog overflowed: connection attempts were dropped before MySQL ever saw them. The client reports a timeout and the server's own metrics record nothing at all, which is why this is so often missed. back_log is silently capped by net.core.somaxconn.",
+      "tags": [
+        "net",
+        "connections",
+        "availability"
+      ],
+      "members": [
+        {
+          "classifier": "net.accept_queue",
+          "modifier": "overflowed",
+          "or": [
+            "syn_cookies_sent"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.connection_churn",
+          "modifier": "high",
+          "or": [
+            "extreme"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "config.limits_headroom",
+          "modifier": "backlog_capped_by_kernel",
+          "weight": 0.6
+        },
+        {
+          "classifier": "net.connection_states",
+          "modifier": "half_open_backlog",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.connection_setup_cost",
+      "title": "Connection setup cost",
+      "doc": "Connections are being created constantly and each one pays for it: a thread cache that never hits, and a reverse DNS lookup per connection if skip_name_resolve is off. None of this appears in a slow query log, and all of it appears as connection latency.",
+      "tags": [
+        "connections",
+        "workload",
+        "config"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.connection_churn",
+          "modifier": "high",
+          "or": [
+            "extreme"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.thread_cache_efficiency",
+          "modifier": "poor",
+          "weight": 0.8
+        },
+        {
+          "classifier": "config.dns_dependency",
+          "modifier": "reverse_dns_per_connection",
+          "weight": 0.6
+        },
+        {
+          "classifier": "mysql.idle_connections",
+          "modifier": "few",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.file_descriptor_exhaustion",
+      "title": "File descriptor exhaustion",
+      "doc": "Open files are approaching the limit mysqld actually got, which is often not the limit the unit file asked for. This does not degrade: past the limit, opens fail and queries error.",
+      "tags": [
+        "limits",
+        "fd",
+        "risk"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.file_descriptor_headroom",
+          "modifier": "tight",
+          "or": [
+            "at_limit"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "config.limits_headroom",
+          "modifier": "file_limit_tight",
+          "weight": 0.8
+        },
+        {
+          "classifier": "mysql.table_cache_pressure",
+          "modifier": "moderate",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "mysql.metadata_churn",
+          "modifier": "high_file_open_rate",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.table_cache_thrash",
+      "title": "Table cache thrashing",
+      "doc": "Tables are being evicted from the open cache and reopened continually. Each reopen reads the data dictionary under its mutex, so a cache that is too small for the schema turns into dictionary contention and system CPU, with nothing in the query mix to explain it.",
+      "tags": [
+        "table_cache",
+        "concurrency",
+        "schema"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.table_cache_pressure",
+          "modifier": "severe",
+          "or": [
+            "moderate"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.metadata_churn",
+          "modifier": "high_file_open_rate",
+          "weight": 0.8
+        },
+        {
+          "classifier": "config.table_cache_sizing",
+          "modifier": "at_capacity",
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb.mutex_hotspot",
+          "modifier": "data_dictionary",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.metadata_churn",
+      "title": "Metadata changing underneath the application",
+      "doc": "Prepared statements are being reprepared continually, which means table metadata keeps changing: a DDL loop, a table being rebuilt on a schedule, or a framework that alters as it goes. The cost is invisible in the slow log because it is not attributed to any statement.",
+      "tags": [
+        "workload",
+        "ddl",
+        "anomaly"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.metadata_churn",
+          "modifier": "constant",
+          "or": [
+            "occasional"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "incident.ddl_activity",
+          "modifier": "alter_statements",
+          "or": [
+            "altering_table"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "mysql.metadata_churn",
+          "modifier": "high_file_open_rate",
+          "weight": 0.5
+        },
+        {
+          "classifier": "innodb.mutex_hotspot",
+          "modifier": "data_dictionary",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.cold_buffer_pool",
+      "title": "Cold buffer pool after restart",
+      "doc": "The server restarted recently and the pool does not survive restarts, so the read I/O and miss rate have nothing to do with the workload and will resolve on their own. Worth recognising explicitly, because every other reading of the same data says the pool is too small.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "non_finding"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.buffer_pool_warmth",
+          "modifier": "cold",
+          "or": [
+            "warming"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.uptime",
+          "modifier": "just_started",
+          "or": [
+            "recent"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "config.cold_start_risk",
+          "modifier": "cold_on_restart",
+          "or": [
+            "partial"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb.buffer_pool_hit",
+          "modifier": "poor",
+          "or": [
+            "marginal"
+          ],
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.blind_instance",
+      "title": "Instance cannot be diagnosed",
+      "doc": "The instrumentation needed to explain this server is switched off: no performance_schema, no slow log, or a slow log with blind spots. Saying so first is worth more than any inference drawn without it, and it is a concrete thing to ask the customer to change before the next capture.",
+      "kind": "context",
+      "tags": [
+        "quality",
+        "observability",
+        "non_finding"
+      ],
+      "members": [
+        {
+          "classifier": "config.observability",
+          "modifier": "performance_schema_off",
+          "or": [
+            "slow_log_off"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "config.slow_log_blind_spots",
+          "modifier": "disabled",
+          "or": [
+            "threshold_high",
+            "row_limit_set",
+            "logging_to_table"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "config.observability",
+          "modifier": "slow_log_threshold_high",
+          "weight": 0.5
+        },
+        {
+          "classifier": "mysql.instance_role",
+          "modifier": "standalone",
+          "weight": 0.2
+        }
+      ]
+    },
+    {
+      "name": "cluster.unsafe_durability",
+      "title": "Unsafe durability settings",
+      "doc": "The server is configured to lose committed transactions on a crash: relaxed redo flushing, an unsynced binary log, or the doublewrite buffer off. Not a performance finding, but the context every commit-latency number has to be read in -- and the thing to establish before anyone proposes relaxing it further.",
+      "kind": "context",
+      "tags": [
+        "config",
+        "durability",
+        "risk"
+      ],
+      "members": [
+        {
+          "classifier": "config.durability_posture",
+          "modifier": "unsafe",
+          "or": [
+            "relaxed"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.durability",
+          "modifier": "volatile",
+          "or": [
+            "relaxed",
+            "redo_durable_only"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.redo_durability_lag",
+          "modifier": "noticeable",
+          "or": [
+            "large"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "replication.binlog_format",
+          "modifier": "statement",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.load_is_not_mysql",
+      "title": "The load is not MySQL",
+      "doc": "The host is busy and mysqld is not the one making it busy. Every database metric will look innocent because the database is innocent; the investigation belongs to whatever else is on the machine -- a backup agent, a monitoring collector, another instance, or a container neighbour.",
+      "tags": [
+        "attribution",
+        "cpu",
+        "non_finding"
+      ],
+      "members": [
+        {
+          "classifier": "attribution.cpu_owner",
+          "modifier": "elsewhere",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "cpu.mysqld_share",
+          "modifier": "negligible",
+          "or": [
+            "minor"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "cpu.usage",
+          "modifier": "high",
+          "or": [
+            "saturated"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "mysql.throughput",
+          "modifier": "light",
+          "or": [
+            "moderate"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.multi_instance_interference",
+      "title": "Multiple instances sharing a host",
+      "doc": "More than one mysqld is running on this host, so every host-level number is shared and cannot be attributed to the instance under investigation. Worth establishing before drawing any conclusion from CPU, memory or I/O.",
+      "kind": "context",
+      "tags": [
+        "attribution",
+        "sizing",
+        "quality"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.multi_instance",
+          "modifier": "multiple",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "cpu.mysqld_share",
+          "modifier": "minor",
+          "or": [
+            "significant"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "memory.mysqld_footprint",
+          "modifier": "moderate",
+          "weight": 0.5
+        },
+        {
+          "classifier": "cpu.usage",
+          "modifier": "moderate",
+          "or": [
+            "high",
+            "saturated"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.galera_not_primary",
+      "title": "Galera node not in the primary component",
+      "doc": "The node has lost quorum or been partitioned out. It refuses writes regardless of how healthy it looks otherwise, so this outranks every performance reading taken from it.",
+      "tags": [
+        "galera",
+        "availability"
+      ],
+      "members": [
+        {
+          "classifier": "galera.cluster_membership",
+          "modifier": "non_primary",
+          "or": [
+            "disconnected"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "galera.network_health",
+          "modifier": "view_changes",
+          "or": [
+            "delayed_peers"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "galera.cluster_size",
+          "modifier": "single_node",
+          "or": [
+            "two_node"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "incident.error_log_severity",
+          "modifier": "galera",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.galera_no_redundancy",
+      "title": "Galera cluster without redundancy",
+      "doc": "The primary component is down to one or two nodes. At one there is no redundancy at all; at two, losing either leaves the survivor without quorum. Not a performance problem -- an availability one that nobody has noticed.",
+      "kind": "context",
+      "tags": [
+        "galera",
+        "availability",
+        "risk"
+      ],
+      "members": [
+        {
+          "classifier": "galera.cluster_size",
+          "modifier": "single_node",
+          "or": [
+            "two_node"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "galera.cluster_membership",
+          "modifier": "primary",
+          "weight": 0.7
+        },
+        {
+          "classifier": "galera.network_health",
+          "modifier": "healthy",
+          "weight": 0.4
+        },
+        {
+          "classifier": "galera.strict_mode",
+          "modifier": "disabled",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.galera_apply_parallelism",
+      "title": "Galera apply parallelism misconfigured",
+      "doc": "The certification dependency distance and the configured applier threads are badly matched. Below one, extra threads cannot be used at all; far above it, the threads are the ceiling and the node will fall behind and trigger flow control.",
+      "tags": [
+        "galera",
+        "tuning",
+        "replication"
+      ],
+      "members": [
+        {
+          "classifier": "galera.parallelism_fit",
+          "modifier": "threads_are_the_limit",
+          "or": [
+            "threads_wasted"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "galera.apply_lag",
+          "modifier": "small",
+          "or": [
+            "large",
+            "severe"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "galera.flow_control",
+          "modifier": "occasional",
+          "or": [
+            "frequent",
+            "persistent"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "mysql.workload_mix",
+          "modifier": "write_heavy",
+          "or": [
+            "balanced"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.semisync_degraded",
+      "title": "Semi-synchronous replication fell back",
+      "doc": "Semi-sync is configured but transactions are committing without any replica acknowledging. The durability guarantee the topology was designed around has quietly stopped applying, and nothing fails while it is gone.",
+      "tags": [
+        "replication",
+        "durability",
+        "risk"
+      ],
+      "members": [
+        {
+          "classifier": "replication.semisync",
+          "modifier": "fallen_back",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "replication.semisync",
+          "modifier": "active",
+          "weight": 0.7
+        },
+        {
+          "classifier": "net.retransmission",
+          "modifier": "elevated",
+          "or": [
+            "high"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "replication.lag",
+          "modifier": "small",
+          "or": [
+            "moderate",
+            "large"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.binlog_cache_spill",
+      "title": "Binary log cache spilling to disk",
+      "doc": "Transactions are too large for binlog_cache_size and are spilling to disk, so every commit pays extra I/O in the critical path. Cheap to fix and easy to overlook, because the cost shows up as commit latency rather than as anything named binlog.",
+      "tags": [
+        "binlog",
+        "replication",
+        "tuning"
+      ],
+      "members": [
+        {
+          "classifier": "replication.binlog_cache_spill",
+          "modifier": "frequent",
+          "or": [
+            "some"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.transaction_size",
+          "modifier": "moderate",
+          "or": [
+            "large",
+            "huge"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "io.write_latency",
+          "modifier": "acceptable",
+          "or": [
+            "poor"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "mysql.workload_mix",
+          "modifier": "write_heavy",
+          "or": [
+            "balanced"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.writable_replica",
+      "title": "Replica accepting writes",
+      "doc": "A replica without super_read_only. Anything that writes to it diverges silently from the source, and the divergence is usually found weeks later by a checksum -- or by a failover.",
+      "kind": "context",
+      "tags": [
+        "replication",
+        "risk",
+        "config"
+      ],
+      "members": [
+        {
+          "classifier": "replication.role_config",
+          "modifier": "writable",
+          "or": [
+            "read_only_only"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.instance_role",
+          "modifier": "replica",
+          "weight": 0.8
+        },
+        {
+          "classifier": "replication.thread_health",
+          "modifier": "both_running",
+          "weight": 0.4
+        },
+        {
+          "classifier": "replication.gtid",
+          "modifier": "off",
+          "weight": 0.3
+        }
+      ]
+    }
+  ]
+}

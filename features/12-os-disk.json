@@ -1,0 +1,1196 @@
+{
+  "pack": "os-disk",
+  "description": "Block I/O, filesystems and kernel-log anomalies: iostat, /proc/diskstats, df, nfsiostat, dmesg.",
+  "features": [
+    {
+      "name": "os.disk.discard_await_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "iostat d_await. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 17,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.discards_per_s",
+      "type": "timeseries",
+      "unit": "IO/s",
+      "doc": "iostat d/s. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 13,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.flush_await_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "iostat f_await: flush latency -- this is what innodb_flush_log_at_trx_commit=1 pays. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "io",
+        "latency",
+        "durability"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 20,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.flushes_per_s",
+      "type": "timeseries",
+      "unit": "IO/s",
+      "doc": "iostat f/s: flush requests, i.e. barriers/fsync reaching the device. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "io",
+        "durability"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 19,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.max_ios_in_flight_device",
+      "type": "timeseries",
+      "unit": "IO",
+      "doc": "Deepest single-device queue at each sample.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|dm-\\d+|md\\d+)\\s",
+        "agg": "max",
+        "field": 11
+      }
+    },
+    {
+      "name": "os.disk.queue_len",
+      "type": "timeseries",
+      "unit": "requests",
+      "doc": "iostat aqu-sz: average queue depth. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 21,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.read_await_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "iostat r_await: average read latency including queueing. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "io",
+        "latency"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 5,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.read_kb_per_s",
+      "type": "timeseries",
+      "unit": "KiB/s",
+      "doc": "iostat rkB/s. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "io",
+        "throughput"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 2,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.read_merge_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "iostat %rrqm. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 4,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.read_merges_per_s",
+      "type": "timeseries",
+      "unit": "merges/s",
+      "doc": "iostat rrqm/s. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 3,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.read_req_kb",
+      "type": "timeseries",
+      "unit": "KiB",
+      "doc": "iostat rareq-sz: average read request size. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 6,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.reads_per_s",
+      "type": "timeseries",
+      "unit": "IO/s",
+      "doc": "iostat r/s. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "io"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 1,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.total_io_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Milliseconds with I/O in flight, summed over whole devices only. Its slope divided by the request rate is the device's service time, which is await without the queueing.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats",
+        "latency"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|dm-\\d+|md\\d+)\\s",
+        "agg": "sum",
+        "field": 12
+      }
+    },
+    {
+      "name": "os.disk.total_ios_in_flight",
+      "type": "timeseries",
+      "unit": "IO",
+      "doc": "In-flight I/O summed over whole devices.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|dm-\\d+|md\\d+)\\s",
+        "agg": "sum",
+        "field": 11
+      }
+    },
+    {
+      "name": "os.disk.total_sectors_read",
+      "type": "timeseries",
+      "unit": "sectors",
+      "doc": "Sectors read summed over whole devices only (partitions excluded so nothing is double counted).",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats",
+        "throughput"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|dm-\\d+|md\\d+)\\s",
+        "agg": "sum",
+        "field": 5
+      }
+    },
+    {
+      "name": "os.disk.total_sectors_written",
+      "type": "timeseries",
+      "unit": "sectors",
+      "doc": "Sectors written summed over whole devices only.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats",
+        "throughput"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|dm-\\d+|md\\d+)\\s",
+        "agg": "sum",
+        "field": 9
+      }
+    },
+    {
+      "name": "os.disk.total_weighted_io_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Queue-weighted I/O time, summed over whole devices only. Its slope is the average number of requests in flight -- Little's law on the block layer, available even without iostat.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats",
+        "latency"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|dm-\\d+|md\\d+)\\s",
+        "agg": "sum",
+        "field": 13
+      }
+    },
+    {
+      "name": "os.disk.util_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "iostat %util, read from the last column so the rule survives every iostat layout. Saturation for a single-queue device; near-meaningless for NVMe.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": -1,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.window_read_kb_per_s",
+      "type": "numeric",
+      "unit": "KiB/s",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "summary"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-iostat-overall",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*",
+        "field": 2
+      }
+    },
+    {
+      "name": "os.disk.window_util_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "%util averaged over the whole collection window.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "summary"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-iostat-overall",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*",
+        "field": -1
+      }
+    },
+    {
+      "name": "os.disk.window_write_kb_per_s",
+      "type": "numeric",
+      "unit": "KiB/s",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "summary"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-iostat-overall",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*",
+        "field": 8
+      }
+    },
+    {
+      "name": "os.disk.write_await_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "iostat w_await: average write latency including queueing. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "io",
+        "latency"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 11,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.write_kb_per_s",
+      "type": "timeseries",
+      "unit": "KiB/s",
+      "doc": "iostat wkB/s. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "io",
+        "throughput"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 8,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.write_merge_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "iostat %wrqm. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 10,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.write_merges_per_s",
+      "type": "timeseries",
+      "unit": "merges/s",
+      "doc": "iostat wrqm/s. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 9,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.write_req_kb",
+      "type": "timeseries",
+      "unit": "KiB",
+      "doc": "iostat wareq-sz. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 12,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.disk.writes_per_s",
+      "type": "timeseries",
+      "unit": "IO/s",
+      "doc": "iostat w/s. Column index assumes sysstat >= 12 extended output.",
+      "tags": [
+        "os",
+        "disk",
+        "iostat",
+        "io"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 7,
+        "file": "*-iostat",
+        "time": "delim",
+        "sample_delim": "^Device",
+        "skip_first": true,
+        "row_key_field": 0,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.io_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Cumulative milliseconds with I/O in flight; its slope is device utilisation.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 12,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.ios_in_flight",
+      "type": "timeseries",
+      "unit": "IO",
+      "doc": "In-flight requests at sample time (a gauge, not a counter).",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": 11,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.read_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Cumulative milliseconds spent reading.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 6,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.reads_completed",
+      "type": "timeseries",
+      "unit": "IO",
+      "doc": "Cumulative reads completed.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 3,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.reads_merged",
+      "type": "timeseries",
+      "unit": "IO",
+      "doc": "Cumulative reads merged.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 4,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.sectors_read",
+      "type": "timeseries",
+      "unit": "sectors",
+      "doc": "Cumulative 512B sectors read.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 5,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.sectors_written",
+      "type": "timeseries",
+      "unit": "sectors",
+      "doc": "Cumulative 512B sectors written.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 9,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.weighted_io_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Cumulative queue-weighted I/O time; its slope is average queue depth.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 13,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.write_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Cumulative milliseconds spent writing.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 10,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.writes_completed",
+      "type": "timeseries",
+      "unit": "IO",
+      "doc": "Cumulative writes completed.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 7,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.diskstats.writes_merged",
+      "type": "timeseries",
+      "unit": "IO",
+      "doc": "Cumulative writes merged.",
+      "tags": [
+        "os",
+        "disk",
+        "diskstats"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "columnar",
+        "field": 8,
+        "file": "*-diskstats",
+        "time": "ts_line",
+        "row_key_field": 2,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.dmesg.cgroup_oom",
+      "type": "bool",
+      "doc": "A container hit its memory limit.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)memory cgroup out of memory",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.fs_error",
+      "type": "bool",
+      "doc": "Filesystem-level errors.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)(EXT4-fs error|XFS \\(.*\\): (Corruption|Internal error)|Remounting filesystem read-only)",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.hung_task",
+      "type": "bool",
+      "doc": "A task was stuck in D state long enough for the hung-task watchdog.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)blocked for more than \\d+ seconds",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.io_error",
+      "type": "bool",
+      "doc": "Block layer I/O errors.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)(blk_update_request|i/o error|critical medium error|unrecovered read error)",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.lines",
+      "type": "numeric",
+      "unit": "lines",
+      "tags": [
+        "os",
+        "dmesg"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "dmesg",
+        "state": "lines"
+      }
+    },
+    {
+      "name": "os.dmesg.mce",
+      "type": "bool",
+      "doc": "Machine-check or corrected/uncorrected ECC error events. Deliberately narrow: EDAC driver banners at boot are not errors.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)(mce: \\[Hardware Error\\]|machine check events logged|EDAC .*: (CE|UE) memory|Uncorrected hardware memory error)",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.nf_conntrack_full",
+      "type": "bool",
+      "doc": "conntrack table overflow: dropped connections.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)nf_conntrack: table full",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.nvme_error",
+      "type": "bool",
+      "doc": "NVMe controller resets or timeouts.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)nvme.*(reset|timeout|abort|controller is down)",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.oom_kill",
+      "type": "bool",
+      "doc": "The kernel OOM killer ran.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)(out of memory: kill|oom-kill|invoked oom-killer)",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.oom_victims",
+      "type": "enum",
+      "doc": "Processes the OOM killer chose.",
+      "tags": [
+        "os",
+        "dmesg",
+        "oom",
+        "anomaly"
+      ],
+      "enum": {
+        "name": "oom_victim",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "Killed process \\d+ \\(([^)]+)\\)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.dmesg.scsi_error",
+      "type": "bool",
+      "doc": "SCSI aborts or offlined devices.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)(scsi .*: aborting command|task abort|device offlined)",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.soft_lockup",
+      "type": "bool",
+      "doc": "CPU soft lockup or RCU stall.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)(soft lockup|BUG: soft|rcu_sched detected stalls)",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.tcp_pressure",
+      "type": "bool",
+      "doc": "Network stack pressure.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)(TCP: out of memory|out of socket memory|possible SYN flooding)",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.dmesg.thp_defrag_stall",
+      "type": "bool",
+      "doc": "khugepaged activity.",
+      "tags": [
+        "os",
+        "dmesg",
+        "kernel",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(?i)khugepaged",
+        "true_match": ".",
+        "mode": "first"
+      }
+    },
+    {
+      "name": "os.fs.avail_kb",
+      "type": "timeseries",
+      "unit": "KiB",
+      "tags": [
+        "os",
+        "disk",
+        "df",
+        "capacity"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": -3,
+        "file": "*-df",
+        "time": "ts_line",
+        "row_key_field": -1,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.fs.count",
+      "type": "numeric",
+      "unit": "mounts",
+      "doc": "Mounted filesystems seen by df.",
+      "tags": [
+        "os",
+        "disk",
+        "df"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-df",
+        "time": "ts_line",
+        "agg": "count",
+        "field": -2
+      }
+    },
+    {
+      "name": "os.fs.max_used_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Fullest real (block-device backed) filesystem.",
+      "tags": [
+        "os",
+        "disk",
+        "df",
+        "capacity",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-df",
+        "time": "ts_line",
+        "require": "^/dev/",
+        "agg": "max",
+        "field": -2
+      }
+    },
+    {
+      "name": "os.fs.size_kb",
+      "type": "timeseries",
+      "unit": "KiB",
+      "doc": "Filesystem size, keyed by mount point.",
+      "tags": [
+        "os",
+        "disk",
+        "df",
+        "capacity"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": -5,
+        "file": "*-df",
+        "time": "ts_line",
+        "row_key_field": -1,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.fs.used_kb",
+      "type": "timeseries",
+      "unit": "KiB",
+      "tags": [
+        "os",
+        "disk",
+        "df",
+        "capacity"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": -4,
+        "file": "*-df",
+        "time": "ts_line",
+        "row_key_field": -1,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.fs.used_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Percent used per mount point. Read from the right-hand side because df's headers are localised and its column count varies.",
+      "tags": [
+        "os",
+        "disk",
+        "df",
+        "capacity",
+        "saturation"
+      ],
+      "source": {
+        "kind": "columnar",
+        "field": -2,
+        "file": "*-df",
+        "time": "ts_line",
+        "row_key_field": -1,
+        "row_key": "*"
+      }
+    },
+    {
+      "name": "os.nfs.absent",
+      "type": "bool",
+      "doc": "True when nfsiostat found no NFS mounts. Datadir on NFS is a recurring root cause, so the negation matters.",
+      "tags": [
+        "os",
+        "disk",
+        "nfs"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "nfsiostat",
+        "pattern": "No NFS mount points",
+        "true_match": "No NFS mount points"
+      }
+    }
+  ]
+}

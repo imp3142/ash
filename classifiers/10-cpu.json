@@ -1,0 +1,921 @@
+{
+  "pack": "cpu",
+  "description": "Processor, run queue and scheduler. Every level is normalised by the CPU count, because a load average or a runnable-process count means nothing without knowing how wide the machine is.",
+  "classifiers": [
+    {
+      "name": "cpu.usage",
+      "title": "CPU Usage",
+      "doc": "Host CPU actually consumed, as 100 minus mpstat's idle. The level group reads the window average; the peak group reads the 95th percentile, so a server that is mostly idle but pegged for a few seconds is not described as idle; the dynamics group says whether the load is steady, fluctuating, spiky, rising, falling or a step change.",
+      "tags": [
+        "cpu",
+        "saturation"
+      ],
+      "metric": "100 - {os.cpu.idle_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "idle",
+              "doc": "Effectively no CPU consumed.",
+              "down": [
+                2,
+                6
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                2,
+                6,
+                20,
+                35
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                20,
+                35,
+                55,
+                70
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                55,
+                70,
+                85,
+                92
+              ]
+            },
+            {
+              "name": "saturated",
+              "doc": "At this level the run queue, not the CPU, decides query latency.",
+              "up": [
+                85,
+                95
+              ]
+            }
+          ]
+        },
+        {
+          "name": "peak",
+          "of": "p95",
+          "modifiers": [
+            {
+              "name": "peak_low",
+              "down": [
+                35,
+                55
+              ]
+            },
+            {
+              "name": "peak_high",
+              "band": [
+                55,
+                70,
+                88,
+                95
+              ]
+            },
+            {
+              "name": "peak_saturated",
+              "up": [
+                88,
+                97
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.time_split",
+      "title": "CPU Time Split",
+      "doc": "Where consumed CPU goes. A system-time-dominated profile points at context switching, spinlocks, memory reclaim or the network stack rather than at query execution.",
+      "tags": [
+        "cpu",
+        "profile"
+      ],
+      "metric": "{os.cpu.sys_pct} / max(0.1, {os.cpu.sys_pct} + {os.cpu.usr_pct})",
+      "unit": "ratio",
+      "groups": [
+        {
+          "name": "split",
+          "modifiers": [
+            {
+              "name": "user_dominated",
+              "doc": "Normal for a database: the work is in user space.",
+              "down": [
+                0.15,
+                0.25
+              ]
+            },
+            {
+              "name": "mixed",
+              "band": [
+                0.15,
+                0.25,
+                0.4,
+                0.55
+              ]
+            },
+            {
+              "name": "system_dominated",
+              "doc": "More than about half of consumed CPU in the kernel is abnormal.",
+              "up": [
+                0.4,
+                0.6
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.iowait",
+      "title": "CPU IO Wait",
+      "doc": "Share of CPU time spent idle with a disk request outstanding. Meaningful on bare metal; on a busy virtual machine it is diluted by steal, so read it together with io.latency.",
+      "tags": [
+        "cpu",
+        "io",
+        "saturation"
+      ],
+      "metric": "{os.cpu.iowait_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.5,
+                2,
+                8,
+                15
+              ]
+            },
+            {
+              "name": "elevated",
+              "band": [
+                8,
+                15,
+                25,
+                40
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                25,
+                40,
+                55,
+                70
+              ]
+            },
+            {
+              "name": "dominant",
+              "doc": "The CPU is mostly waiting for storage.",
+              "up": [
+                55,
+                75
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.steal",
+      "title": "CPU Steal",
+      "doc": "CPU time the hypervisor gave to somebody else. Any sustained steal means the instance is not getting the CPU it appears to have, and no amount of database tuning will fix it.",
+      "tags": [
+        "cpu",
+        "virtualization",
+        "saturation"
+      ],
+      "metric": "{os.cpu.steal_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.2,
+                0.5
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.2,
+                0.5,
+                3,
+                6
+              ]
+            },
+            {
+              "name": "significant",
+              "band": [
+                3,
+                6,
+                12,
+                20
+              ]
+            },
+            {
+              "name": "severe",
+              "up": [
+                12,
+                25
+              ]
+            }
+          ]
+        },
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 1.0,
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.run_queue",
+      "title": "Run Queue Saturation",
+      "doc": "Runnable processes per virtual CPU, from /proc/stat. This is the normalised form: eight runnable processes is idle on a 64-core host and a crisis on a 2-core one.",
+      "tags": [
+        "cpu",
+        "saturation"
+      ],
+      "metric": "{os.sched.procs_running} / max(1, {os.cpu.virtual})",
+      "unit": "ratio",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "idle",
+              "down": [
+                0.1,
+                0.3
+              ]
+            },
+            {
+              "name": "light",
+              "band": [
+                0.1,
+                0.3,
+                0.6,
+                0.8
+              ]
+            },
+            {
+              "name": "loaded",
+              "band": [
+                0.6,
+                0.8,
+                1.0,
+                1.3
+              ]
+            },
+            {
+              "name": "saturated",
+              "doc": "More runnable work than CPUs: everything queues.",
+              "band": [
+                1.0,
+                1.3,
+                2.0,
+                3.0
+              ]
+            },
+            {
+              "name": "severely_saturated",
+              "up": [
+                2.0,
+                4.0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.load_average",
+      "title": "Load Average",
+      "doc": "One-minute load average divided by the virtual CPU count -- the only comparable form. On Linux the load average also counts processes blocked on I/O, so a high value with low CPU usage points at storage, not at the processor.",
+      "tags": [
+        "cpu",
+        "saturation"
+      ],
+      "metric": "{os.load.1m} / max(1, {os.cpu.virtual})",
+      "unit": "ratio",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "idle",
+              "down": [
+                0.15,
+                0.35
+              ]
+            },
+            {
+              "name": "light",
+              "band": [
+                0.15,
+                0.35,
+                0.7,
+                0.9
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                0.7,
+                0.9,
+                1.0,
+                1.5
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                1.0,
+                1.5,
+                3.0,
+                5.0
+              ]
+            },
+            {
+              "name": "extreme",
+              "doc": "Load per CPU above 3 is a queue nobody is draining.",
+              "up": [
+                3.0,
+                8.0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.load_direction",
+      "title": "Load Direction",
+      "doc": "One-minute load against fifteen-minute load. Above 1 the load is building, below 1 it is receding -- which tells you whether a collection caught the start of an incident or its tail.",
+      "tags": [
+        "cpu",
+        "trend"
+      ],
+      "metric": "{os.load.1m.avg} / max(0.01, {os.load.15m.avg})",
+      "unit": "ratio",
+      "groups": [
+        {
+          "name": "direction",
+          "modifiers": [
+            {
+              "name": "receding",
+              "doc": "The peak has passed; the collection may have missed the event.",
+              "down": [
+                0.5,
+                0.8
+              ]
+            },
+            {
+              "name": "stable",
+              "band": [
+                0.6,
+                0.85,
+                1.2,
+                1.5
+              ]
+            },
+            {
+              "name": "building",
+              "band": [
+                1.2,
+                1.5,
+                2.5,
+                4.0
+              ]
+            },
+            {
+              "name": "spiking",
+              "doc": "Load has multiplied within the last minute.",
+              "up": [
+                2.5,
+                5.0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.core_balance",
+      "title": "CPU Core Balance",
+      "doc": "Spread of idle time across cores. A single pinned core beside thirteen idle ones averages out to a quiet host, so the average is exactly the wrong statistic; this compares the cores against each other. Severe imbalance means one thread is the bottleneck -- a hot query, purge, or a single-threaded replication applier.",
+      "tags": [
+        "cpu",
+        "imbalance"
+      ],
+      "requires": [
+        "os.cpu.percpu_idle_pct"
+      ],
+      "groups": [
+        {
+          "name": "balance",
+          "of": "avg",
+          "algo": "imbalance",
+          "over": "os.cpu.percpu_idle_pct",
+          "modifiers": [
+            {
+              "name": "balanced"
+            },
+            {
+              "name": "mild"
+            },
+            {
+              "name": "severe"
+            },
+            {
+              "name": "concentrated"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.busiest_core",
+      "title": "Busiest Core",
+      "doc": "Idle time of the least idle core at its worst sample. Near zero means at least one core was fully committed, whatever the host average said.",
+      "tags": [
+        "cpu",
+        "imbalance",
+        "saturation"
+      ],
+      "metric": "min({os.cpu.percpu_idle_pct})",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none_pinned",
+              "up": [
+                25,
+                60
+              ]
+            },
+            {
+              "name": "nearly_pinned",
+              "band": [
+                2,
+                8,
+                25,
+                45
+              ]
+            },
+            {
+              "name": "pinned",
+              "doc": "Some core reached 100% busy.",
+              "down": [
+                2,
+                8
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.context_switching",
+      "title": "Context Switching",
+      "doc": "Context switches per second per CPU. Databases switch a lot by nature; what matters is the rate relative to the work done, which cpu.switch_efficiency covers.",
+      "tags": [
+        "cpu",
+        "sched"
+      ],
+      "metric": "{os.sched.context_switches.slope} / max(1, {os.cpu.virtual})",
+      "unit": "switches/s/cpu",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                500,
+                2000
+              ]
+            },
+            {
+              "name": "normal",
+              "band": [
+                500,
+                2000,
+                15000,
+                30000
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                15000,
+                30000,
+                60000,
+                100000
+              ]
+            },
+            {
+              "name": "thrashing",
+              "doc": "At this rate the scheduler is a meaningful consumer in its own right.",
+              "up": [
+                60000,
+                150000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.switch_efficiency",
+      "title": "Switches Per Query",
+      "doc": "Context switches per query. A rising value at flat throughput is the cleanest evidence that threads are blocking rather than working -- on locks, on I/O, or on each other.",
+      "tags": [
+        "cpu",
+        "contention",
+        "efficiency"
+      ],
+      "metric": "{os.cpu.switches_per_query}",
+      "unit": "switches/query",
+      "applies_when": "{mysql.qps} > 1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "efficient",
+              "down": [
+                20,
+                80
+              ]
+            },
+            {
+              "name": "normal",
+              "band": [
+                20,
+                80,
+                400,
+                800
+              ]
+            },
+            {
+              "name": "blocking",
+              "band": [
+                400,
+                800,
+                2000,
+                4000
+              ]
+            },
+            {
+              "name": "severely_blocking",
+              "up": [
+                2000,
+                6000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.interrupt_load",
+      "title": "Interrupt Load",
+      "doc": "Hard interrupts per second per CPU. High rates with high system time point at the network or storage driver rather than at the database.",
+      "tags": [
+        "cpu",
+        "irq"
+      ],
+      "metric": "{os.sched.interrupts.slope} / max(1, {os.cpu.virtual})",
+      "unit": "interrupts/s/cpu",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                200,
+                1000
+              ]
+            },
+            {
+              "name": "normal",
+              "band": [
+                200,
+                1000,
+                10000,
+                20000
+              ]
+            },
+            {
+              "name": "high",
+              "up": [
+                10000,
+                30000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.mysqld_share",
+      "title": "MySQL Share of CPU",
+      "doc": "Fraction of consumed host CPU attributable to mysqld, from top. This is the classifier that answers \"is the database the load, or is something else on this box?\" -- a question that changes the whole direction of an investigation.",
+      "tags": [
+        "cpu",
+        "attribution"
+      ],
+      "metric": "{os.proc.mysqld_cpu_pct.avg} / max(1, {os.cpu.virtual} * (100 - {os.cpu.idle_pct.avg}))",
+      "unit": "ratio",
+      "applies_when": "(100 - {os.cpu.idle_pct.avg}) > 1",
+      "groups": [
+        {
+          "name": "share",
+          "modifiers": [
+            {
+              "name": "negligible",
+              "doc": "Almost none of the CPU load is MySQL.",
+              "down": [
+                0.05,
+                0.15
+              ]
+            },
+            {
+              "name": "minor",
+              "band": [
+                0.05,
+                0.15,
+                0.35,
+                0.5
+              ]
+            },
+            {
+              "name": "significant",
+              "band": [
+                0.35,
+                0.5,
+                0.75,
+                0.85
+              ]
+            },
+            {
+              "name": "dominant",
+              "doc": "MySQL is the workload on this host.",
+              "up": [
+                0.75,
+                0.9
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.capacity",
+      "title": "CPU Capacity",
+      "doc": "How much processor the host has. Sizing changes every threshold that follows, and separates \"small instance\" from \"large instance\" as a first-class classification rather than a footnote.",
+      "tags": [
+        "cpu",
+        "sizing",
+        "inventory"
+      ],
+      "metric": "{os.cpu.virtual}",
+      "unit": "cpus",
+      "groups": [
+        {
+          "name": "size",
+          "modifiers": [
+            {
+              "name": "micro",
+              "doc": "1-2 vCPU: shared-tenancy sizing, where steal and burst credits dominate.",
+              "down": [
+                2,
+                4
+              ]
+            },
+            {
+              "name": "small",
+              "band": [
+                2,
+                4,
+                8,
+                12
+              ]
+            },
+            {
+              "name": "medium",
+              "band": [
+                8,
+                12,
+                32,
+                48
+              ]
+            },
+            {
+              "name": "large",
+              "band": [
+                32,
+                48,
+                96,
+                128
+              ]
+            },
+            {
+              "name": "very_large",
+              "doc": "At this width, per-core scalability limits inside InnoDB start to matter.",
+              "up": [
+                96,
+                160
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.virtualization",
+      "title": "Virtualization",
+      "doc": "Whether the host is physical or virtual, and whether it is losing time to the hypervisor.",
+      "tags": [
+        "cpu",
+        "virtualization",
+        "inventory"
+      ],
+      "groups": [
+        {
+          "name": "platform",
+          "from": "os.virtualization",
+          "modifiers": [
+            {
+              "name": "physical",
+              "doc": "pt-summary found no hypervisor.",
+              "match": [
+                "(?i)^no virtualization"
+              ]
+            },
+            {
+              "name": "virtual",
+              "doc": "A hypervisor or container runtime was detected.",
+              "match": [
+                "(?i)(kvm|vmware|xen|qemu|hyper-v|virtualbox|openvz|lxc|docker|bhyve|parallels|amazon|aws|google compute|azure)"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

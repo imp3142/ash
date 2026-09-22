@@ -1,0 +1,3204 @@
+{
+  "pack": "mysql-status",
+  "description": "SHOW GLOBAL STATUS as time-series. pt-stalk writes one mysqladmin box table per interval, so every counter here has a real shape: use .slope for a per-second rate and .max/.p95 for the peak inside the incident.",
+  "features": [
+    {
+      "name": "mysql.status.Aborted_clients",
+      "type": "timeseries",
+      "unit": "connections",
+      "doc": "Clients that vanished without closing: timeouts or client crashes.",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "errors"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Aborted_clients"
+      }
+    },
+    {
+      "name": "mysql.status.Aborted_connects",
+      "type": "timeseries",
+      "unit": "connections",
+      "doc": "Failed handshakes: bad credentials, TLS problems or max_connections.",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "errors"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Aborted_connects"
+      }
+    },
+    {
+      "name": "mysql.status.Binlog_cache_disk_use",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions whose binlog cache spilled to disk: binlog_cache_size is too small.",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "replication"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Binlog_cache_disk_use"
+      }
+    },
+    {
+      "name": "mysql.status.Binlog_cache_use",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions that used the binlog cache.",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "replication"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Binlog_cache_use"
+      }
+    },
+    {
+      "name": "mysql.status.Binlog_commits",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions committed to the binlog (Percona Server).",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "replication"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Binlog_commits"
+      }
+    },
+    {
+      "name": "mysql.status.Binlog_group_commits",
+      "type": "timeseries",
+      "unit": "groups",
+      "doc": "Group commits; commits/groups is the group commit efficiency.",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "replication"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Binlog_group_commits"
+      }
+    },
+    {
+      "name": "mysql.status.Binlog_snapshot_position",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "replication"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Binlog_snapshot_position"
+      }
+    },
+    {
+      "name": "mysql.status.Binlog_stmt_cache_disk_use",
+      "type": "timeseries",
+      "unit": "statements",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "replication"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Binlog_stmt_cache_disk_use"
+      }
+    },
+    {
+      "name": "mysql.status.Binlog_stmt_cache_use",
+      "type": "timeseries",
+      "unit": "statements",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "replication"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Binlog_stmt_cache_use"
+      }
+    },
+    {
+      "name": "mysql.status.Bytes_received",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes read from clients; .slope is inbound B/s.",
+      "tags": [
+        "mysql",
+        "status",
+        "net",
+        "throughput"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Bytes_received"
+      }
+    },
+    {
+      "name": "mysql.status.Bytes_sent",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes written to clients; huge values with few queries mean missing LIMITs.",
+      "tags": [
+        "mysql",
+        "status",
+        "net",
+        "throughput"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Bytes_sent"
+      }
+    },
+    {
+      "name": "mysql.status.Com_admin_commands",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative admin commands (ping, statistics).",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_admin_commands"
+      }
+    },
+    {
+      "name": "mysql.status.Com_alter_table",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative ALTER TABLE statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_alter_table"
+      }
+    },
+    {
+      "name": "mysql.status.Com_begin",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative explicit transaction starts.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_begin"
+      }
+    },
+    {
+      "name": "mysql.status.Com_call_procedure",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative stored procedure calls.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_call_procedure"
+      }
+    },
+    {
+      "name": "mysql.status.Com_commit",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative COMMITs.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_commit"
+      }
+    },
+    {
+      "name": "mysql.status.Com_create_table",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative CREATE TABLE statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_create_table"
+      }
+    },
+    {
+      "name": "mysql.status.Com_delete",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative DELETE statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_delete"
+      }
+    },
+    {
+      "name": "mysql.status.Com_drop_table",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative DROP TABLE statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_drop_table"
+      }
+    },
+    {
+      "name": "mysql.status.Com_flush",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative FLUSH statements, e.g. FLUSH TABLES WITH READ LOCK.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_flush"
+      }
+    },
+    {
+      "name": "mysql.status.Com_insert",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative INSERT statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_insert"
+      }
+    },
+    {
+      "name": "mysql.status.Com_insert_select",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative INSERT ... SELECT statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_insert_select"
+      }
+    },
+    {
+      "name": "mysql.status.Com_kill",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative KILL statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_kill"
+      }
+    },
+    {
+      "name": "mysql.status.Com_lock_tables",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative LOCK TABLES statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_lock_tables"
+      }
+    },
+    {
+      "name": "mysql.status.Com_replace",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative REPLACE statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_replace"
+      }
+    },
+    {
+      "name": "mysql.status.Com_rollback",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative ROLLBACKs -- a high ratio to commits means deadlocks or application retries.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_rollback"
+      }
+    },
+    {
+      "name": "mysql.status.Com_select",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative SELECT statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_select"
+      }
+    },
+    {
+      "name": "mysql.status.Com_set_option",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative SET statements, usually per-connection session setup.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_set_option"
+      }
+    },
+    {
+      "name": "mysql.status.Com_show_status",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative SHOW STATUS calls, often the monitoring agent itself.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_show_status"
+      }
+    },
+    {
+      "name": "mysql.status.Com_show_variables",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative SHOW VARIABLES calls.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_show_variables"
+      }
+    },
+    {
+      "name": "mysql.status.Com_stmt_close",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative statement closes.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_stmt_close"
+      }
+    },
+    {
+      "name": "mysql.status.Com_stmt_execute",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative statement executes.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_stmt_execute"
+      }
+    },
+    {
+      "name": "mysql.status.Com_stmt_prepare",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative statement prepares.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_stmt_prepare"
+      }
+    },
+    {
+      "name": "mysql.status.Com_update",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Cumulative UPDATE statements.",
+      "tags": [
+        "mysql",
+        "status",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Com_update"
+      }
+    },
+    {
+      "name": "mysql.status.Connection_errors_accept",
+      "type": "timeseries",
+      "unit": "errors",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "errors"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Connection_errors_accept"
+      }
+    },
+    {
+      "name": "mysql.status.Connection_errors_internal",
+      "type": "timeseries",
+      "unit": "errors",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "errors"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Connection_errors_internal"
+      }
+    },
+    {
+      "name": "mysql.status.Connection_errors_max_connections",
+      "type": "timeseries",
+      "unit": "errors",
+      "doc": "Connections rejected because max_connections was reached -- an outright outage for the client.",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "saturation",
+        "errors"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Connection_errors_max_connections"
+      }
+    },
+    {
+      "name": "mysql.status.Connection_errors_peer_address",
+      "type": "timeseries",
+      "unit": "errors",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "errors"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Connection_errors_peer_address"
+      }
+    },
+    {
+      "name": "mysql.status.Connection_errors_tcpwrap",
+      "type": "timeseries",
+      "unit": "errors",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "errors"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Connection_errors_tcpwrap"
+      }
+    },
+    {
+      "name": "mysql.status.Connections",
+      "type": "timeseries",
+      "unit": "connections",
+      "doc": "Cumulative connection attempts; .slope is connections/s.",
+      "tags": [
+        "mysql",
+        "status",
+        "connections"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Connections"
+      }
+    },
+    {
+      "name": "mysql.status.Created_tmp_disk_tables",
+      "type": "timeseries",
+      "unit": "tables",
+      "doc": "Cumulative on-disk temporary tables -- the ratio to Created_tmp_tables is a standard finding.",
+      "tags": [
+        "mysql",
+        "status",
+        "tmp",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Created_tmp_disk_tables"
+      }
+    },
+    {
+      "name": "mysql.status.Created_tmp_files",
+      "type": "timeseries",
+      "unit": "files",
+      "doc": "Cumulative temporary files.",
+      "tags": [
+        "mysql",
+        "status",
+        "tmp",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Created_tmp_files"
+      }
+    },
+    {
+      "name": "mysql.status.Created_tmp_tables",
+      "type": "timeseries",
+      "unit": "tables",
+      "doc": "Cumulative in-memory temporary tables.",
+      "tags": [
+        "mysql",
+        "status",
+        "tmp",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Created_tmp_tables"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_commit",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative internal commits.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_commit"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_delete",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative row deletes.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_delete"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_prepare",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative two-phase commit prepares.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_prepare"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_read_first",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative index full scans started.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_read_first"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_read_key",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative row reads by index -- the good kind.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_read_key"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_read_next",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative index-order row reads, i.e. range scans.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_read_next"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_read_prev",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative reverse index reads.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_read_prev"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_read_rnd",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative row reads by position, typically after a sort.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_read_rnd"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_read_rnd_next",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative reads of the next row in a table scan -- the signature of full scans.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_read_rnd_next"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_rollback",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative internal rollbacks.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_rollback"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_savepoint",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative savepoints set.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_savepoint"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_savepoint_rollback",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative savepoint rollbacks.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_savepoint_rollback"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_update",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative row updates.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_update"
+      }
+    },
+    {
+      "name": "mysql.status.Handler_write",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative row inserts.",
+      "tags": [
+        "mysql",
+        "status",
+        "handler",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Handler_write"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_available_undo_logs",
+      "type": "timeseries",
+      "unit": "logs",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_available_undo_logs"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_bytes_data",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes of data in the pool.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_bytes_data"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_bytes_dirty",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Dirty bytes in the pool.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_bytes_dirty"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_pages_data",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages holding data.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_pages_data"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_pages_dirty",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Dirty pages awaiting flush.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_pages_dirty"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_pages_flushed",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages flushed from the pool.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_pages_flushed"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_pages_free",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Free pages; zero for a warm pool, and zero plus wait_free means pressure.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_pages_free"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_pages_misc",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages used for adaptive hash, locks and the like.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_pages_misc"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_pages_total",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Buffer pool size in pages.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_pages_total"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_read_ahead",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages read by the read-ahead threads.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_read_ahead"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_read_ahead_evicted",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Read-ahead pages evicted unused: wasted I/O.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_read_ahead_evicted"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_read_ahead_rnd",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Random read-aheads.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_read_ahead_rnd"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_read_requests",
+      "type": "timeseries",
+      "unit": "requests",
+      "doc": "Logical page reads (from the pool).",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_read_requests"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_reads",
+      "type": "timeseries",
+      "unit": "reads",
+      "doc": "Physical page reads (missed the pool) -- the numerator of the miss rate.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_reads"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_wait_free",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "Times a thread waited for a free page: the pool cannot flush fast enough.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_wait_free"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_buffer_pool_write_requests",
+      "type": "timeseries",
+      "unit": "requests",
+      "doc": "Logical page writes.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_buffer_pool_write_requests"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_checkpoint_age",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Redo bytes since the last checkpoint (Percona Server).",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_checkpoint_age"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_data_fsyncs",
+      "type": "timeseries",
+      "unit": "fsyncs",
+      "doc": "fsync calls; .slope against os.disk.flushes_per_s ties MySQL to the device.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_data_fsyncs"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_data_pending_fsyncs",
+      "type": "timeseries",
+      "unit": "fsyncs",
+      "doc": "fsyncs queued right now: non-zero means the device is the bottleneck.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_data_pending_fsyncs"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_data_pending_reads",
+      "type": "timeseries",
+      "unit": "reads",
+      "doc": "Reads queued inside InnoDB right now.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_data_pending_reads"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_data_pending_writes",
+      "type": "timeseries",
+      "unit": "writes",
+      "doc": "Writes queued inside InnoDB right now.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_data_pending_writes"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_data_read",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes read.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_data_read"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_data_reads",
+      "type": "timeseries",
+      "unit": "reads",
+      "doc": "Physical read requests to the OS.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_data_reads"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_data_writes",
+      "type": "timeseries",
+      "unit": "writes",
+      "doc": "Physical write requests to the OS.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_data_writes"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_data_written",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes written.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_data_written"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_dblwr_pages_written",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages written through the doublewrite buffer.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_dblwr_pages_written"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_dblwr_writes",
+      "type": "timeseries",
+      "unit": "writes",
+      "doc": "Doublewrite batches.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_dblwr_writes"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_deadlocks",
+      "type": "timeseries",
+      "unit": "deadlocks",
+      "doc": "Deadlocks detected (Percona Server / MariaDB).",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "locking"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_deadlocks"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_history_list_length",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Undo history length: long-running transactions holding back purge.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_history_list_length"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_log_waits",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "Times a thread waited for the log buffer to flush: innodb_log_buffer_size is too small.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_log_waits"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_log_write_requests",
+      "type": "timeseries",
+      "unit": "requests",
+      "doc": "Logical redo writes.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_log_write_requests"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_log_writes",
+      "type": "timeseries",
+      "unit": "writes",
+      "doc": "Physical redo writes.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_log_writes"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_max_trx_id",
+      "type": "timeseries",
+      "unit": "id",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_max_trx_id"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_num_open_files",
+      "type": "timeseries",
+      "unit": "files",
+      "doc": "Open InnoDB files.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_num_open_files"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_os_log_fsyncs",
+      "type": "timeseries",
+      "unit": "fsyncs",
+      "doc": "Redo fsyncs -- one per commit at innodb_flush_log_at_trx_commit=1.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_os_log_fsyncs"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_os_log_pending_fsyncs",
+      "type": "timeseries",
+      "unit": "fsyncs",
+      "doc": "Redo fsyncs pending.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_os_log_pending_fsyncs"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_os_log_pending_writes",
+      "type": "timeseries",
+      "unit": "writes",
+      "doc": "Redo writes pending.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_os_log_pending_writes"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_os_log_written",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Redo bytes written; .slope is the redo generation rate.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_os_log_written"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_pages_created",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages created.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_pages_created"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_pages_read",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages read.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_pages_read"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_pages_written",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Pages written.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "io"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_pages_written"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_row_lock_current_waits",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "Row locks being waited for right now -- the live contention gauge.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "locking"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_row_lock_current_waits"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_row_lock_time",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Total time spent waiting for row locks.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "locking"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_row_lock_time"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_row_lock_time_avg",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Average row lock wait.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "locking"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_row_lock_time_avg"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_row_lock_time_max",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Longest row lock wait since startup.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "locking"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_row_lock_time_max"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_row_lock_waits",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "Times a row lock had to be waited for.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "locking"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_row_lock_waits"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_rows_deleted",
+      "type": "timeseries",
+      "unit": "rows",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "transactions"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_rows_deleted"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_rows_inserted",
+      "type": "timeseries",
+      "unit": "rows",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "transactions"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_rows_inserted"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_rows_read",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Rows read through InnoDB.",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "transactions"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_rows_read"
+      }
+    },
+    {
+      "name": "mysql.status.Innodb_rows_updated",
+      "type": "timeseries",
+      "unit": "rows",
+      "tags": [
+        "mysql",
+        "status",
+        "innodb",
+        "transactions"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Innodb_rows_updated"
+      }
+    },
+    {
+      "name": "mysql.status.Key_blocks_unused",
+      "type": "timeseries",
+      "unit": "blocks",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "myisam"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Key_blocks_unused"
+      }
+    },
+    {
+      "name": "mysql.status.Key_read_requests",
+      "type": "timeseries",
+      "unit": "requests",
+      "doc": "MyISAM key block requests.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "myisam"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Key_read_requests"
+      }
+    },
+    {
+      "name": "mysql.status.Key_reads",
+      "type": "timeseries",
+      "unit": "reads",
+      "doc": "MyISAM key blocks read from disk.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "myisam"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Key_reads"
+      }
+    },
+    {
+      "name": "mysql.status.Key_writes",
+      "type": "timeseries",
+      "unit": "writes",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "myisam"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Key_writes"
+      }
+    },
+    {
+      "name": "mysql.status.Locked_connects",
+      "type": "timeseries",
+      "unit": "connections",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "errors"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Locked_connects"
+      }
+    },
+    {
+      "name": "mysql.status.Max_used_connections",
+      "type": "timeseries",
+      "unit": "connections",
+      "doc": "High-water mark of concurrent connections since startup.",
+      "tags": [
+        "mysql",
+        "status",
+        "connections",
+        "saturation"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Max_used_connections"
+      }
+    },
+    {
+      "name": "mysql.status.Open_files",
+      "type": "timeseries",
+      "unit": "files",
+      "doc": "Open files held by the server.",
+      "tags": [
+        "mysql",
+        "status",
+        "fd"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Open_files"
+      }
+    },
+    {
+      "name": "mysql.status.Open_table_definitions",
+      "type": "timeseries",
+      "unit": "tables",
+      "tags": [
+        "mysql",
+        "status",
+        "table_cache"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Open_table_definitions"
+      }
+    },
+    {
+      "name": "mysql.status.Open_tables",
+      "type": "timeseries",
+      "unit": "tables",
+      "doc": "Tables currently open in the table cache.",
+      "tags": [
+        "mysql",
+        "status",
+        "table_cache"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Open_tables"
+      }
+    },
+    {
+      "name": "mysql.status.Opened_table_definitions",
+      "type": "timeseries",
+      "unit": "tables",
+      "tags": [
+        "mysql",
+        "status",
+        "table_cache"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Opened_table_definitions"
+      }
+    },
+    {
+      "name": "mysql.status.Opened_tables",
+      "type": "timeseries",
+      "unit": "tables",
+      "doc": "Cumulative table opens; a high rate means table_open_cache is too small.",
+      "tags": [
+        "mysql",
+        "status",
+        "table_cache"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Opened_tables"
+      }
+    },
+    {
+      "name": "mysql.status.Performance_schema_thread_instances_lost",
+      "type": "timeseries",
+      "unit": "instances",
+      "doc": "P_S lost instrumentation: its sizing is too small.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "misc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Performance_schema_thread_instances_lost"
+      }
+    },
+    {
+      "name": "mysql.status.Prepared_stmt_count",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Server-side prepared statements held open; leaks hit max_prepared_stmt_count.",
+      "tags": [
+        "mysql",
+        "status",
+        "connections"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Prepared_stmt_count"
+      }
+    },
+    {
+      "name": "mysql.status.Queries",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Cumulative statements including those inside stored programs; .slope is QPS.",
+      "tags": [
+        "mysql",
+        "status",
+        "throughput"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Queries"
+      }
+    },
+    {
+      "name": "mysql.status.Questions",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Cumulative client statements; .slope is client-visible QPS.",
+      "tags": [
+        "mysql",
+        "status",
+        "throughput"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Questions"
+      }
+    },
+    {
+      "name": "mysql.status.Replica_open_temp_tables",
+      "type": "timeseries",
+      "unit": "tables",
+      "tags": [
+        "mysql",
+        "status",
+        "replication"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Replica_open_temp_tables"
+      }
+    },
+    {
+      "name": "mysql.status.Rpl_semi_sync_master_no_tx",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions that fell back to async: no replica acknowledged.",
+      "tags": [
+        "mysql",
+        "status",
+        "replication"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Rpl_semi_sync_master_no_tx"
+      }
+    },
+    {
+      "name": "mysql.status.Rpl_semi_sync_master_status",
+      "type": "bool",
+      "doc": "ON while semi-synchronous replication is active.",
+      "tags": [
+        "mysql",
+        "status",
+        "replication"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Rpl_semi_sync_master_status"
+      }
+    },
+    {
+      "name": "mysql.status.Rpl_semi_sync_master_tx_wait_time",
+      "type": "timeseries",
+      "unit": "us",
+      "tags": [
+        "mysql",
+        "status",
+        "replication",
+        "latency"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Rpl_semi_sync_master_tx_wait_time"
+      }
+    },
+    {
+      "name": "mysql.status.Select_full_join",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Cumulative joins with no usable index -- each one is O(n*m).",
+      "tags": [
+        "mysql",
+        "status",
+        "query_plan",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Select_full_join"
+      }
+    },
+    {
+      "name": "mysql.status.Select_full_range_join",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Cumulative range joins without an index.",
+      "tags": [
+        "mysql",
+        "status",
+        "query_plan",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Select_full_range_join"
+      }
+    },
+    {
+      "name": "mysql.status.Select_range",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Cumulative range scans.",
+      "tags": [
+        "mysql",
+        "status",
+        "query_plan",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Select_range"
+      }
+    },
+    {
+      "name": "mysql.status.Select_range_check",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Cumulative joins re-checking ranges per row.",
+      "tags": [
+        "mysql",
+        "status",
+        "query_plan",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Select_range_check"
+      }
+    },
+    {
+      "name": "mysql.status.Select_scan",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Cumulative full table scans of the first table in a join.",
+      "tags": [
+        "mysql",
+        "status",
+        "query_plan",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Select_scan"
+      }
+    },
+    {
+      "name": "mysql.status.Slave_open_temp_tables",
+      "type": "timeseries",
+      "unit": "tables",
+      "tags": [
+        "mysql",
+        "status",
+        "replication"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Slave_open_temp_tables"
+      }
+    },
+    {
+      "name": "mysql.status.Slave_retried_transactions",
+      "type": "timeseries",
+      "unit": "transactions",
+      "tags": [
+        "mysql",
+        "status",
+        "replication",
+        "errors"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Slave_retried_transactions"
+      }
+    },
+    {
+      "name": "mysql.status.Slave_running",
+      "type": "bool",
+      "doc": "ON when this server's replica threads are running.",
+      "tags": [
+        "mysql",
+        "status",
+        "replication"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Slave_running"
+      }
+    },
+    {
+      "name": "mysql.status.Slow_queries",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Statements slower than long_query_time.",
+      "tags": [
+        "mysql",
+        "status",
+        "throughput",
+        "latency"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Slow_queries"
+      }
+    },
+    {
+      "name": "mysql.status.Sort_merge_passes",
+      "type": "timeseries",
+      "unit": "operations",
+      "doc": "Cumulative merge passes -- sort_buffer_size is too small for the sorts being run.",
+      "tags": [
+        "mysql",
+        "status",
+        "sort",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Sort_merge_passes"
+      }
+    },
+    {
+      "name": "mysql.status.Sort_range",
+      "type": "timeseries",
+      "unit": "operations",
+      "doc": "Cumulative sorts done via a range scan.",
+      "tags": [
+        "mysql",
+        "status",
+        "sort",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Sort_range"
+      }
+    },
+    {
+      "name": "mysql.status.Sort_rows",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Cumulative rows sorted.",
+      "tags": [
+        "mysql",
+        "status",
+        "sort",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Sort_rows"
+      }
+    },
+    {
+      "name": "mysql.status.Sort_scan",
+      "type": "timeseries",
+      "unit": "operations",
+      "doc": "Cumulative sorts requiring a table scan.",
+      "tags": [
+        "mysql",
+        "status",
+        "sort",
+        "workload"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Sort_scan"
+      }
+    },
+    {
+      "name": "mysql.status.Ssl_accept_renegotiates",
+      "type": "timeseries",
+      "unit": "renegotiations",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "misc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Ssl_accept_renegotiates"
+      }
+    },
+    {
+      "name": "mysql.status.Ssl_accepts",
+      "type": "timeseries",
+      "unit": "connections",
+      "doc": "TLS handshakes accepted.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "misc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Ssl_accepts"
+      }
+    },
+    {
+      "name": "mysql.status.Table_locks_immediate",
+      "type": "timeseries",
+      "unit": "locks",
+      "doc": "Table locks acquired without waiting.",
+      "tags": [
+        "mysql",
+        "status",
+        "locking"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Table_locks_immediate"
+      }
+    },
+    {
+      "name": "mysql.status.Table_locks_waited",
+      "type": "timeseries",
+      "unit": "locks",
+      "doc": "Table locks that had to wait -- MyISAM contention, or LOCK TABLES / FTWRL in the workload.",
+      "tags": [
+        "mysql",
+        "status",
+        "locking",
+        "contention"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Table_locks_waited"
+      }
+    },
+    {
+      "name": "mysql.status.Table_open_cache_hits",
+      "type": "timeseries",
+      "unit": "lookups",
+      "tags": [
+        "mysql",
+        "status",
+        "table_cache"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Table_open_cache_hits"
+      }
+    },
+    {
+      "name": "mysql.status.Table_open_cache_misses",
+      "type": "timeseries",
+      "unit": "lookups",
+      "tags": [
+        "mysql",
+        "status",
+        "table_cache"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Table_open_cache_misses"
+      }
+    },
+    {
+      "name": "mysql.status.Table_open_cache_overflows",
+      "type": "timeseries",
+      "unit": "evictions",
+      "doc": "Tables evicted because the cache was full: the direct measure of table_open_cache pressure.",
+      "tags": [
+        "mysql",
+        "status",
+        "table_cache",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Table_open_cache_overflows"
+      }
+    },
+    {
+      "name": "mysql.status.Tc_log_page_waits",
+      "type": "timeseries",
+      "unit": "waits",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "misc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Tc_log_page_waits"
+      }
+    },
+    {
+      "name": "mysql.status.Threads_cached",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads parked in the thread cache.",
+      "tags": [
+        "mysql",
+        "status",
+        "threads",
+        "connections"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Threads_cached"
+      }
+    },
+    {
+      "name": "mysql.status.Threads_connected",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Open connections.",
+      "tags": [
+        "mysql",
+        "status",
+        "threads",
+        "connections"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Threads_connected"
+      }
+    },
+    {
+      "name": "mysql.status.Threads_created",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Cumulative thread creations; a high rate means the thread cache is too small.",
+      "tags": [
+        "mysql",
+        "status",
+        "threads",
+        "connections"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Threads_created"
+      }
+    },
+    {
+      "name": "mysql.status.Threads_running",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads actually executing. The default pt-stalk trigger; sustained values above the core count mean CPU or lock contention.",
+      "tags": [
+        "mysql",
+        "status",
+        "threads",
+        "saturation"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Threads_running"
+      }
+    },
+    {
+      "name": "mysql.status.Uptime",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Server uptime in seconds.",
+      "tags": [
+        "mysql",
+        "status",
+        "meta"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Uptime"
+      }
+    },
+    {
+      "name": "mysql.status.Uptime_since_flush_status",
+      "type": "timeseries",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "status",
+        "meta"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Uptime_since_flush_status"
+      }
+    },
+    {
+      "name": "mysql.status.all",
+      "type": "timeseries",
+      "doc": "Every SHOW GLOBAL STATUS variable as its own time-series (one point per mysqladmin iteration). Roughly 500 series: the exhaustive version of this pack, selected explicitly or with -all.",
+      "tags": [
+        "mysql",
+        "status",
+        "bulk"
+      ],
+      "bulk": true,
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "*"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_apply_window",
+      "type": "timeseries",
+      "unit": "transactions",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_apply_window"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_cert_deps_distance",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Average parallelisation window; the ceiling for wsrep_slave_threads.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_cert_deps_distance"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_cluster_conf_id",
+      "type": "timeseries",
+      "unit": "id",
+      "doc": "Configuration id; it increments on every membership change.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_cluster_conf_id"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_cluster_is_primary",
+      "type": "bool",
+      "doc": "True when wsrep_cluster_status is Primary, i.e. this node may serve writes. Booleans are extracted separately from the enum because expressions cannot read enum members.",
+      "tags": [
+        "mysql",
+        "status",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_cluster_status",
+        "true_match": "^Primary$"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_cluster_size",
+      "type": "timeseries",
+      "unit": "nodes",
+      "doc": "Nodes in the primary component.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_cluster_size"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_cluster_status",
+      "type": "enum",
+      "doc": "Primary means this node may serve writes.",
+      "tags": [
+        "mysql",
+        "status",
+        "galera",
+        "pxc"
+      ],
+      "enum": {
+        "name": "wsrep_cluster_status",
+        "values": [
+          "Primary",
+          "non-Primary",
+          "Disconnected"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_cluster_status"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_commit_window",
+      "type": "timeseries",
+      "unit": "transactions",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_commit_window"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_connected",
+      "type": "bool",
+      "doc": "The node is connected to a cluster.",
+      "tags": [
+        "mysql",
+        "status",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_connected"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_evs_delayed",
+      "type": "string",
+      "doc": "Peers the EVS protocol considers delayed: the node-to-node network is unhealthy. Empty is healthy.",
+      "tags": [
+        "mysql",
+        "status",
+        "galera",
+        "pxc",
+        "net"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_evs_delayed"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_flow_control_paused",
+      "type": "timeseries",
+      "unit": "ratio",
+      "doc": "Fraction of the last interval the cluster was flow-control paused -- the headline Galera saturation metric.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_flow_control_paused"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_flow_control_recv",
+      "type": "timeseries",
+      "unit": "messages",
+      "doc": "FC_PAUSE messages received: some node is slow.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_flow_control_recv"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_flow_control_sent",
+      "type": "timeseries",
+      "unit": "messages",
+      "doc": "FC_PAUSE messages this node sent: it is the slow node.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_flow_control_sent"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_last_committed",
+      "type": "timeseries",
+      "unit": "seqno",
+      "doc": "Last committed seqno; .slope is the cluster commit rate.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_last_committed"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_local_bf_aborts",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Local transactions killed by brute-force aborts.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_local_bf_aborts"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_local_cert_failures",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Certification failures: cluster-wide write conflicts.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_local_cert_failures"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_local_recv_queue",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Write sets queued for local apply: this node is behind the cluster.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_local_recv_queue"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_local_recv_queue_avg",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Average receive queue since the last status read; >0.0 means sustained apply lag.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_local_recv_queue_avg"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_local_replays",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transaction replays.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_local_replays"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_local_send_queue",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Write sets queued for send: this node cannot push to the cluster.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_local_send_queue"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_local_send_queue_avg",
+      "type": "timeseries",
+      "unit": "transactions",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_local_send_queue_avg"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_local_state_comment",
+      "type": "enum",
+      "doc": "Node state. Donor/Desynced during an SST, Joining while applying one.",
+      "tags": [
+        "mysql",
+        "status",
+        "galera",
+        "pxc"
+      ],
+      "enum": {
+        "name": "wsrep_local_state_comment",
+        "values": [
+          "Synced",
+          "Joined",
+          "Joining",
+          "Donor/Desynced",
+          "Initialized",
+          "Open",
+          "Closed",
+          "Joining: receiving State Transfer"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_local_state_comment"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_local_state_uuid",
+      "type": "string",
+      "doc": "Cluster UUID; a mismatch across nodes means a split brain.",
+      "tags": [
+        "mysql",
+        "status",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_local_state_uuid"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_provider_version",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "status",
+        "galera",
+        "pxc",
+        "inventory"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_provider_version"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_ready",
+      "type": "bool",
+      "doc": "The node accepts queries.",
+      "tags": [
+        "mysql",
+        "status",
+        "galera",
+        "pxc"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_ready"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_received",
+      "type": "timeseries",
+      "unit": "write_sets",
+      "doc": "Write sets received.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_received"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_received_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_received_bytes"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_replicated",
+      "type": "timeseries",
+      "unit": "write_sets",
+      "doc": "Write sets this node replicated.",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_replicated"
+      }
+    },
+    {
+      "name": "mysql.status.wsrep_replicated_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "status",
+        "mysql",
+        "galera",
+        "pxc"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "wsrep_replicated_bytes"
+      }
+    }
+  ]
+}

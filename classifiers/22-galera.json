@@ -1,0 +1,613 @@
+{
+  "pack": "galera",
+  "description": "Galera and Percona XtraDB Cluster. Every classifier here sits out unless wsrep_provider points at a real provider, so a standalone server is reported as not applicable rather than as a healthy cluster.",
+  "classifiers": [
+    {
+      "name": "galera.cluster_membership",
+      "title": "Galera Cluster Membership",
+      "doc": "Whether this node is part of a primary component. A non-Primary node refuses writes; a Disconnected one has lost the group entirely. Nothing else about the cluster matters until this is established.",
+      "tags": [
+        "galera",
+        "pxc",
+        "availability"
+      ],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "status",
+          "from": "mysql.status.wsrep_cluster_status",
+          "modifiers": [
+            {
+              "name": "primary",
+              "match": [
+                "(?i)^primary$"
+              ]
+            },
+            {
+              "name": "non_primary",
+              "doc": "This partition lost quorum; writes are refused.",
+              "match": [
+                "(?i)non-primary"
+              ]
+            },
+            {
+              "name": "disconnected",
+              "match": [
+                "(?i)disconnected"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.node_state",
+      "title": "Galera Node State",
+      "doc": "The node's own view of itself. Donor/Desynced and Joining are both states in which the node is not carrying normal traffic, and both explain latency on the rest of the cluster.",
+      "tags": [
+        "galera",
+        "pxc",
+        "availability"
+      ],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "state",
+          "from": "mysql.status.wsrep_local_state_comment",
+          "modifiers": [
+            {
+              "name": "synced",
+              "match": [
+                "(?i)^synced"
+              ]
+            },
+            {
+              "name": "donor",
+              "doc": "Feeding a state transfer to another node.",
+              "match": [
+                "(?i)donor|desynced"
+              ]
+            },
+            {
+              "name": "joining",
+              "doc": "Applying a state transfer; not yet usable.",
+              "match": [
+                "(?i)join"
+              ]
+            },
+            {
+              "name": "initialized",
+              "match": [
+                "(?i)initialized|open|closed"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.cluster_size",
+      "title": "Galera Cluster Size",
+      "doc": "Nodes in the primary component. An even size cannot resolve a split, and a size of one means quorum is gone or this is a single-node cluster.",
+      "tags": [
+        "galera",
+        "pxc",
+        "availability"
+      ],
+      "metric": "{mysql.status.wsrep_cluster_size.last}",
+      "unit": "nodes",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "size",
+          "modifiers": [
+            {
+              "name": "single_node",
+              "doc": "No redundancy: the cluster is one node.",
+              "eq": 1
+            },
+            {
+              "name": "two_node",
+              "doc": "Cannot survive one failure without arbitration.",
+              "eq": 2
+            },
+            {
+              "name": "three_node",
+              "eq": 3
+            },
+            {
+              "name": "large",
+              "up": [
+                3,
+                5
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.flow_control",
+      "title": "Galera Flow Control",
+      "doc": "Share of time the cluster spent flow-control paused. Flow control is how Galera protects the slowest node: while it is engaged, every node's writes stop. Any sustained value means the cluster runs at the pace of its worst member.",
+      "tags": [
+        "galera",
+        "pxc",
+        "saturation"
+      ],
+      "metric": "{mysql.status.wsrep_flow_control_paused}",
+      "unit": "ratio",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.001,
+                0.01
+              ]
+            },
+            {
+              "name": "occasional",
+              "band": [
+                0.001,
+                0.01,
+                0.1,
+                0.2
+              ]
+            },
+            {
+              "name": "frequent",
+              "band": [
+                0.1,
+                0.2,
+                0.4,
+                0.6
+              ]
+            },
+            {
+              "name": "persistent",
+              "doc": "The cluster is paused more than it is running.",
+              "up": [
+                0.4,
+                0.7
+              ]
+            }
+          ]
+        },
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 0.0,
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.apply_lag",
+      "title": "Galera Apply Lag",
+      "doc": "Write sets queued for local apply. A standing receive queue means this node cannot keep up with the cluster, and it is the node that will trigger flow control.",
+      "tags": [
+        "galera",
+        "pxc",
+        "saturation",
+        "lag"
+      ],
+      "metric": "{mysql.status.wsrep_local_recv_queue}",
+      "unit": "transactions",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "small",
+              "band": [
+                0.5,
+                2,
+                20,
+                100
+              ]
+            },
+            {
+              "name": "large",
+              "band": [
+                20,
+                100,
+                1000,
+                5000
+              ]
+            },
+            {
+              "name": "severe",
+              "up": [
+                1000,
+                10000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.send_backlog",
+      "title": "Galera Send Backlog",
+      "doc": "Write sets queued for sending. Unlike the receive queue this points outward: the node cannot push to the cluster, which is a network or a remote-node problem.",
+      "tags": [
+        "galera",
+        "pxc",
+        "net"
+      ],
+      "metric": "{mysql.status.wsrep_local_send_queue}",
+      "unit": "transactions",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "small",
+              "band": [
+                0.5,
+                2,
+                20,
+                100
+              ]
+            },
+            {
+              "name": "large",
+              "up": [
+                20,
+                1000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.certification_conflicts",
+      "title": "Galera Certification Conflicts",
+      "doc": "Write sets that failed certification, as a share of those replicated. These are cluster-wide write conflicts -- two nodes changing the same rows -- and they appear to the application as deadlocks at commit time, which is confusing unless you know to look here.",
+      "tags": [
+        "galera",
+        "pxc",
+        "contention"
+      ],
+      "metric": "{mysql.galera.cert_failure_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.0005,
+                0.005
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.0005,
+                0.005,
+                0.05,
+                0.1
+              ]
+            },
+            {
+              "name": "high",
+              "doc": "Hot rows are being written on more than one node.",
+              "up": [
+                0.05,
+                0.2
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.brute_force_aborts",
+      "title": "Galera BF Aborts",
+      "doc": "Local transactions killed to let a replicated write set through. Unavoidable in a multi-writer cluster; a high rate means the write hot spots are not partitioned between nodes.",
+      "tags": [
+        "galera",
+        "pxc",
+        "contention"
+      ],
+      "metric": "{mysql.galera.bf_aborts_per_s}",
+      "unit": "aborts/s",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.01,
+                0.1
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                0.01,
+                0.1,
+                5,
+                20
+              ]
+            },
+            {
+              "name": "high",
+              "up": [
+                5,
+                50
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.parallelism_fit",
+      "title": "Galera Apply Parallelism",
+      "doc": "Certification dependency distance against the configured applier threads. The dependency distance is the theoretical ceiling on parallel apply, so a ratio below one means extra threads cannot help and a large ratio means the configured threads are the limit.",
+      "tags": [
+        "galera",
+        "pxc",
+        "tuning"
+      ],
+      "metric": "{mysql.galera.parallelism_headroom}",
+      "unit": "ratio",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "fit",
+          "modifiers": [
+            {
+              "name": "threads_are_the_limit",
+              "doc": "The workload could be applied more parallel than the configuration allows.",
+              "up": [
+                2,
+                8
+              ]
+            },
+            {
+              "name": "matched",
+              "band": [
+                0.8,
+                1.2,
+                2,
+                4
+              ]
+            },
+            {
+              "name": "threads_wasted",
+              "doc": "More applier threads than the workload can use.",
+              "down": [
+                0.5,
+                0.9
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.network_health",
+      "title": "Galera Network Health",
+      "doc": "Whether the group communication layer considers any peer delayed, and whether the error log shows membership churn. Galera is far more sensitive to network jitter than asynchronous replication, and this is where that shows up first.",
+      "tags": [
+        "galera",
+        "pxc",
+        "net",
+        "availability"
+      ],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "state",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "delayed_peers",
+              "doc": "wsrep_evs_delayed is not empty: at least one peer is responding late.",
+              "when": "fnot(nz({mysql.status.wsrep_evs_delayed} == 0))"
+            },
+            {
+              "name": "view_changes",
+              "doc": "Cluster membership changed during the captured window.",
+              "when": "{mysql.errorlog.has_galera_view_change}"
+            },
+            {
+              "name": "inconsistency",
+              "doc": "A node could not apply a write set and will leave the cluster.",
+              "when": "{mysql.errorlog.has_galera_inconsistency}"
+            },
+            {
+              "name": "healthy",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.state_transfer",
+      "title": "Galera State Transfer",
+      "doc": "Whether an SST or IST happened. A state transfer explains a desynced donor, a joining node, heavy I/O on both ends and a gap in the metrics -- and it is usually not mentioned in the ticket.",
+      "tags": [
+        "galera",
+        "pxc",
+        "sst"
+      ],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "in_progress_or_recent",
+              "when": "{mysql.errorlog.has_sst}"
+            },
+            {
+              "name": "donor_desynced",
+              "when": "{@galera.node_state.donor}"
+            },
+            {
+              "name": "joining",
+              "when": "{@galera.node_state.joining}"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.strict_mode",
+      "title": "PXC Strict Mode",
+      "doc": "pxc_strict_mode. ENFORCING blocks the operations that are unsafe in a cluster; DISABLED lets them through, and a surprising number of cluster inconsistencies start there.",
+      "tags": [
+        "galera",
+        "pxc",
+        "config"
+      ],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "setting",
+          "from": "mysql.var.pxc_strict_mode",
+          "modifiers": [
+            {
+              "name": "enforcing",
+              "match": [
+                "(?i)enforcing"
+              ]
+            },
+            {
+              "name": "permissive",
+              "match": [
+                "(?i)permissive"
+              ]
+            },
+            {
+              "name": "disabled",
+              "doc": "Unsafe operations are allowed to run.",
+              "match": [
+                "(?i)disabled"
+              ]
+            },
+            {
+              "name": "master",
+              "match": [
+                "(?i)master"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "galera.saturation",
+      "title": "Galera Saturation",
+      "doc": "Composite: is the cluster layer the constraint? Flow control, apply lag and certification conflicts each stall writes for a different reason, and all three look like slow commits from the application.",
+      "tags": [
+        "galera",
+        "pxc",
+        "saturation",
+        "composite"
+      ],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "level",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "severe",
+              "when": "probor({@galera.flow_control.persistent}, {@galera.apply_lag.severe}, min({@galera.flow_control.frequent}, {@galera.apply_lag.large}))"
+            },
+            {
+              "name": "moderate",
+              "when": "probor({@galera.flow_control.frequent}, {@galera.apply_lag.large}, {@galera.certification_conflicts.high})"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

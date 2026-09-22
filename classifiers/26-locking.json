@@ -1,0 +1,845 @@
+{
+  "pack": "locking",
+  "description": "Who is blocking whom, for how long, and which InnoDB subsystem is contended. Built on information_schema.INNODB_TRX, SHOW ENGINE INNODB MUTEX and pt-stalk's blocking-transaction query -- all three of which newer pt-stalk collects. Every classifier here sits out when the capture is absent, so an older collection reports not-applicable rather than unknown.",
+  "classifiers": [
+    {
+      "name": "innodb.mutex_contention",
+      "title": "InnoDB Mutex Contention",
+      "doc": "Rate at which threads had to wait on an InnoDB mutex or rw-lock, from SHOW ENGINE INNODB MUTEX. Spinning is cheap; reaching the OS wait array is not, and a rising rate here is internal contention that no amount of storage or CPU will relieve.",
+      "tags": [
+        "innodb",
+        "concurrency",
+        "contention"
+      ],
+      "metric": "{mysql.innodb.mutex_waits_total.slope}",
+      "unit": "waits/s",
+      "applies_when": "defined({mysql.innodb.mutex_waits_total})",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                1,
+                50
+              ]
+            },
+            {
+              "name": "low",
+              "band": [
+                1,
+                50,
+                1000,
+                5000
+              ]
+            },
+            {
+              "name": "high",
+              "band": [
+                1000,
+                5000,
+                20000,
+                100000
+              ]
+            },
+            {
+              "name": "severe",
+              "doc": "At this rate threads spend a measurable share of their time parked on locks.",
+              "up": [
+                20000,
+                200000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "concentration",
+          "of": "avg",
+          "modifiers": [
+            {
+              "name": "spread",
+              "down": [
+                0.2,
+                0.4
+              ]
+            },
+            {
+              "name": "concentrated",
+              "doc": "Most of the waiting is on one lock instance, which is the case worth chasing.",
+              "up": [
+                0.4,
+                0.7
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.mutex_hotspot",
+      "title": "InnoDB Contention Hotspot",
+      "doc": "Which InnoDB subsystem the contended locks live in. This is the one piece of evidence that names the bottleneck directly rather than by inference: the source file says whether the pressure is in the data dictionary, the tablespace layer, the buffer pool, the redo log or purge.",
+      "tags": [
+        "innodb",
+        "concurrency",
+        "contention"
+      ],
+      "applies_when": "defined({mysql.innodb.mutex_waits_total})",
+      "groups": [
+        {
+          "name": "subsystem",
+          "from": "mysql.innodb.mutex_hotspots",
+          "modifiers": [
+            {
+              "name": "data_dictionary",
+              "doc": "dict0dict.cc: opening tables and reading metadata. Usually too many tables or partitions, or table_open_cache thrashing.",
+              "match": [
+                "^dict0"
+              ]
+            },
+            {
+              "name": "tablespace",
+              "doc": "fil0fil.cc: the file layer, often many .ibd files.",
+              "match": [
+                "^fil0"
+              ]
+            },
+            {
+              "name": "buffer_pool",
+              "doc": "buf0buf.cc: page access; consider more pool instances.",
+              "match": [
+                "^buf0"
+              ]
+            },
+            {
+              "name": "redo_log",
+              "doc": "log0: the redo log, i.e. commit throughput.",
+              "match": [
+                "^log0"
+              ]
+            },
+            {
+              "name": "purge",
+              "doc": "Purge is struggling, usually behind a long transaction.",
+              "match": [
+                "^trx0purge"
+              ]
+            },
+            {
+              "name": "lock_system",
+              "doc": "The lock manager itself: row lock contention.",
+              "match": [
+                "^lock0"
+              ]
+            },
+            {
+              "name": "adaptive_hash",
+              "doc": "The adaptive hash index; disabling it is a standard remedy.",
+              "match": [
+                "^btr0sea"
+              ]
+            },
+            {
+              "name": "hash_tables",
+              "match": [
+                "^hash0"
+              ]
+            },
+            {
+              "name": "sharded_rw",
+              "doc": "Generic sharded rw-locks; rarely actionable on their own.",
+              "match": [
+                "^sync0"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.open_transactions",
+      "title": "Open Transactions",
+      "doc": "Transactions open inside InnoDB, from information_schema.INNODB_TRX. Unlike the list in SHOW ENGINE INNODB STATUS this is never truncated, so on a busy server it is the number to trust.",
+      "tags": [
+        "innodb",
+        "transactions",
+        "saturation"
+      ],
+      "metric": "{mysql.trx.open_count}",
+      "unit": "transactions",
+      "applies_when": "defined({mysql.trx.open_count})",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "few",
+              "down": [
+                8,
+                25
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                8,
+                25,
+                100,
+                250
+              ]
+            },
+            {
+              "name": "many",
+              "band": [
+                100,
+                250,
+                500,
+                1000
+              ]
+            },
+            {
+              "name": "very_many",
+              "up": [
+                500,
+                2000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.transaction_age",
+      "title": "Transaction Age",
+      "doc": "Age of the oldest open transaction, computed from trx_started against the snapshot that captured it. A transaction left open pins a read view, which holds back purge, which grows the undo log and slows every read of the affected rows -- and it usually belongs to an idle connection nobody is watching. A slope near 1.0 s/s means it is simply getting older: nothing is committing it.",
+      "tags": [
+        "innodb",
+        "transactions",
+        "purge",
+        "anomaly"
+      ],
+      "metric": "{mysql.trx.oldest_age_s}",
+      "unit": "s",
+      "applies_when": "defined({mysql.trx.open_count})",
+      "groups": [
+        {
+          "name": "oldest",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "brief",
+              "down": [
+                10,
+                60
+              ]
+            },
+            {
+              "name": "minutes",
+              "band": [
+                10,
+                60,
+                600,
+                1200
+              ]
+            },
+            {
+              "name": "long",
+              "band": [
+                600,
+                1200,
+                3600,
+                7200
+              ]
+            },
+            {
+              "name": "abandoned",
+              "doc": "Hours old: purge has been blocked for that whole time.",
+              "up": [
+                3600,
+                28800
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        },
+        {
+          "name": "population",
+          "doc": "Reads the mean age rather than the maximum.",
+          "of": "avg",
+          "modifiers": [
+            {
+              "name": "all_short",
+              "down": [
+                5,
+                30
+              ]
+            },
+            {
+              "name": "mixed",
+              "band": [
+                5,
+                30,
+                300,
+                600
+              ]
+            },
+            {
+              "name": "all_long",
+              "doc": "Not one forgotten transaction but a workload that holds them all open too long.",
+              "up": [
+                300,
+                1800
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.lock_wait_queue",
+      "title": "Row Lock Wait Queue",
+      "doc": "Transactions sitting in LOCK WAIT, counted directly per snapshot rather than inferred from a counter. Non-zero here with idle hardware is the definition of lock contention.",
+      "tags": [
+        "innodb",
+        "locking",
+        "contention",
+        "saturation"
+      ],
+      "metric": "{mysql.trx.lock_wait_count}",
+      "unit": "transactions",
+      "applies_when": "defined({mysql.trx.open_count})",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                1
+              ]
+            },
+            {
+              "name": "few",
+              "band": [
+                0.5,
+                1,
+                5,
+                15
+              ]
+            },
+            {
+              "name": "many",
+              "band": [
+                5,
+                15,
+                50,
+                150
+              ]
+            },
+            {
+              "name": "severe",
+              "up": [
+                50,
+                300
+              ]
+            }
+          ]
+        },
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 0.0,
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ]
+        },
+        {
+          "name": "duration",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "short",
+              "down": [
+                1,
+                5
+              ]
+            },
+            {
+              "name": "seconds",
+              "band": [
+                1,
+                5,
+                30,
+                60
+              ]
+            },
+            {
+              "name": "near_timeout",
+              "doc": "Approaching innodb_lock_wait_timeout, so these will start failing.",
+              "up": [
+                30,
+                50
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.transaction_size",
+      "title": "Transaction Size",
+      "doc": "Rows modified by the largest open transaction. Large transactions hold more locks for longer, take proportionally longer to roll back, and on a replica they apply as one serialised unit.",
+      "tags": [
+        "innodb",
+        "transactions",
+        "locking"
+      ],
+      "metric": "{mysql.trx.max_rows_modified}",
+      "unit": "rows",
+      "applies_when": "defined({mysql.trx.open_count})",
+      "groups": [
+        {
+          "name": "level",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "small",
+              "down": [
+                100,
+                1000
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                100,
+                1000,
+                50000,
+                200000
+              ]
+            },
+            {
+              "name": "large",
+              "band": [
+                50000,
+                200000,
+                1000000,
+                5000000
+              ]
+            },
+            {
+              "name": "huge",
+              "doc": "A rollback of this would take longer than the transaction did.",
+              "up": [
+                1000000,
+                10000000
+              ]
+            }
+          ]
+        },
+        {
+          "name": "lock_footprint",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "narrow",
+              "down": [
+                100,
+                1000
+              ]
+            },
+            {
+              "name": "wide",
+              "doc": "Many rows locked; check whether the statement is scanning under a lock.",
+              "up": [
+                1000,
+                100000
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "locking.blocking_threads",
+      "title": "Blocking Threads",
+      "doc": "Threads holding locks that others are waiting for, from pt-stalk's blocking-transaction query. It answers the question the counters cannot: not how much waiting there is, but who is causing it.",
+      "tags": [
+        "locking",
+        "contention",
+        "saturation"
+      ],
+      "metric": "{mysql.locks.blocking_thread_count}",
+      "unit": "threads",
+      "applies_when": "defined({mysql.locks.blocking_thread_count})",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                1
+              ]
+            },
+            {
+              "name": "few",
+              "band": [
+                0.5,
+                1,
+                5,
+                15
+              ]
+            },
+            {
+              "name": "many",
+              "band": [
+                5,
+                15,
+                30,
+                80
+              ]
+            },
+            {
+              "name": "severe",
+              "up": [
+                30,
+                150
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "locking.pileup_width",
+      "title": "Lock Pile-Up Width",
+      "doc": "Waiters queued behind the worst single blocker. One blocker with twenty waiters is a different problem from twenty blockers with one waiter each: the first is a single bad transaction, the second is a workload-wide access pattern.",
+      "tags": [
+        "locking",
+        "contention"
+      ],
+      "metric": "{mysql.locks.max_waiters}",
+      "unit": "threads",
+      "applies_when": "defined({mysql.locks.blocking_thread_count})",
+      "groups": [
+        {
+          "name": "level",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                1
+              ]
+            },
+            {
+              "name": "narrow",
+              "band": [
+                0.5,
+                1,
+                4,
+                8
+              ]
+            },
+            {
+              "name": "wide",
+              "band": [
+                4,
+                8,
+                20,
+                50
+              ]
+            },
+            {
+              "name": "very_wide",
+              "up": [
+                20,
+                100
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "locking.wait_duration",
+      "title": "Lock Wait Duration",
+      "doc": "Longest time a thread has been waiting for a lock. Read against innodb_lock_wait_timeout: as it approaches it, the waits stop being slow and start being errors.",
+      "tags": [
+        "locking",
+        "contention",
+        "latency"
+      ],
+      "metric": "{mysql.locks.max_wait_time_s}",
+      "unit": "s",
+      "applies_when": "defined({mysql.locks.blocking_thread_count})",
+      "groups": [
+        {
+          "name": "level",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "brief",
+              "band": [
+                0.5,
+                2,
+                10,
+                20
+              ]
+            },
+            {
+              "name": "long",
+              "band": [
+                10,
+                20,
+                40,
+                60
+              ]
+            },
+            {
+              "name": "near_timeout",
+              "up": [
+                40,
+                60
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "locking.idle_in_transaction",
+      "title": "Idle In Transaction",
+      "doc": "How long a blocking thread has sat idle inside its own transaction. This is the worst kind of blocker and the easiest to fix: an application opened a transaction, stopped doing anything, and is holding locks while idle. The remedy is in the application, not the database.",
+      "tags": [
+        "locking",
+        "contention",
+        "anomaly"
+      ],
+      "metric": "{mysql.locks.max_idle_in_trx_s}",
+      "unit": "s",
+      "applies_when": "defined({mysql.locks.blocking_thread_count})",
+      "groups": [
+        {
+          "name": "level",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "none",
+              "doc": "Blockers are at least doing work.",
+              "down": [
+                0.5,
+                2
+              ]
+            },
+            {
+              "name": "brief",
+              "band": [
+                0.5,
+                2,
+                10,
+                30
+              ]
+            },
+            {
+              "name": "idle_blocker",
+              "doc": "A thread is holding locks and doing nothing.",
+              "band": [
+                10,
+                30,
+                120,
+                300
+              ]
+            },
+            {
+              "name": "abandoned_blocker",
+              "up": [
+                120,
+                600
+              ]
+            }
+          ]
+        },
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 1.0,
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "locking.contention_source",
+      "title": "Contention Source",
+      "doc": "Composite: where the lock contention is coming from. An idle blocker, a long transaction and a wide pile-up need completely different answers, and they are distinguishable from this data.",
+      "tags": [
+        "locking",
+        "contention",
+        "composite"
+      ],
+      "groups": [
+        {
+          "name": "source",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "idle_application_transaction",
+              "doc": "A connection opened a transaction and went away.",
+              "when": "probor({@locking.idle_in_transaction.idle_blocker}, {@locking.idle_in_transaction.abandoned_blocker})"
+            },
+            {
+              "name": "long_running_transaction",
+              "doc": "A transaction that is genuinely working, but for far too long.",
+              "when": "min(probor({@innodb.transaction_age.long}, {@innodb.transaction_age.abandoned}), fnot({@locking.idle_in_transaction.idle_blocker+}))"
+            },
+            {
+              "name": "hot_row_access",
+              "doc": "Many waiters behind one lock: the workload concentrates on a few rows.",
+              "when": "min(probor({@locking.pileup_width.wide}, {@locking.pileup_width.very_wide}), fnot({@locking.idle_in_transaction.idle_blocker+}))"
+            },
+            {
+              "name": "broad_write_conflict",
+              "doc": "Many blockers each with few waiters: a workload-wide access pattern, not one offender.",
+              "when": "min(probor({@locking.blocking_threads.many}, {@locking.blocking_threads.severe}), probor({@locking.pileup_width.narrow}, {@locking.pileup_width.none}))"
+            },
+            {
+              "name": "internal_not_row_locks",
+              "doc": "The waiting is on InnoDB's own latches rather than on row locks.",
+              "when": "min(probor({@innodb.mutex_contention.high}, {@innodb.mutex_contention.severe}), fnot({@innodb.lock_wait_queue.many+}))"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

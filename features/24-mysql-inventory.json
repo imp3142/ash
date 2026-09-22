@@ -1,0 +1,779 @@
+{
+  "pack": "mysql-inventory",
+  "description": "The server's identity and one-shot inventory: pt-mysql-summary sections plus the raw captures under samples/ (plugins, schemas, binary logs, accounts, config file).",
+  "features": [
+    {
+      "name": "mysql.summary.version",
+      "type": "string",
+      "doc": "Version line from pt-mysql-summary, including the build and (for PXC) the WSREP version.",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Version"
+      }
+    },
+    {
+      "name": "mysql.summary.built_on",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Built On"
+      }
+    },
+    {
+      "name": "mysql.summary.started",
+      "type": "string",
+      "doc": "Start time and uptime. A recent start during an incident means the server restarted or crashed.",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory",
+        "startup"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Started"
+      }
+    },
+    {
+      "name": "mysql.summary.uptime_days",
+      "type": "numeric",
+      "unit": "days",
+      "doc": "Uptime in days parsed out of the Started line.",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Started",
+        "pattern": "up (\\d+)\\+",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.summary.databases",
+      "type": "numeric",
+      "unit": "schemas",
+      "tags": [
+        "mysql",
+        "summary",
+        "schema",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Databases"
+      }
+    },
+    {
+      "name": "mysql.summary.datadir",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory",
+        "disk"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Datadir"
+      }
+    },
+    {
+      "name": "mysql.summary.user",
+      "type": "string",
+      "doc": "Account pt-mysql-summary connected as.",
+      "tags": [
+        "mysql",
+        "summary",
+        "meta"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "User"
+      }
+    },
+    {
+      "name": "mysql.summary.hostname",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Hostname"
+      }
+    },
+    {
+      "name": "mysql.summary.processes_connected",
+      "type": "numeric",
+      "unit": "connections",
+      "doc": "Connections at summary time.",
+      "tags": [
+        "mysql",
+        "summary",
+        "connections"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Processes",
+        "pattern": "(\\d+) connected",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.summary.processes_running",
+      "type": "numeric",
+      "unit": "threads",
+      "tags": [
+        "mysql",
+        "summary",
+        "connections"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Processes",
+        "pattern": "(\\d+) running",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.summary.replication",
+      "type": "string",
+      "doc": "Whether the server is a replica and how many replicas are connected to it.",
+      "tags": [
+        "mysql",
+        "summary",
+        "replication"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Replication"
+      }
+    },
+    {
+      "name": "mysql.summary.replica_count",
+      "type": "numeric",
+      "unit": "replicas",
+      "tags": [
+        "mysql",
+        "summary",
+        "replication"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Replication",
+        "pattern": "has (\\d+) replicas",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.summary.pidfile",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Pidfile"
+      }
+    },
+    {
+      "name": "mysql.summary.pidfile_exists",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Report On Port",
+        "label": "Pidfile",
+        "true_match": "\\(exists\\)"
+      }
+    },
+    {
+      "name": "mysql.summary.executable",
+      "type": "string",
+      "doc": "Which binary is running; the surest way to tell Percona Server, PXC and upstream apart.",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "MySQL Executable",
+        "label": "Path to executable"
+      }
+    },
+    {
+      "name": "mysql.summary.has_symbols",
+      "type": "bool",
+      "doc": "Whether the binary keeps symbols, which decides if a crash trace will be readable.",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory",
+        "crash"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "MySQL Executable",
+        "label": "Has symbols"
+      }
+    },
+    {
+      "name": "mysql.summary.port",
+      "type": "numeric",
+      "doc": "Port pt-mysql-summary reported on.",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "pt-mysql-summary.out",
+        "pattern": "^# Report On Port (\\d+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "mysql.summary.instances",
+      "type": "numeric",
+      "unit": "instances",
+      "doc": "mysqld instances found on the host. More than one changes every capacity conclusion.",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "pt-mysql-summary.out",
+        "time": "single",
+        "agg": "count",
+        "field": 0,
+        "require": "^\\s+\\d+\\s+/"
+      }
+    },
+    {
+      "name": "mysql.summary.instance_ports",
+      "type": "enum",
+      "doc": "Ports of the mysqld instances found.",
+      "tags": [
+        "mysql",
+        "summary",
+        "inventory"
+      ],
+      "enum": {
+        "name": "mysqld_port",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "pt-mysql-summary.out",
+        "pattern": "^\\s+(\\d+)\\s+/",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.summary.table_cache_size",
+      "type": "numeric",
+      "unit": "tables",
+      "tags": [
+        "mysql",
+        "summary",
+        "table_cache"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Table cache",
+        "label": "Size"
+      }
+    },
+    {
+      "name": "mysql.summary.table_cache_usage_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "mysql",
+        "summary",
+        "table_cache",
+        "saturation"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "Table cache",
+        "label": "Usage",
+        "pattern": "(\\d+)%",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.summary.innodb_version",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "summary",
+        "innodb",
+        "inventory"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "^InnoDB$",
+        "label": "Version"
+      }
+    },
+    {
+      "name": "mysql.summary.innodb_buffer_pool_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "summary",
+        "innodb",
+        "sizing"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "^InnoDB$",
+        "label": "Buffer Pool Size"
+      }
+    },
+    {
+      "name": "mysql.summary.innodb_buffer_pool_fill_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "How much of the buffer pool holds data. A cold pool during an incident explains read I/O.",
+      "tags": [
+        "mysql",
+        "summary",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "^InnoDB$",
+        "label": "Buffer Pool Fill",
+        "pattern": "(\\d+)%",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.summary.innodb_buffer_pool_dirty_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "tags": [
+        "mysql",
+        "summary",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "^InnoDB$",
+        "label": "Buffer Pool Dirty",
+        "pattern": "(\\d+)%",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.summary.innodb_txn_id",
+      "type": "string",
+      "tags": [
+        "mysql",
+        "summary",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "^InnoDB$",
+        "label": "Txn ID"
+      }
+    },
+    {
+      "name": "mysql.summary.innodb_log_file_size",
+      "type": "numeric",
+      "tags": [
+        "mysql",
+        "summary",
+        "innodb",
+        "redo"
+      ],
+      "source": {
+        "kind": "section_kv",
+        "file": "pt-mysql-summary.out",
+        "section": "^InnoDB$",
+        "label": "Log File Size"
+      },
+      "unit": "bytes",
+      "doc": "Redo log size as pt-mysql-summary reports it (a localised size string such as \"100,0M\")."
+    },
+    {
+      "name": "mysql.summary.plugins",
+      "type": "enum",
+      "doc": "Active plugins. Presence of audit, keyring, clone, thread pool or Galera plugins changes the diagnosis.",
+      "tags": [
+        "mysql",
+        "plugins",
+        "inventory"
+      ],
+      "enum": {
+        "name": "mysql_plugin",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "mysql-plugins",
+        "pattern": "^(\\S+)\\tACTIVE",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.plugin_count",
+      "type": "numeric",
+      "unit": "plugins",
+      "tags": [
+        "mysql",
+        "plugins",
+        "inventory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "mysql-plugins",
+        "pattern": "^\\S+\\tACTIVE",
+        "mode": "count"
+      }
+    },
+    {
+      "name": "mysql.has_keyring_plugin",
+      "type": "bool",
+      "doc": "A keyring plugin is loaded, so tablespaces may be encrypted.",
+      "tags": [
+        "mysql",
+        "security",
+        "encryption"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "keyring-plugins",
+        "state": "nonempty"
+      }
+    },
+    {
+      "name": "mysql.databases",
+      "type": "enum",
+      "doc": "Schemas on the server.",
+      "tags": [
+        "mysql",
+        "schema",
+        "inventory"
+      ],
+      "enum": {
+        "name": "database",
+        "values": [
+          "information_schema",
+          "mysql",
+          "performance_schema",
+          "sys"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "mysql-databases",
+        "pattern": "^(\\S+)$",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.database_count",
+      "type": "numeric",
+      "unit": "schemas",
+      "tags": [
+        "mysql",
+        "schema",
+        "inventory"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "mysql-databases",
+        "state": "lines"
+      }
+    },
+    {
+      "name": "mysql.binlog_count",
+      "type": "numeric",
+      "unit": "files",
+      "doc": "Binary logs on disk.",
+      "tags": [
+        "mysql",
+        "binlog"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "mysql-binary-logs",
+        "state": "lines"
+      }
+    },
+    {
+      "name": "mysql.binlog_total_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Total binary log size on disk: retention against free space.",
+      "tags": [
+        "mysql",
+        "binlog",
+        "disk"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "mysql-binary-logs",
+        "time": "single",
+        "agg": "sum",
+        "field": 1
+      }
+    },
+    {
+      "name": "mysql.binlog_current",
+      "type": "string",
+      "doc": "Current binary log file.",
+      "tags": [
+        "mysql",
+        "binlog"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "mysql-binary-log-status",
+        "pattern": "^(\\S+)",
+        "group": 1,
+        "mode": "first"
+      }
+    },
+    {
+      "name": "mysql.binlog_current_position",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "binlog"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "mysql-binary-log-status",
+        "time": "single",
+        "field": 1
+      }
+    },
+    {
+      "name": "mysql.users_total",
+      "type": "numeric",
+      "unit": "accounts",
+      "doc": "Accounts on the server (pt-mysql-summary counts users, then those with no password, old password and no auth restriction).",
+      "tags": [
+        "mysql",
+        "security"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "mysql-users",
+        "time": "single",
+        "field": 0
+      }
+    },
+    {
+      "name": "mysql.users_without_password",
+      "type": "numeric",
+      "unit": "accounts",
+      "doc": "Accounts with no password.",
+      "tags": [
+        "mysql",
+        "security",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "mysql-users",
+        "time": "single",
+        "field": 1
+      }
+    },
+    {
+      "name": "mysql.users_wildcard_host",
+      "type": "numeric",
+      "unit": "accounts",
+      "doc": "Accounts usable from any host.",
+      "tags": [
+        "mysql",
+        "security"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "mysql-users",
+        "time": "single",
+        "field": 3
+      }
+    },
+    {
+      "name": "mysql.cnf.sections",
+      "type": "enum",
+      "doc": "Sections present in the effective my.cnf.",
+      "tags": [
+        "mysql",
+        "config",
+        "inventory"
+      ],
+      "enum": {
+        "name": "cnf_section",
+        "values": [
+          "mysqld",
+          "client",
+          "mysql",
+          "mysqldump",
+          "mysqladmin",
+          "mysqld_safe",
+          "galera",
+          "sst"
+        ],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "mysql-config-file",
+        "pattern": "^\\s*\\[(\\w+)\\]",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.cnf.lines",
+      "type": "numeric",
+      "unit": "lines",
+      "tags": [
+        "mysql",
+        "config"
+      ],
+      "source": {
+        "kind": "file_state",
+        "file": "mysql-config-file",
+        "state": "lines"
+      }
+    },
+    {
+      "name": "mysql.cnf.has_skip_grant_tables",
+      "type": "bool",
+      "doc": "The server is configured with authentication disabled.",
+      "tags": [
+        "mysql",
+        "config",
+        "security",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "mysql-config-file",
+        "pattern": "skip[-_]grant[-_]tables",
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.cnf.has_skip_log_bin",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "config",
+        "binlog"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "mysql-config-file",
+        "pattern": "skip[-_]log[-_]bin|disable[-_]log[-_]bin",
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.roles",
+      "type": "enum",
+      "doc": "Roles defined.",
+      "tags": [
+        "mysql",
+        "security"
+      ],
+      "enum": {
+        "name": "mysql_role",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "bulk": true,
+      "source": {
+        "kind": "regex",
+        "file": "mysql-roles",
+        "pattern": "^(\\S+)",
+        "group": 1
+      }
+    }
+  ]
+}

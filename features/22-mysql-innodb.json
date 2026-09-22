@@ -1,0 +1,1355 @@
+{
+  "pack": "mysql-innodb",
+  "description": "SHOW ENGINE INNODB STATUS, parsed line by line. pt-stalk captures it twice per iteration, so most of these are short series; the interesting reducers are .max (worst point) and .delta/.slope (movement across the incident).",
+  "features": [
+    {
+      "name": "mysql.innodb.active_transactions",
+      "type": "numeric",
+      "unit": "transactions",
+      "doc": "ACTIVE transactions across all captures of the status output. Scoped to the live transaction list, excluding the retained deadlock report.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "---TRANSACTION \\d+, ACTIVE",
+        "group": 1,
+        "mode": "count",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.avg_bytes_per_read",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "([\\d.]+) avg bytes/read",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.buffer_pool_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Buffer pool size, bytes (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.buffer_pool_hit_rate",
+      "type": "timeseries",
+      "unit": "per_1000",
+      "doc": "Hit rate per 1000 lookups over InnoDB's averaging window; 1000 is a fully warm pool.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Buffer pool hit rate (\\d+) / 1000",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.buffer_pool_pages",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^Buffer pool size\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.bufpool_creates_per_s",
+      "type": "timeseries",
+      "unit": "pages/s",
+      "doc": "Pages created (not read) per second.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "reads/s, ([\\d.]+) creates/s",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.bufpool_reads_per_s",
+      "type": "timeseries",
+      "unit": "pages/s",
+      "doc": "Pages read into the buffer pool per second (BUFFER POOL AND MEMORY section).",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^([\\d.]+) reads/s, [\\d.]+ creates/s",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.bufpool_writes_per_s",
+      "type": "timeseries",
+      "unit": "pages/s",
+      "doc": "Pages written out of the buffer pool per second.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "creates/s, ([\\d.]+) writes/s",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.checkpoint_age",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Redo not yet checkpointed. Approaching Max checkpoint age forces synchronous flushing and the server stalls.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo",
+        "checkpoint",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^Checkpoint age\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.database_pages",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^Database pages\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.deadlock_time",
+      "type": "string",
+      "doc": "Timestamp of the deadlock InnoDB has retained. InnoDB keeps only the latest one, so compare it with the collection window: a deadlock from last week is not this incident.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^(\\d{4}-\\d\\d-\\d\\d[ T][\\d:.]+Z?) 0x[0-9a-f]+\\s*$",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.dictionary_memory",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Data dictionary cache; it grows with the number of open tables and partitions.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "memory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Dictionary memory allocated (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.evicted_without_access_per_s",
+      "type": "timeseries",
+      "unit": "pages/s",
+      "doc": "Read-ahead pages thrown away unused: I/O spent for nothing.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "evicted without access ([\\d.]+)/s",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.free_buffers",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^Free buffers\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.fsyncs_per_s",
+      "type": "timeseries",
+      "unit": "fsyncs/s",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io",
+        "durability"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "writes/s, ([\\d.]+) fsyncs/s",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.has_deadlock_section",
+      "type": "bool",
+      "doc": "The status output carries a deadlock report.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "LATEST DETECTED DEADLOCK",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.innodb.has_foreign_key_error",
+      "type": "bool",
+      "tags": [
+        "mysql",
+        "innodb",
+        "schema",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "LATEST FOREIGN KEY ERROR",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.innodb.has_lock_wait",
+      "type": "bool",
+      "doc": "At least one transaction was waiting for a row lock when the status was taken. Scoped to the live transaction list, excluding the retained deadlock report.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^LOCK WAIT",
+        "group": 1,
+        "true_match": ".",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.hash_searches_per_s",
+      "type": "timeseries",
+      "unit": "searches/s",
+      "tags": [
+        "mysql",
+        "innodb",
+        "ahi"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "([\\d.]+) hash searches/s",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.history_list_length",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Undo log length. Growth here is the fingerprint of a long-running or abandoned transaction.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "purge",
+        "transactions",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "History list length (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.ibuf_free_list_len",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "innodb",
+        "change_buffer"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Ibuf: size \\d+, free list len (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.ibuf_merges",
+      "type": "timeseries",
+      "unit": "merges",
+      "doc": "Change buffer merges; a large backlog here delays shutdown and crash recovery.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "change_buffer"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "seg size \\d+, (\\d+) merges",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.ibuf_size",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "innodb",
+        "change_buffer"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Ibuf: size (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.io_thread_states",
+      "type": "enum",
+      "doc": "States of the InnoDB I/O threads. Anything other than 'waiting for completed aio requests' means work is queued.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io"
+      ],
+      "enum": {
+        "name": "innodb_io_thread_state",
+        "values": [],
+        "multi": true,
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "I/O thread \\d+ state: ([a-z ]+?)(?: \\(|$)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.last_checkpoint_lsn",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo",
+        "checkpoint"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Last checkpoint at\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.lock_wait_transactions",
+      "type": "numeric",
+      "unit": "transactions",
+      "doc": "Transactions in LOCK WAIT across all captures. Scoped to the live transaction list, excluding the retained deadlock report.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "LOCK WAIT",
+        "group": 1,
+        "mode": "count",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.log_flushed_up_to",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo",
+        "durability"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Log flushed up to\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.log_io_done",
+      "type": "timeseries",
+      "unit": "operations",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "(\\d+) log i/o's done",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.log_io_per_s",
+      "type": "timeseries",
+      "unit": "operations/s",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "log i/o's done, ([\\d.]+) log i/o's/second",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.long_semaphore_wait",
+      "type": "bool",
+      "doc": "A thread has been waiting on a semaphore long enough for InnoDB to print it. Left unresolved this ends in the 600-second watchdog killing the server.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "contention",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "--Thread \\d+ has waited at",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.innodb.lru_len",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "LRU len: (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.lsn",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Log sequence number; .slope is the redo generation rate in bytes/s.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Log sequence number\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.main_thread_state",
+      "type": "enum",
+      "doc": "InnoDB master thread state.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "internals"
+      ],
+      "enum": {
+        "name": "innodb_main_thread_state",
+        "values": [
+          "sleeping",
+          "waiting for server activity",
+          "flushing log",
+          "making checkpoint",
+          "doing background drop tables",
+          "purging"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Main thread ID=\\d+ , state=(.+?)\\s*$",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.max_checkpoint_age",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo",
+        "checkpoint"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Max checkpoint age\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.modified_db_pages",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "Dirty pages in the pool.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^Modified db pages\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.non_hash_searches_per_s",
+      "type": "timeseries",
+      "unit": "searches/s",
+      "doc": "Searches that missed the adaptive hash index.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "ahi"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "hash searches/s, ([\\d.]+) non-hash searches/s",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.old_database_pages",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^Old database pages\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.os_file_reads",
+      "type": "timeseries",
+      "unit": "reads",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "(\\d+) OS file reads",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.os_file_writes",
+      "type": "timeseries",
+      "unit": "writes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "OS file reads, (\\d+) OS file writes",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.os_fsyncs",
+      "type": "timeseries",
+      "unit": "fsyncs",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io",
+        "durability"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "OS file writes, (\\d+) OS fsyncs",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.os_wait_reservations",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "OS wait array reservations; growth means threads are parking on mutexes.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "reservation count (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.os_wait_signals",
+      "type": "timeseries",
+      "unit": "signals",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "signal count (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pages_flushed_up_to",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "redo",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Pages flushed up to\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pages_made_not_young",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Pages made young \\d+, not young (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pages_made_young",
+      "type": "timeseries",
+      "unit": "pages",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Pages made young (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_bufpool_flushes",
+      "type": "timeseries",
+      "unit": "flushes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Pending flushes \\(fsync\\).*buffer pool: (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_log_flushes",
+      "type": "timeseries",
+      "unit": "flushes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io",
+        "redo"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Pending flushes \\(fsync\\) log: (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_reads",
+      "type": "timeseries",
+      "unit": "reads",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^Pending reads\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_writes_flush_list",
+      "type": "timeseries",
+      "unit": "writes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Pending writes: LRU \\d+, flush list (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.pending_writes_lru",
+      "type": "timeseries",
+      "unit": "writes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Pending writes: LRU (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.purge_done_trx_id",
+      "type": "timeseries",
+      "unit": "id",
+      "doc": "How far purge has advanced. A large gap to the trx id counter means purge is falling behind.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "purge"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Purge done for trx's n:o < (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.purge_state",
+      "type": "enum",
+      "doc": "Purge thread state.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "purge"
+      ],
+      "enum": {
+        "name": "innodb_purge_state",
+        "values": [
+          "running",
+          "running but idle",
+          "stopped"
+        ],
+        "open": true
+      },
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "undo n:o < \\d+ state: (.+)$",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.queries_in_queue",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Threads queued at the InnoDB gate: non-zero means innodb_thread_concurrency is throttling.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "queries inside InnoDB, (\\d+) queries in queue",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.queries_inside",
+      "type": "timeseries",
+      "unit": "queries",
+      "doc": "Threads executing inside InnoDB.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "saturation"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^(\\d+) queries inside InnoDB",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.read_ahead_per_s",
+      "type": "timeseries",
+      "unit": "pages/s",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Pages read ahead ([\\d.]+)/s",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.read_views_open",
+      "type": "timeseries",
+      "unit": "views",
+      "doc": "Open read views; each one pins undo and holds back purge.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "purge"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "(\\d+) read views open inside InnoDB",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.reads_per_s",
+      "type": "timeseries",
+      "unit": "reads/s",
+      "doc": "Physical file reads per second over InnoDB's averaging window (FILE I/O section).",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "^([\\d.]+) reads/s, [\\d.]+ avg bytes/read",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.rows_deleted",
+      "type": "timeseries",
+      "unit": "rows",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Number of rows inserted \\d+, updated \\d+, deleted (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.rows_inserted",
+      "type": "timeseries",
+      "unit": "rows",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Number of rows inserted (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.rows_read",
+      "type": "timeseries",
+      "unit": "rows",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Number of rows inserted \\d+, updated \\d+, deleted \\d+, read (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.rows_updated",
+      "type": "timeseries",
+      "unit": "rows",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Number of rows inserted \\d+, updated (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.rw_excl_os_waits",
+      "type": "timeseries",
+      "unit": "waits",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "RW-excl spins \\d+, rounds \\d+, OS waits (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.rw_shared_os_waits",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "Shared rw-lock waits that fell through to the OS -- real contention, not just spinning.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "RW-shared spins \\d+, rounds \\d+, OS waits (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.rw_sx_os_waits",
+      "type": "timeseries",
+      "unit": "waits",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "contention"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "RW-sx spins \\d+, rounds \\d+, OS waits (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.rw_trx_active",
+      "type": "timeseries",
+      "unit": "transactions",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "(\\d+) RW transactions active inside InnoDB",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.spin_rounds_per_wait_shared",
+      "type": "timeseries",
+      "unit": "rounds",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Spin rounds per wait: ([\\d.]+) RW-shared",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.srv_active_loops",
+      "type": "timeseries",
+      "unit": "loops",
+      "tags": [
+        "mysql",
+        "innodb",
+        "internals"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "srv_master_thread loops: (\\d+) srv_active",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.srv_idle_loops",
+      "type": "timeseries",
+      "unit": "loops",
+      "tags": [
+        "mysql",
+        "innodb",
+        "internals"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "srv_shutdown, (\\d+) srv_idle",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.status_window_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Averaging window InnoDB used for its own per-second figures. Everything labelled /s in this pack is an average over it.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "meta"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "averages calculated from the last (\\d+) seconds",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.total_memory_allocated",
+      "type": "timeseries",
+      "unit": "bytes",
+      "tags": [
+        "mysql",
+        "innodb",
+        "memory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Total large memory allocated (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.truncated_status",
+      "type": "bool",
+      "doc": "InnoDB truncated its own output because the transaction list was too long: there were very many open transactions.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "meta",
+        "quality",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "TRUNCATED",
+        "group": 1,
+        "true_match": "."
+      }
+    },
+    {
+      "name": "mysql.innodb.trx_active_seconds",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Age of each ACTIVE transaction found. .max is the oldest transaction in the incident -- the usual cause of a growing history list. Absent when no transaction was ACTIVE, which is reported as zero rather than as missing. Scoped to the live transaction list, excluding the retained deadlock report.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "anomaly"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "---TRANSACTION \\d+, ACTIVE (\\d+) sec",
+        "group": 1,
+        "default": "0",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.trx_id_counter",
+      "type": "timeseries",
+      "unit": "id",
+      "doc": "Transaction id counter; .slope is transactions/s started.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "Trx id counter (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.trx_row_locks",
+      "type": "timeseries",
+      "unit": "locks",
+      "doc": "Row locks held per transaction; .max is the worst offender. Scoped to the live transaction list, excluding the retained deadlock report.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "(\\d+) row lock\\(s\\)",
+        "group": 1,
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.trx_undo_entries",
+      "type": "timeseries",
+      "unit": "entries",
+      "doc": "Undo entries per transaction: how much work a rollback would have to do. Absent when no transaction was ACTIVE, which is reported as zero rather than as missing. Scoped to the live transaction list, excluding the retained deadlock report.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "undo log entries (\\d+)",
+        "group": 1,
+        "default": "0",
+        "region_from": "^TRANSACTIONS$",
+        "region_until": "^FILE I/O$"
+      }
+    },
+    {
+      "name": "mysql.innodb.writes_per_s",
+      "type": "timeseries",
+      "unit": "writes/s",
+      "tags": [
+        "mysql",
+        "innodb",
+        "io"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "avg bytes/read, ([\\d.]+) writes/s",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.innodb.young_making_rate",
+      "type": "timeseries",
+      "unit": "per_1000",
+      "tags": [
+        "mysql",
+        "innodb",
+        "buffer_pool"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "*-innodbstatus*",
+        "pattern": "young-making rate (\\d+) / 1000",
+        "group": 1
+      }
+    }
+  ]
+}
