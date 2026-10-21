@@ -25,6 +25,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"ash/internal/extract"
 )
 
 // Limits bound what one archive may unpack to.
@@ -49,6 +51,9 @@ type Capture struct {
 	Name string
 	// Ticket is the ticket identifier the input's name carries, if any.
 	Ticket string
+	// Service is the MySQL service a PMM capture is about; a pmm-dump yields
+	// one capture per MySQL service it holds. Empty for pt-stalk.
+	Service string
 }
 
 // IsArchive reports whether a path names a supported archive.
@@ -119,7 +124,7 @@ func Resolve(inputs []string, cache string, lim Limits) ([]Capture, error) {
 		}
 		if len(dirs) == 0 {
 			return nil, fmt.Errorf("%s: no capture inside (no pt-stalk YYYY_MM_DD_HH_MM_SS-* files, "+
-				"no pt-summary.out or pt-mysql-summary.out within %d levels)", in, searchDepth)
+				"no pt-summary.out or pt-mysql-summary.out, no pmm-dump within %d levels)", in, searchDepth)
 		}
 		ticket := TicketFromName(in)
 		for _, d := range dirs {
@@ -127,7 +132,24 @@ func Resolve(inputs []string, cache string, lim Limits) ([]Capture, error) {
 			if rel, err := filepath.Rel(root, d); err == nil && rel != "." && len(dirs) > 1 {
 				name = label + "/" + filepath.ToSlash(rel)
 			}
-			out = append(out, Capture{Dir: d, Source: in, Name: name, Ticket: ticket})
+			if !extract.IsPMMDump(d) {
+				out = append(out, Capture{Dir: d, Source: in, Name: name, Ticket: ticket})
+				continue
+			}
+			services, err := extract.PMMServices(d)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", in, err)
+			}
+			if len(services) == 0 {
+				return nil, fmt.Errorf("%s: %s", in, extract.PMMWhyNoMySQL(d))
+			}
+			for _, sv := range services {
+				n := name
+				if len(services) > 1 {
+					n = name + "/" + sv.Name
+				}
+				out = append(out, Capture{Dir: d, Source: in, Name: n, Ticket: ticket, Service: sv.Name})
+			}
 		}
 	}
 	return out, nil
@@ -146,8 +168,11 @@ var iterationFile = regexp.MustCompile(`^\d{4}_\d{2}_\d{2}_\d{2}_\d{2}_\d{2}-`)
 var summaryFiles = map[string]bool{"pt-summary.out": true, "pt-mysql-summary.out": true}
 
 // LooksLikeCollection reports whether dir directly holds a capture: pt-stalk
-// iteration files, or pt-summary / pt-mysql-summary output.
+// iteration files, pt-summary / pt-mysql-summary output, or a pmm-dump.
 func LooksLikeCollection(dir string) bool {
+	if extract.IsPMMDump(dir) {
+		return true
+	}
 	f, err := os.Open(dir)
 	if err != nil {
 		return false

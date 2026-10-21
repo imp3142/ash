@@ -35,3 +35,6 @@ ash.json
 /am-icnlnkt-d002/
 /notek/
 /for-percona-collection-*/
+
+# PMM exports (pmm-dump): customer data, like pt-stalk captures
+/pmm-dump/

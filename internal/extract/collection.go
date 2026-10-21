@@ -57,13 +57,32 @@ type Collection struct {
 	Files    []*File
 	Prefixes []string
 	Day      time.Time // date of the first iteration, anchors HH:MM:SS clocks
+	// Service is the MySQL service a PMM capture is about; empty for pt-stalk.
+	Service string
 
 	byKind map[string][]*File
+	pmm    *pmmDump // set when the collection is a pmm-dump
+}
+
+// IsPMM reports whether the collection is a pmm-dump rather than pt-stalk output.
+func (c *Collection) IsPMM() bool { return c.pmm != nil }
+
+// OpenCapture opens one capture: a pt-stalk directory, or one MySQL service of
+// a pmm-dump. service is ignored for pt-stalk, and may be empty for a dump
+// that holds a single MySQL service.
+func OpenCapture(dir, service string) (*Collection, error) {
+	if IsPMMDump(dir) {
+		return openPMM(dir, service)
+	}
+	return Open(dir)
 }
 
 // Open indexes a collection directory. Sub-directories (samples/) are indexed
 // too, one level deep, which is where pt-mysql-summary keeps its raw captures.
 func Open(dir string) (*Collection, error) {
+	if IsPMMDump(dir) {
+		return openPMM(dir, "")
+	}
 	st, err := os.Stat(dir)
 	if err != nil {
 		return nil, err
@@ -192,6 +211,9 @@ var intervalRe = regexp.MustCompile(`--interval=(\d+(?:\.\d+)?)`)
 // Interval is the sampling interval in seconds, read from the trigger line and
 // defaulting to pt-stalk's own default of 1s.
 func (c *Collection) Interval() float64 {
+	if c.pmm != nil {
+		return c.pmm.scrapeStep()
+	}
 	if m := intervalRe.FindStringSubmatch(c.Trigger()); m != nil {
 		var v float64
 		if _, err := fmt.Sscanf(m[1], "%g", &v); err == nil && v > 0 {

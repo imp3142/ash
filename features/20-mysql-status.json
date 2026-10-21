@@ -18,7 +18,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Aborted_clients"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_aborted_clients"
+        }
+      ]
     },
     {
       "name": "mysql.status.Aborted_connects",
@@ -36,7 +42,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Aborted_connects"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_aborted_connects"
+        }
+      ]
     },
     {
       "name": "mysql.status.Binlog_cache_disk_use",
@@ -54,7 +66,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Binlog_cache_disk_use"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_binlog_cache_disk_use"
+        }
+      ]
     },
     {
       "name": "mysql.status.Binlog_cache_use",
@@ -72,7 +90,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Binlog_cache_use"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_binlog_cache_use"
+        }
+      ]
     },
     {
       "name": "mysql.status.Binlog_commits",
@@ -90,7 +114,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Binlog_commits"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_binlog_commits"
+        }
+      ]
     },
     {
       "name": "mysql.status.Binlog_group_commits",
@@ -108,7 +138,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Binlog_group_commits"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_binlog_group_commits"
+        }
+      ]
     },
     {
       "name": "mysql.status.Binlog_snapshot_position",
@@ -124,7 +160,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Binlog_snapshot_position"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_binlog_snapshot_position"
+        }
+      ]
     },
     {
       "name": "mysql.status.Binlog_stmt_cache_disk_use",
@@ -141,7 +183,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Binlog_stmt_cache_disk_use"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_binlog_stmt_cache_disk_use"
+        }
+      ]
     },
     {
       "name": "mysql.status.Binlog_stmt_cache_use",
@@ -158,7 +206,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Binlog_stmt_cache_use"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_binlog_stmt_cache_use"
+        }
+      ]
     },
     {
       "name": "mysql.status.Bytes_received",
@@ -176,7 +230,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Bytes_received"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_bytes_received"
+        }
+      ]
     },
     {
       "name": "mysql.status.Bytes_sent",
@@ -194,7 +254,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Bytes_sent"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_bytes_sent"
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_admin_commands",
@@ -211,7 +277,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_admin_commands"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "admin_commands"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_alter_table",
@@ -228,7 +303,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_alter_table"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "alter_table"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_begin",
@@ -245,7 +329,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_begin"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "begin"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_call_procedure",
@@ -262,7 +355,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_call_procedure"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "call_procedure"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_commit",
@@ -279,7 +381,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_commit"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "commit"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_create_table",
@@ -296,7 +407,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_create_table"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "create_table"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_delete",
@@ -313,7 +433,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_delete"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "delete"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_drop_table",
@@ -330,7 +459,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_drop_table"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "drop_table"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_flush",
@@ -347,7 +485,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_flush"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "flush"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_insert",
@@ -364,7 +511,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_insert"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "insert"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_insert_select",
@@ -381,7 +537,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_insert_select"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "insert_select"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_kill",
@@ -398,7 +563,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_kill"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "kill"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_lock_tables",
@@ -415,7 +589,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_lock_tables"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "lock_tables"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_replace",
@@ -432,7 +615,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_replace"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "replace"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_rollback",
@@ -449,7 +641,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_rollback"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "rollback"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_select",
@@ -466,7 +667,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_select"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "select"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_set_option",
@@ -483,7 +693,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_set_option"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "set_option"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_show_status",
@@ -500,7 +719,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_show_status"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "show_status"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_show_variables",
@@ -517,7 +745,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_show_variables"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "show_variables"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_stmt_close",
@@ -534,7 +771,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_stmt_close"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "stmt_close"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_stmt_execute",
@@ -551,7 +797,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_stmt_execute"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "stmt_execute"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_stmt_prepare",
@@ -568,7 +823,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_stmt_prepare"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "stmt_prepare"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Com_update",
@@ -585,7 +849,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Com_update"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_commands_total",
+          "labels": {
+            "command": "update"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Connection_errors_accept",
@@ -602,7 +875,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Connection_errors_accept"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_connection_errors_total",
+          "labels": {
+            "error": "accept"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Connection_errors_internal",
@@ -619,7 +901,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Connection_errors_internal"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_connection_errors_total",
+          "labels": {
+            "error": "internal"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Connection_errors_max_connections",
@@ -638,7 +929,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Connection_errors_max_connections"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_connection_errors_total",
+          "labels": {
+            "error": "max_connections"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Connection_errors_peer_address",
@@ -655,7 +955,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Connection_errors_peer_address"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_connection_errors_total",
+          "labels": {
+            "error": "peer_address"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Connection_errors_tcpwrap",
@@ -672,7 +981,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Connection_errors_tcpwrap"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_connection_errors_total",
+          "labels": {
+            "error": "tcpwrap"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Connections",
@@ -689,7 +1007,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Connections"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_connections"
+        }
+      ]
     },
     {
       "name": "mysql.status.Created_tmp_disk_tables",
@@ -707,7 +1031,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Created_tmp_disk_tables"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_created_tmp_disk_tables"
+        }
+      ]
     },
     {
       "name": "mysql.status.Created_tmp_files",
@@ -725,7 +1055,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Created_tmp_files"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_created_tmp_files"
+        }
+      ]
     },
     {
       "name": "mysql.status.Created_tmp_tables",
@@ -743,7 +1079,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Created_tmp_tables"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_created_tmp_tables"
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_commit",
@@ -761,7 +1103,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_commit"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "commit"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_delete",
@@ -779,7 +1130,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_delete"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "delete"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_prepare",
@@ -797,7 +1157,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_prepare"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "prepare"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_read_first",
@@ -815,7 +1184,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_read_first"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "read_first"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_read_key",
@@ -833,7 +1211,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_read_key"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "read_key"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_read_next",
@@ -851,7 +1238,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_read_next"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "read_next"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_read_prev",
@@ -869,7 +1265,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_read_prev"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "read_prev"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_read_rnd",
@@ -887,7 +1292,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_read_rnd"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "read_rnd"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_read_rnd_next",
@@ -905,7 +1319,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_read_rnd_next"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "read_rnd_next"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_rollback",
@@ -923,7 +1346,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_rollback"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "rollback"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_savepoint",
@@ -941,7 +1373,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_savepoint"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "savepoint"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_savepoint_rollback",
@@ -959,7 +1400,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_savepoint_rollback"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "savepoint_rollback"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_update",
@@ -977,7 +1427,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_update"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "update"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Handler_write",
@@ -995,7 +1454,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Handler_write"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_handlers_total",
+          "labels": {
+            "handler": "write"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_available_undo_logs",
@@ -1011,7 +1479,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_available_undo_logs"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_available_undo_logs"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_bytes_data",
@@ -1028,7 +1502,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_bytes_data"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_buffer_pool_bytes_data"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_bytes_dirty",
@@ -1045,7 +1525,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_bytes_dirty"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_buffer_pool_bytes_dirty"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_pages_data",
@@ -1062,7 +1548,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_pages_data"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_buffer_pool_pages",
+          "labels": {
+            "state": "data"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_pages_dirty",
@@ -1079,7 +1574,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_pages_dirty"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_buffer_pool_dirty_pages"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_pages_flushed",
@@ -1098,7 +1599,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_pages_flushed"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_buffer_pool_page_changes_total",
+          "labels": {
+            "operation": "flushed"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_pages_free",
@@ -1115,7 +1625,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_pages_free"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_buffer_pool_pages",
+          "labels": {
+            "state": "free"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_pages_misc",
@@ -1132,7 +1651,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_pages_misc"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_buffer_pool_pages",
+          "labels": {
+            "state": "misc"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_pages_total",
@@ -1149,7 +1677,17 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_pages_total"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_buffer_pool_pages",
+          "labels": {
+            "state": "data|free|misc"
+          },
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_read_ahead",
@@ -1168,7 +1706,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_read_ahead"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_buffer_pool_read_ahead"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_read_ahead_evicted",
@@ -1187,7 +1731,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_read_ahead_evicted"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_buffer_pool_read_ahead_evicted"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_read_ahead_rnd",
@@ -1206,7 +1756,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_read_ahead_rnd"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_buffer_pool_read_ahead_rnd"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_read_requests",
@@ -1225,7 +1781,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_read_requests"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_buffer_pool_read_requests"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_reads",
@@ -1244,7 +1806,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_reads"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_buffer_pool_reads"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_wait_free",
@@ -1263,7 +1831,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_wait_free"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_buffer_pool_wait_free"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_buffer_pool_write_requests",
@@ -1282,7 +1856,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_buffer_pool_write_requests"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_buffer_pool_write_requests"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_checkpoint_age",
@@ -1299,7 +1879,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_checkpoint_age"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_checkpoint_age"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_data_fsyncs",
@@ -1317,7 +1903,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_data_fsyncs"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_data_fsyncs"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_data_pending_fsyncs",
@@ -1334,7 +1926,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_data_pending_fsyncs"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_data_pending_fsyncs"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_data_pending_reads",
@@ -1351,7 +1949,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_data_pending_reads"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_data_pending_reads"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_data_pending_writes",
@@ -1368,7 +1972,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_data_pending_writes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_data_pending_writes"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_data_read",
@@ -1386,7 +1996,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_data_read"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_data_read"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_data_reads",
@@ -1404,7 +2020,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_data_reads"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_data_reads"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_data_writes",
@@ -1422,7 +2044,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_data_writes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_data_writes"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_data_written",
@@ -1440,7 +2068,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_data_written"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_data_written"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_dblwr_pages_written",
@@ -1458,7 +2092,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_dblwr_pages_written"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_dblwr_pages_written"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_dblwr_writes",
@@ -1476,7 +2116,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_dblwr_writes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_dblwr_writes"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_deadlocks",
@@ -1494,7 +2140,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_deadlocks"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_deadlocks"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_history_list_length",
@@ -1511,7 +2163,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_history_list_length"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_history_list_length"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_log_waits",
@@ -1529,7 +2187,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_log_waits"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_log_waits"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_log_write_requests",
@@ -1547,7 +2211,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_log_write_requests"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_log_write_requests"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_log_writes",
@@ -1565,7 +2235,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_log_writes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_log_writes"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_max_trx_id",
@@ -1581,7 +2257,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_max_trx_id"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_max_trx_id"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_num_open_files",
@@ -1598,7 +2280,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_num_open_files"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_num_open_files"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_os_log_fsyncs",
@@ -1616,7 +2304,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_os_log_fsyncs"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_os_log_fsyncs"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_os_log_pending_fsyncs",
@@ -1633,7 +2327,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_os_log_pending_fsyncs"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_os_log_pending_fsyncs"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_os_log_pending_writes",
@@ -1650,7 +2350,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_os_log_pending_writes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_os_log_pending_writes"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_os_log_written",
@@ -1668,7 +2374,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_os_log_written"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_os_log_written"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_pages_created",
@@ -1686,7 +2398,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_pages_created"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_pages_created"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_pages_read",
@@ -1704,7 +2422,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_pages_read"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_pages_read"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_pages_written",
@@ -1722,7 +2446,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_pages_written"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_pages_written"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_row_lock_current_waits",
@@ -1739,7 +2469,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_row_lock_current_waits"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_row_lock_current_waits"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_row_lock_time",
@@ -1757,7 +2493,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_row_lock_time"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_row_lock_time"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_row_lock_time_avg",
@@ -1774,7 +2516,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_row_lock_time_avg"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_row_lock_time_avg"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_row_lock_time_max",
@@ -1791,7 +2539,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_row_lock_time_max"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_row_lock_time_max"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_row_lock_waits",
@@ -1809,7 +2563,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_row_lock_waits"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_row_lock_waits"
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_rows_deleted",
@@ -1826,7 +2586,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_rows_deleted"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_row_ops_total",
+          "labels": {
+            "operation": "deleted"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_rows_inserted",
@@ -1843,7 +2612,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_rows_inserted"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_row_ops_total",
+          "labels": {
+            "operation": "inserted"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_rows_read",
@@ -1861,7 +2639,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_rows_read"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_row_ops_total",
+          "labels": {
+            "operation": "read"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Innodb_rows_updated",
@@ -1878,7 +2665,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Innodb_rows_updated"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_innodb_row_ops_total",
+          "labels": {
+            "operation": "updated"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Key_blocks_unused",
@@ -1894,7 +2690,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Key_blocks_unused"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_key_blocks_unused"
+        }
+      ]
     },
     {
       "name": "mysql.status.Key_read_requests",
@@ -1912,7 +2714,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Key_read_requests"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_key_read_requests"
+        }
+      ]
     },
     {
       "name": "mysql.status.Key_reads",
@@ -1930,7 +2738,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Key_reads"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_key_reads"
+        }
+      ]
     },
     {
       "name": "mysql.status.Key_writes",
@@ -1947,7 +2761,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Key_writes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_key_writes"
+        }
+      ]
     },
     {
       "name": "mysql.status.Locked_connects",
@@ -1964,7 +2784,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Locked_connects"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_locked_connects"
+        }
+      ]
     },
     {
       "name": "mysql.status.Max_used_connections",
@@ -1981,7 +2807,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Max_used_connections"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_max_used_connections"
+        }
+      ]
     },
     {
       "name": "mysql.status.Open_files",
@@ -1997,7 +2829,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Open_files"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_open_files"
+        }
+      ]
     },
     {
       "name": "mysql.status.Open_table_definitions",
@@ -2012,7 +2850,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Open_table_definitions"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_open_table_definitions"
+        }
+      ]
     },
     {
       "name": "mysql.status.Open_tables",
@@ -2028,7 +2872,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Open_tables"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_open_tables"
+        }
+      ]
     },
     {
       "name": "mysql.status.Opened_table_definitions",
@@ -2044,7 +2894,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Opened_table_definitions"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_opened_table_definitions"
+        }
+      ]
     },
     {
       "name": "mysql.status.Opened_tables",
@@ -2061,7 +2917,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Opened_tables"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_opened_tables"
+        }
+      ]
     },
     {
       "name": "mysql.status.Performance_schema_thread_instances_lost",
@@ -2079,7 +2941,16 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Performance_schema_thread_instances_lost"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_performance_schema_lost_total",
+          "labels": {
+            "instrumentation": "thread_instances_lost"
+          }
+        }
+      ]
     },
     {
       "name": "mysql.status.Prepared_stmt_count",
@@ -2095,7 +2966,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Prepared_stmt_count"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_prepared_stmt_count"
+        }
+      ]
     },
     {
       "name": "mysql.status.Queries",
@@ -2112,7 +2989,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Queries"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_queries"
+        }
+      ]
     },
     {
       "name": "mysql.status.Questions",
@@ -2129,7 +3012,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Questions"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_questions"
+        }
+      ]
     },
     {
       "name": "mysql.status.Replica_open_temp_tables",
@@ -2144,7 +3033,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Replica_open_temp_tables"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_replica_open_temp_tables"
+        }
+      ]
     },
     {
       "name": "mysql.status.Rpl_semi_sync_master_no_tx",
@@ -2161,7 +3056,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Rpl_semi_sync_master_no_tx"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_rpl_semi_sync_master_no_tx"
+        }
+      ]
     },
     {
       "name": "mysql.status.Rpl_semi_sync_master_status",
@@ -2176,7 +3077,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Rpl_semi_sync_master_status"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_rpl_semi_sync_master_status"
+        }
+      ]
     },
     {
       "name": "mysql.status.Rpl_semi_sync_master_tx_wait_time",
@@ -2192,7 +3099,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Rpl_semi_sync_master_tx_wait_time"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_rpl_semi_sync_master_tx_wait_time"
+        }
+      ]
     },
     {
       "name": "mysql.status.Select_full_join",
@@ -2210,7 +3123,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Select_full_join"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_select_full_join"
+        }
+      ]
     },
     {
       "name": "mysql.status.Select_full_range_join",
@@ -2228,7 +3147,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Select_full_range_join"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_select_full_range_join"
+        }
+      ]
     },
     {
       "name": "mysql.status.Select_range",
@@ -2246,7 +3171,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Select_range"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_select_range"
+        }
+      ]
     },
     {
       "name": "mysql.status.Select_range_check",
@@ -2264,7 +3195,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Select_range_check"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_select_range_check"
+        }
+      ]
     },
     {
       "name": "mysql.status.Select_scan",
@@ -2282,7 +3219,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Select_scan"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_select_scan"
+        }
+      ]
     },
     {
       "name": "mysql.status.Slave_open_temp_tables",
@@ -2297,7 +3240,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Slave_open_temp_tables"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_slave_open_temp_tables"
+        }
+      ]
     },
     {
       "name": "mysql.status.Slave_retried_transactions",
@@ -2314,7 +3263,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Slave_retried_transactions"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_slave_retried_transactions"
+        }
+      ]
     },
     {
       "name": "mysql.status.Slave_running",
@@ -2329,7 +3284,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Slave_running"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_slave_running"
+        }
+      ]
     },
     {
       "name": "mysql.status.Slow_queries",
@@ -2347,7 +3308,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Slow_queries"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_slow_queries"
+        }
+      ]
     },
     {
       "name": "mysql.status.Sort_merge_passes",
@@ -2365,7 +3332,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Sort_merge_passes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_sort_merge_passes"
+        }
+      ]
     },
     {
       "name": "mysql.status.Sort_range",
@@ -2383,7 +3356,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Sort_range"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_sort_range"
+        }
+      ]
     },
     {
       "name": "mysql.status.Sort_rows",
@@ -2401,7 +3380,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Sort_rows"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_sort_rows"
+        }
+      ]
     },
     {
       "name": "mysql.status.Sort_scan",
@@ -2419,7 +3404,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Sort_scan"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_sort_scan"
+        }
+      ]
     },
     {
       "name": "mysql.status.Ssl_accept_renegotiates",
@@ -2436,7 +3427,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Ssl_accept_renegotiates"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_ssl_accept_renegotiates"
+        }
+      ]
     },
     {
       "name": "mysql.status.Ssl_accepts",
@@ -2454,7 +3451,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Ssl_accepts"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_ssl_accepts"
+        }
+      ]
     },
     {
       "name": "mysql.status.Table_locks_immediate",
@@ -2471,7 +3474,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Table_locks_immediate"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_table_locks_immediate"
+        }
+      ]
     },
     {
       "name": "mysql.status.Table_locks_waited",
@@ -2489,7 +3498,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Table_locks_waited"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_table_locks_waited"
+        }
+      ]
     },
     {
       "name": "mysql.status.Table_open_cache_hits",
@@ -2505,7 +3520,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Table_open_cache_hits"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_table_open_cache_hits"
+        }
+      ]
     },
     {
       "name": "mysql.status.Table_open_cache_misses",
@@ -2521,7 +3542,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Table_open_cache_misses"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_table_open_cache_misses"
+        }
+      ]
     },
     {
       "name": "mysql.status.Table_open_cache_overflows",
@@ -2539,7 +3566,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Table_open_cache_overflows"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_table_open_cache_overflows"
+        }
+      ]
     },
     {
       "name": "mysql.status.Tc_log_page_waits",
@@ -2556,7 +3589,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Tc_log_page_waits"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_tc_log_page_waits"
+        }
+      ]
     },
     {
       "name": "mysql.status.Threads_cached",
@@ -2573,7 +3612,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Threads_cached"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_threads_cached"
+        }
+      ]
     },
     {
       "name": "mysql.status.Threads_connected",
@@ -2590,7 +3635,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Threads_connected"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_threads_connected"
+        }
+      ]
     },
     {
       "name": "mysql.status.Threads_created",
@@ -2608,7 +3659,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Threads_created"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_threads_created"
+        }
+      ]
     },
     {
       "name": "mysql.status.Threads_running",
@@ -2625,7 +3682,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Threads_running"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_threads_running"
+        }
+      ]
     },
     {
       "name": "mysql.status.Uptime",
@@ -2641,7 +3704,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Uptime"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_uptime"
+        }
+      ]
     },
     {
       "name": "mysql.status.Uptime_since_flush_status",
@@ -2656,7 +3725,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "Uptime_since_flush_status"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_uptime_since_flush_status"
+        }
+      ]
     },
     {
       "name": "mysql.status.all",
@@ -2690,7 +3765,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_apply_window"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_apply_window"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_cert_deps_distance",
@@ -2708,7 +3789,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_cert_deps_distance"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_cert_deps_distance"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_cluster_conf_id",
@@ -2726,7 +3813,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_cluster_conf_id"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_cluster_conf_id"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_cluster_is_primary",
@@ -2743,7 +3836,13 @@
         "file": "*-mysqladmin",
         "key": "wsrep_cluster_status",
         "true_match": "^Primary$"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_cluster_status"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_cluster_size",
@@ -2761,7 +3860,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_cluster_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_cluster_size"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_cluster_status",
@@ -2803,7 +3908,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_commit_window"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_commit_window"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_connected",
@@ -2819,7 +3930,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_connected"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_connected"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_evs_delayed",
@@ -2855,7 +3972,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_flow_control_paused"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_flow_control_paused"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_flow_control_recv",
@@ -2875,7 +3998,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_flow_control_recv"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_flow_control_recv"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_flow_control_sent",
@@ -2895,7 +4024,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_flow_control_sent"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_flow_control_sent"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_last_committed",
@@ -2914,7 +4049,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_last_committed"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_last_committed"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_local_bf_aborts",
@@ -2933,7 +4074,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_local_bf_aborts"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_local_bf_aborts"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_local_cert_failures",
@@ -2952,7 +4099,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_local_cert_failures"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_local_cert_failures"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_local_recv_queue",
@@ -2971,7 +4124,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_local_recv_queue"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_local_recv_queue"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_local_recv_queue_avg",
@@ -2990,7 +4149,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_local_recv_queue_avg"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_local_recv_queue_avg"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_local_replays",
@@ -3009,7 +4174,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_local_replays"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_local_replays"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_local_send_queue",
@@ -3028,7 +4199,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_local_send_queue"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_local_send_queue"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_local_send_queue_avg",
@@ -3046,7 +4223,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_local_send_queue_avg"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_local_send_queue_avg"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_local_state_comment",
@@ -3124,7 +4307,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_ready"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_ready"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_received",
@@ -3143,7 +4332,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_received"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_received"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_received_bytes",
@@ -3161,7 +4356,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_received_bytes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_received_bytes"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_replicated",
@@ -3180,7 +4381,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_replicated"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_replicated"
+        }
+      ]
     },
     {
       "name": "mysql.status.wsrep_replicated_bytes",
@@ -3198,7 +4405,13 @@
         "kind": "boxtable",
         "file": "*-mysqladmin",
         "key": "wsrep_replicated_bytes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_replicated_bytes"
+        }
+      ]
     }
   ]
 }

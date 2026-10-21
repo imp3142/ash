@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"ash/internal/feature"
 )
@@ -313,6 +314,13 @@ func Cov(a, b []feature.Point) (float64, error) {
 }
 
 func align(a, b []feature.Point) ([]float64, []float64) {
+	if pairs, ok := pairByTime(a, b); ok {
+		xs, ys := make([]float64, len(pairs)), make([]float64, len(pairs))
+		for i, pr := range pairs {
+			xs[i], ys[i] = pr.a, pr.b
+		}
+		return xs, ys
+	}
 	idx := make(map[int]float64, len(b))
 	for _, p := range b {
 		idx[p.I] = p.V
@@ -534,4 +542,95 @@ func TwoMeans(vals []float64) (c1, c2, within float64, n1, n2 int) {
 	within = math.Sqrt((variance(g1)*float64(max(1, len(g1)-1)) + variance(g2)*float64(max(1, len(g2)-1))) /
 		math.Max(1, float64(len(vals)-2)))
 	return c1, c2, within, len(g1), len(g2)
+}
+
+// pair is one sample of a matched with one of b, stamped with the point whose
+// timeline the result follows.
+type pair struct {
+	a, b float64
+	at   feature.Point
+}
+
+// pairByTime matches two timestamped series sample by sample in time rather
+// than by position.
+//
+// Position is only meaningful when both series were sampled on one clock, as
+// every pt-stalk file is. Series from a PMM dump are not: PMM scrapes at
+// several resolutions (1 s, 5 s, 60 s) and mysqld_exporter and node_exporter
+// at different instants, so the fifth sample of a 1 s series is not the fifth
+// of a 5 s one. The result follows the coarser series: each of its samples is
+// matched with the nearest sample of the finer one -- if that sample lies in
+// the coarse sample's own slot, within half a coarse step (and at least one
+// fine step, for jitter). Nothing is invented between samples and nothing is
+// paired across a gap.
+//
+// ok is false when either series lacks timestamps or repeats one, which
+// leaves the caller to pair by position.
+func pairByTime(a, b []feature.Point) ([]pair, bool) {
+	if len(a) == 0 || len(b) == 0 || !timestamped(a) || !timestamped(b) {
+		return nil, false
+	}
+	coarse, fine, swapped := a, b, false
+	if Step(b) > Step(a) {
+		coarse, fine, swapped = b, a, true
+	}
+	tol := math.Max(Step(coarse)/2, Step(fine))
+	ft := make([]time.Time, len(fine))
+	for i, p := range fine {
+		ft[i] = p.T
+	}
+	var out []pair
+	for _, p := range coarse {
+		j := sort.Search(len(ft), func(i int) bool { return !ft[i].Before(p.T) })
+		best, bestD := -1, math.Inf(1)
+		for _, k := range []int{j - 1, j} {
+			if k < 0 || k >= len(ft) {
+				continue
+			}
+			if d := math.Abs(ft[k].Sub(p.T).Seconds()); d < bestD {
+				best, bestD = k, d
+			}
+		}
+		if best < 0 || (tol > 0 && bestD > tol) {
+			continue
+		}
+		pr := pair{a: p.V, b: fine[best].V, at: p}
+		if swapped {
+			pr.a, pr.b = fine[best].V, p.V
+		}
+		out = append(out, pr)
+	}
+	return out, true
+}
+
+// timestamped reports whether every sample has its own, strictly later
+// timestamp. Two snapshots stamped with one iteration's time -- the paired
+// SHOW ENGINE INNODB STATUS captures of a pt-stalk iteration -- cannot be told
+// apart by time, so such a series is paired by position.
+func timestamped(pts []feature.Point) bool {
+	for i, p := range pts {
+		if p.T.IsZero() || (i > 0 && !p.T.After(pts[i-1].T)) {
+			return false
+		}
+	}
+	return true
+}
+
+// Step is a series' sampling interval in seconds: the median gap between
+// consecutive timestamps, or 0 when there are none to measure.
+func Step(pts []feature.Point) float64 {
+	var gaps []float64
+	for i := 1; i < len(pts); i++ {
+		if pts[i].T.IsZero() || pts[i-1].T.IsZero() {
+			continue
+		}
+		if d := pts[i].T.Sub(pts[i-1].T).Seconds(); d > 0 {
+			gaps = append(gaps, d)
+		}
+	}
+	if len(gaps) == 0 {
+		return 0
+	}
+	sort.Float64s(gaps)
+	return gaps[len(gaps)/2]
 }

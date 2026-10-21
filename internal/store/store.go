@@ -709,6 +709,18 @@ func (s *Store) Exec(q string, args ...any) (int64, error) {
 // and size, plus the full contents of the small files that identify the
 // capture. Sizes alone would be a weak identity, and hashing gigabytes of
 // pmp dumps to re-check an import would not be worth it.
+// CaptureID identifies one capture: a pt-stalk directory, or one MySQL
+// service of a pmm-dump, which shares its directory with the dump's other
+// services.
+func CaptureID(dir, service string) (string, error) {
+	id, err := CollectionID(dir)
+	if err != nil || service == "" {
+		return id, err
+	}
+	h := sha256.Sum256([]byte(id + "\x00" + service))
+	return "sha256:" + hex.EncodeToString(h[:])[:32], nil
+}
+
 func CollectionID(dir string) (string, error) {
 	h := sha256.New()
 	var names []string

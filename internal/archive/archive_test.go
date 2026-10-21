@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"ash/internal/archive"
+	"ash/internal/testfixture"
 )
 
 type member struct {
@@ -151,5 +152,31 @@ func TestRealArchive(t *testing.T) {
 	}
 	if len(caps) != 1 || caps[0].Ticket != "CS0036004" || !archive.LooksLikeCollection(caps[0].Dir) {
 		t.Errorf("captures = %+v", caps)
+	}
+}
+
+// A pmm-dump is one capture per MySQL service it holds, and a dump holding
+// none says why rather than failing deep inside extraction.
+func TestResolvePMMDump(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "CS0000077_pmm")
+	if err := testfixture.WritePMMDump(dir); err != nil {
+		t.Fatal(err)
+	}
+	caps, err := archive.Resolve([]string{dir}, t.TempDir(), archive.DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(caps) != 2 || caps[0].Service != "db1" || caps[1].Service != "db2" ||
+		caps[0].Ticket != "CS0000077" || caps[0].Name != "CS0000077_pmm/db1" {
+		t.Fatalf("captures = %+v", caps)
+	}
+
+	empty := filepath.Join(t.TempDir(), "empty")
+	os.MkdirAll(filepath.Join(empty, "vm"), 0o755)
+	os.WriteFile(filepath.Join(empty, "meta.json"), []byte("{}"), 0o644)
+	os.WriteFile(filepath.Join(empty, "vm", "1-2.bin"), nil, 0o644)
+	if _, err := archive.Resolve([]string{empty}, t.TempDir(), archive.DefaultLimits); err == nil ||
+		!strings.Contains(err.Error(), "empty") {
+		t.Errorf("empty dump: %v", err)
 	}
 }

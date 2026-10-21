@@ -519,6 +519,13 @@ func b2f(b bool) float64 {
 // zip combines two series element-wise on sample index, falling back to
 // positional pairing when the index bases differ but the lengths match.
 func zip(a, b []feature.Point, f func(x, y float64) float64) []feature.Point {
+	if pairs, ok := pairByTime(a, b); ok {
+		out := make([]feature.Point, len(pairs))
+		for i, pr := range pairs {
+			out[i] = feature.Point{I: pr.at.I, T: pr.at.T, V: f(pr.a, pr.b)}
+		}
+		return out
+	}
 	idx := make(map[int]feature.Point, len(b))
 	for _, p := range b {
 		idx[p.I] = p

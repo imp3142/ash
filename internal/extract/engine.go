@@ -53,7 +53,19 @@ func (e *Engine) Values(r *feature.Rule) []*feature.Value {
 		return []*feature.Value{missing(r, "", "circular expr reference")}
 	}
 	e.inFly[r.Name] = true
-	out := e.extract(r)
+	out := e.extract(r, &r.Source)
+	for i := 0; i < len(r.Sources) && allMissing(out); i++ {
+		alt := e.extract(r, &r.Sources[i])
+		if !allMissing(alt) {
+			out = alt
+			break
+		}
+		// Keep the primary's reason unless the alternative is the only
+		// kind of source this capture could have answered.
+		if e.C.pmm != nil {
+			out = alt
+		}
+	}
 	delete(e.inFly, r.Name)
 	e.res[r.Name] = out
 	return out
@@ -66,6 +78,15 @@ func (e *Engine) ValuesByName(name string) ([]*feature.Value, bool) {
 		return nil, false
 	}
 	return e.Values(r), true
+}
+
+func allMissing(vs []*feature.Value) bool {
+	for _, v := range vs {
+		if !v.Missing {
+			return false
+		}
+	}
+	return true
 }
 
 func missing(r *feature.Rule, note, why string) *feature.Value {
@@ -108,8 +129,20 @@ func (rs *rawSet) all() []*raw {
 	return out
 }
 
-func (e *Engine) extract(r *feature.Rule) []*feature.Value {
-	s := &r.Source
+func (e *Engine) extract(r *feature.Rule, s *feature.Source) []*feature.Value {
+	// An alternative source runs as the rule with that source in place, so
+	// every extractor reads it the way it reads a primary.
+	if s != &r.Source {
+		alt := *r
+		alt.Source, alt.Sources = *s, nil
+		return e.extract(&alt, &alt.Source)
+	}
+	if s.Kind == "vm" {
+		return e.vm(r, s)
+	}
+	if e.C.pmm != nil && s.Kind != "expr" {
+		return []*feature.Value{missing(r, "", "a PMM capture has no "+s.Kind+" source")}
+	}
 	if s.Kind == "expr" {
 		if e.ExprEval == nil {
 			return []*feature.Value{missing(r, "", "no expression evaluator installed")}
@@ -163,7 +196,7 @@ func (e *Engine) extract(r *feature.Rule) []*feature.Value {
 			why = strings.Join(errs, "; ")
 		}
 		if s.Default != nil {
-			return []*feature.Value{e.finalize(r, &raw{tokens: []string{*s.Default}, source: "default"})}
+			return []*feature.Value{e.finalizeWith(r, s, &raw{tokens: []string{*s.Default}, source: "default"})}
 		}
 		// A boolean presence probe over a file that does exist is a definite
 		// false: "dmesg holds no OOM kill" is an extracted fact, not a gap.
@@ -174,14 +207,17 @@ func (e *Engine) extract(r *feature.Rule) []*feature.Value {
 	}
 	out := make([]*feature.Value, 0, len(raws))
 	for _, rw := range raws {
-		out = append(out, e.finalize(r, rw))
+		out = append(out, e.finalizeWith(r, s, rw))
 	}
 	return out
 }
 
 // finalize turns collected tokens/points into the rule's declared type.
 func (e *Engine) finalize(r *feature.Rule, rw *raw) *feature.Value {
-	s := &r.Source
+	return e.finalizeWith(r, &r.Source, rw)
+}
+
+func (e *Engine) finalizeWith(r *feature.Rule, s *feature.Source, rw *raw) *feature.Value {
 	v := &feature.Value{Name: r.Name, Type: r.Type, Instance: rw.instance, Unit: r.Unit, Enum: r.Enum, Source: rw.source}
 	scale := s.Scale
 	if scale == 0 {

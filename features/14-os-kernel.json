@@ -1003,7 +1003,17 @@
         "label": "Processors",
         "pattern": "virtual = (\\d+)",
         "group": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "idle"
+          },
+          "agg": "count"
+        }
+      ]
     },
     {
       "name": "os.cpu.hyperthreading",
@@ -1078,7 +1088,14 @@
         "file": "pt-summary.out",
         "section": "Memory",
         "label": "Numa Nodes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_numa_MemTotal",
+          "agg": "count"
+        }
+      ]
     },
     {
       "name": "os.numa_policy",

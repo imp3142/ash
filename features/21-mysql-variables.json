@@ -63,7 +63,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "autocommit"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_autocommit"
+        }
+      ]
     },
     {
       "name": "mysql.var.back_log",
@@ -81,7 +87,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "back_log"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_back_log"
+        }
+      ]
     },
     {
       "name": "mysql.var.basedir",
@@ -113,7 +125,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "binlog_cache_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_binlog_cache_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.binlog_expire_logs_seconds",
@@ -130,7 +148,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "binlog_expire_logs_seconds"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_binlog_expire_logs_seconds"
+        }
+      ]
     },
     {
       "name": "mysql.var.binlog_format",
@@ -172,7 +196,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "binlog_group_commit_sync_delay"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_binlog_group_commit_sync_delay"
+        }
+      ]
     },
     {
       "name": "mysql.var.binlog_row_image",
@@ -240,7 +270,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "bulk_insert_buffer_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_bulk_insert_buffer_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.character_set_server",
@@ -286,7 +322,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "connect_timeout"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_connect_timeout"
+        }
+      ]
     },
     {
       "name": "mysql.var.count",
@@ -424,7 +466,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "foreign_key_checks"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_foreign_key_checks"
+        }
+      ]
     },
     {
       "name": "mysql.var.general_log",
@@ -440,7 +488,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "general_log"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_general_log"
+        }
+      ]
     },
     {
       "name": "mysql.var.group_concat_max_len",
@@ -457,7 +511,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "group_concat_max_len"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_group_concat_max_len"
+        }
+      ]
     },
     {
       "name": "mysql.var.gtid_mode",
@@ -513,7 +573,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_adaptive_flushing"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_adaptive_flushing"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_adaptive_hash_index",
@@ -531,7 +597,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_adaptive_hash_index"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_adaptive_hash_index"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_autoinc_lock_mode",
@@ -548,7 +620,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_autoinc_lock_mode"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_autoinc_lock_mode"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_buffer_pool_chunk_size",
@@ -566,7 +644,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_buffer_pool_chunk_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_buffer_pool_chunk_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_buffer_pool_instances",
@@ -582,7 +666,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_buffer_pool_instances"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_buffer_pool_instances"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_buffer_pool_size",
@@ -601,7 +691,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_buffer_pool_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_buffer_pool_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_change_buffer_max_size",
@@ -618,7 +714,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_change_buffer_max_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_change_buffer_max_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_change_buffering",
@@ -696,7 +798,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_deadlock_detect"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_deadlock_detect"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_dedicated_server",
@@ -714,7 +822,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_dedicated_server"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_dedicated_server"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_default_row_format",
@@ -758,7 +872,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_doublewrite"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_doublewrite"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_file_per_table",
@@ -774,7 +894,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_file_per_table"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_file_per_table"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_flush_log_at_trx_commit",
@@ -800,7 +926,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_flush_log_at_trx_commit"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_flush_log_at_trx_commit"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_flush_method",
@@ -850,7 +982,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_flush_neighbors"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_flush_neighbors"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_ft_cache_size",
@@ -867,7 +1005,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_ft_cache_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_ft_cache_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_io_capacity",
@@ -886,7 +1030,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_io_capacity"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_io_capacity"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_io_capacity_max",
@@ -904,7 +1054,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_io_capacity_max"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_io_capacity_max"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_lock_wait_timeout",
@@ -921,7 +1077,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_lock_wait_timeout"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_lock_wait_timeout"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_log_buffer_size",
@@ -940,7 +1102,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_log_buffer_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_log_buffer_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_log_file_size",
@@ -959,7 +1127,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_log_file_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_log_file_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_log_files_in_group",
@@ -976,7 +1150,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_log_files_in_group"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_log_files_in_group"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_lru_scan_depth",
@@ -994,7 +1174,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_lru_scan_depth"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_lru_scan_depth"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_max_dirty_pages_pct",
@@ -1012,7 +1198,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_max_dirty_pages_pct"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_max_dirty_pages_pct"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_max_dirty_pages_pct_lwm",
@@ -1030,7 +1222,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_max_dirty_pages_pct_lwm"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_max_dirty_pages_pct_lwm"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_monitor_enable",
@@ -1063,7 +1261,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_numa_interleave"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_numa_interleave"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_old_blocks_pct",
@@ -1080,7 +1284,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_old_blocks_pct"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_old_blocks_pct"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_old_blocks_time",
@@ -1097,7 +1307,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_old_blocks_time"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_old_blocks_time"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_online_alter_log_max_size",
@@ -1114,7 +1330,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_online_alter_log_max_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_online_alter_log_max_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_open_files",
@@ -1131,7 +1353,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_open_files"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_open_files"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_page_size",
@@ -1148,7 +1376,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_page_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_page_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_print_all_deadlocks",
@@ -1167,7 +1401,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_print_all_deadlocks"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_print_all_deadlocks"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_purge_threads",
@@ -1186,7 +1426,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_purge_threads"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_purge_threads"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_random_read_ahead",
@@ -1203,7 +1449,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_random_read_ahead"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_random_read_ahead"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_read_io_threads",
@@ -1220,7 +1472,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_read_io_threads"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_read_io_threads"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_redo_log_capacity",
@@ -1239,7 +1497,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_redo_log_capacity"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_redo_log_capacity"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_rollback_on_timeout",
@@ -1256,7 +1520,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_rollback_on_timeout"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_rollback_on_timeout"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_sort_buffer_size",
@@ -1274,7 +1544,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_sort_buffer_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_sort_buffer_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_stats_method",
@@ -1317,7 +1593,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_stats_on_metadata"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_stats_on_metadata"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_stats_persistent",
@@ -1334,7 +1616,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_stats_persistent"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_stats_persistent"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_strict_mode",
@@ -1350,7 +1638,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_strict_mode"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_strict_mode"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_temp_data_file_path",
@@ -1385,7 +1679,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_thread_concurrency"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_thread_concurrency"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_undo_log_truncate",
@@ -1402,7 +1702,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_undo_log_truncate"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_undo_log_truncate"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_use_native_aio",
@@ -1420,7 +1726,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_use_native_aio"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_use_native_aio"
+        }
+      ]
     },
     {
       "name": "mysql.var.innodb_write_io_threads",
@@ -1437,7 +1749,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "innodb_write_io_threads"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_innodb_write_io_threads"
+        }
+      ]
     },
     {
       "name": "mysql.var.interactive_timeout",
@@ -1453,7 +1771,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "interactive_timeout"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_interactive_timeout"
+        }
+      ]
     },
     {
       "name": "mysql.var.internal_tmp_mem_storage_engine",
@@ -1494,7 +1818,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "join_buffer_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_join_buffer_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.key_buffer_size",
@@ -1512,7 +1842,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "key_buffer_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_key_buffer_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.local_infile",
@@ -1527,7 +1863,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "local_infile"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_local_infile"
+        }
+      ]
     },
     {
       "name": "mysql.var.log_bin",
@@ -1543,7 +1885,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "log_bin"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_log_bin"
+        }
+      ]
     },
     {
       "name": "mysql.var.log_error",
@@ -1574,7 +1922,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "log_error_verbosity"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_log_error_verbosity"
+        }
+      ]
     },
     {
       "name": "mysql.var.log_queries_not_using_indexes",
@@ -1589,7 +1943,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "log_queries_not_using_indexes"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_log_queries_not_using_indexes"
+        }
+      ]
     },
     {
       "name": "mysql.var.log_replica_updates",
@@ -1604,7 +1964,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "log_replica_updates"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_log_replica_updates"
+        }
+      ]
     },
     {
       "name": "mysql.var.log_slave_updates",
@@ -1620,7 +1986,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "log_slave_updates"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_log_slave_updates"
+        }
+      ]
     },
     {
       "name": "mysql.var.log_slow_extra",
@@ -1636,7 +2008,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "log_slow_extra"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_log_slow_extra"
+        }
+      ]
     },
     {
       "name": "mysql.var.log_slow_verbosity",
@@ -1668,7 +2046,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "long_query_time"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_long_query_time"
+        }
+      ]
     },
     {
       "name": "mysql.var.lower_case_table_names",
@@ -1684,7 +2068,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "lower_case_table_names"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_lower_case_table_names"
+        }
+      ]
     },
     {
       "name": "mysql.var.max_allowed_packet",
@@ -1702,7 +2092,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "max_allowed_packet"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_max_allowed_packet"
+        }
+      ]
     },
     {
       "name": "mysql.var.max_binlog_size",
@@ -1718,7 +2114,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "max_binlog_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_max_binlog_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.max_connect_errors",
@@ -1733,7 +2135,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "max_connect_errors"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_max_connect_errors"
+        }
+      ]
     },
     {
       "name": "mysql.var.max_connections",
@@ -1751,7 +2159,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "max_connections"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_max_connections"
+        }
+      ]
     },
     {
       "name": "mysql.var.max_execution_time",
@@ -1767,7 +2181,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "max_execution_time"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_max_execution_time"
+        }
+      ]
     },
     {
       "name": "mysql.var.max_heap_table_size",
@@ -1784,7 +2204,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "max_heap_table_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_max_heap_table_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.max_prepared_stmt_count",
@@ -1801,7 +2227,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "max_prepared_stmt_count"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_max_prepared_stmt_count"
+        }
+      ]
     },
     {
       "name": "mysql.var.max_user_connections",
@@ -1818,7 +2250,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "max_user_connections"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_max_user_connections"
+        }
+      ]
     },
     {
       "name": "mysql.var.net_read_timeout",
@@ -1835,7 +2273,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "net_read_timeout"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_net_read_timeout"
+        }
+      ]
     },
     {
       "name": "mysql.var.net_write_timeout",
@@ -1852,7 +2296,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "net_write_timeout"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_net_write_timeout"
+        }
+      ]
     },
     {
       "name": "mysql.var.open_files_limit",
@@ -1870,7 +2320,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "open_files_limit"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_open_files_limit"
+        }
+      ]
     },
     {
       "name": "mysql.var.performance_schema",
@@ -1886,7 +2342,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "performance_schema"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_performance_schema"
+        }
+      ]
     },
     {
       "name": "mysql.var.plugin_dir",
@@ -1916,7 +2378,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "port"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_port"
+        }
+      ]
     },
     {
       "name": "mysql.var.pxc_maint_mode",
@@ -1984,7 +2452,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "read_buffer_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_read_buffer_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.read_only",
@@ -1999,7 +2473,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "read_only"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_read_only"
+        }
+      ]
     },
     {
       "name": "mysql.var.read_rnd_buffer_size",
@@ -2016,7 +2496,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "read_rnd_buffer_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_read_rnd_buffer_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.replica_parallel_type",
@@ -2056,7 +2542,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "replica_parallel_workers"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_replica_parallel_workers"
+        }
+      ]
     },
     {
       "name": "mysql.var.replica_preserve_commit_order",
@@ -2071,7 +2563,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "replica_preserve_commit_order"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_replica_preserve_commit_order"
+        }
+      ]
     },
     {
       "name": "mysql.var.replica_skip_errors",
@@ -2102,7 +2600,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "require_secure_transport"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_require_secure_transport"
+        }
+      ]
     },
     {
       "name": "mysql.var.rpl_semi_sync_master_enabled",
@@ -2117,7 +2621,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "rpl_semi_sync_master_enabled"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_rpl_semi_sync_master_enabled"
+        }
+      ]
     },
     {
       "name": "mysql.var.rpl_semi_sync_master_timeout",
@@ -2133,7 +2643,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "rpl_semi_sync_master_timeout"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_rpl_semi_sync_master_timeout"
+        }
+      ]
     },
     {
       "name": "mysql.var.secure_file_priv",
@@ -2164,7 +2680,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "server_id"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_server_id"
+        }
+      ]
     },
     {
       "name": "mysql.var.server_uuid",
@@ -2197,7 +2719,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "skip_name_resolve"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_skip_name_resolve"
+        }
+      ]
     },
     {
       "name": "mysql.var.slave_parallel_workers",
@@ -2214,7 +2742,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "slave_parallel_workers"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_slave_parallel_workers"
+        }
+      ]
     },
     {
       "name": "mysql.var.slow_query_log",
@@ -2229,7 +2763,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "slow_query_log"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_slow_query_log"
+        }
+      ]
     },
     {
       "name": "mysql.var.slow_query_log_file",
@@ -2277,7 +2817,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "sort_buffer_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_sort_buffer_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.sql_mode",
@@ -2310,7 +2856,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "sql_require_primary_key"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_sql_require_primary_key"
+        }
+      ]
     },
     {
       "name": "mysql.var.super_read_only",
@@ -2325,7 +2877,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "super_read_only"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_super_read_only"
+        }
+      ]
     },
     {
       "name": "mysql.var.sync_binlog",
@@ -2342,7 +2900,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "sync_binlog"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_sync_binlog"
+        }
+      ]
     },
     {
       "name": "mysql.var.table_definition_cache",
@@ -2358,7 +2922,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "table_definition_cache"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_table_definition_cache"
+        }
+      ]
     },
     {
       "name": "mysql.var.table_open_cache",
@@ -2375,7 +2945,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "table_open_cache"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_table_open_cache"
+        }
+      ]
     },
     {
       "name": "mysql.var.temptable_max_ram",
@@ -2393,7 +2969,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "temptable_max_ram"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_temptable_max_ram"
+        }
+      ]
     },
     {
       "name": "mysql.var.thread_cache_size",
@@ -2410,7 +2992,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "thread_cache_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_thread_cache_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.thread_handling",
@@ -2453,7 +3041,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "thread_pool_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_thread_pool_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.thread_stack",
@@ -2471,7 +3065,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "thread_stack"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_thread_stack"
+        }
+      ]
     },
     {
       "name": "mysql.var.tls_version",
@@ -2504,7 +3104,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "tmp_table_size"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_tmp_table_size"
+        }
+      ]
     },
     {
       "name": "mysql.var.tmpdir",
@@ -2564,7 +3170,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "unique_checks"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_unique_checks"
+        }
+      ]
     },
     {
       "name": "mysql.var.version",
@@ -2580,7 +3192,14 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "version"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_version_info",
+          "value_label": "version"
+        }
+      ]
     },
     {
       "name": "mysql.var.version_comment",
@@ -2596,7 +3215,14 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "version_comment"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_version_info",
+          "value_label": "version_comment"
+        }
+      ]
     },
     {
       "name": "mysql.var.version_compile_os",
@@ -2627,7 +3253,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "wait_timeout"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_wait_timeout"
+        }
+      ]
     },
     {
       "name": "mysql.var.wsrep_applier_threads",
@@ -2644,7 +3276,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "wsrep_applier_threads"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_wsrep_applier_threads"
+        }
+      ]
     },
     {
       "name": "mysql.var.wsrep_cluster_address",
@@ -2740,7 +3378,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "wsrep_on"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_wsrep_on"
+        }
+      ]
     },
     {
       "name": "mysql.var.wsrep_provider",
@@ -2774,7 +3418,15 @@
         "file": "*-variables",
         "pattern": "^wsrep_provider\\t\\S*libgalera\\S*",
         "true_match": "."
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_wsrep_cluster_size",
+          "agg": "count",
+          "default": "false"
+        }
+      ]
     },
     {
       "name": "mysql.var.wsrep_provider_options",
@@ -2807,7 +3459,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "wsrep_retry_autocommit"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_wsrep_retry_autocommit"
+        }
+      ]
     },
     {
       "name": "mysql.var.wsrep_slave_threads",
@@ -2825,7 +3483,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "wsrep_slave_threads"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_wsrep_slave_threads"
+        }
+      ]
     },
     {
       "name": "mysql.var.wsrep_sst_donor",
@@ -2887,7 +3551,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "wsrep_sync_wait"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_wsrep_sync_wait"
+        }
+      ]
     },
     {
       "name": "mysql.var.relay_log_recovery",
@@ -2903,7 +3573,13 @@
         "file": "*-variables",
         "sep": "tab",
         "key": "relay_log_recovery"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_relay_log_recovery"
+        }
+      ]
     }
   ]
 }

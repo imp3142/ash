@@ -64,7 +64,7 @@ func analyseCaptures(o *options, caps []archive.Capture) (*problem, error) {
 		if len(caps) > 1 {
 			fmt.Fprintf(os.Stderr, "analysing %s...\n", c.Name)
 		}
-		p, err := analyse(o, c.Dir)
+		p, err := analyse(o, c.Dir, c.Service)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", c.Name, err)
 		}

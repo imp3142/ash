@@ -11,7 +11,7 @@ import (
 var knownKinds = map[string]bool{
 	"kv": true, "ts_kv": true, "columnar": true, "boxtable": true,
 	"record": true, "regex": true, "section_kv": true, "file_state": true,
-	"expr": true,
+	"expr": true, "vm": true,
 }
 
 var refRe = regexp.MustCompile(`\{([^}]+)\}`)
@@ -24,11 +24,11 @@ func Validate(reg *feature.Registry) []string {
 	bad := func(r *feature.Rule, f string, a ...any) {
 		out = append(out, fmt.Sprintf("%s [%s]: %s", r.Name, r.Pack, fmt.Sprintf(f, a...)))
 	}
-	for _, r := range reg.Rules() {
-		s := &r.Source
+	var check func(r *feature.Rule, s *feature.Source)
+	check = func(r *feature.Rule, s *feature.Source) {
 		if !knownKinds[s.Kind] {
 			bad(r, "unknown source kind %q", s.Kind)
-			continue
+			return
 		}
 		if s.Kind == "expr" {
 			if strings.TrimSpace(s.Expr) == "" {
@@ -44,9 +44,9 @@ func Validate(reg *feature.Registry) []string {
 					bad(r, "expression references unknown feature %q", ref)
 				}
 			}
-			continue
+			return
 		}
-		if s.File == "" {
+		if s.File == "" && s.Kind != "vm" {
 			bad(r, "kind %q needs a \"file\"", s.Kind)
 		}
 		if s.RegionUntil != "" && s.RegionFrom == "" {
@@ -59,7 +59,7 @@ func Validate(reg *feature.Registry) []string {
 			"true_match": s.TrueMatch,
 		} {
 			if pat == "" {
-				continue
+				return
 			}
 			if _, err := regexp.Compile(pat); err != nil {
 				bad(r, "%s: %v", name, err)
@@ -119,6 +119,34 @@ func Validate(reg *feature.Registry) []string {
 			if s.Label == "" {
 				bad(r, "kind section_kv needs a \"label\"")
 			}
+		}
+		if s.Kind == "vm" {
+			if s.Metric == "" {
+				bad(r, "kind vm needs a \"metric\"")
+			}
+			for k, v := range s.Labels {
+				if _, err := regexp.Compile("^(?:" + v + ")$"); err != nil {
+					bad(r, "label %q: %v", k, err)
+				}
+			}
+			switch s.Agg {
+			case "", "sum", "avg", "max", "min", "count":
+			default:
+				bad(r, "kind vm has no aggregate %q", s.Agg)
+			}
+			if s.Per != nil {
+				if s.Per.Kind != "vm" {
+					bad(r, "per must be a vm source, not %q", s.Per.Kind)
+				} else {
+					check(r, s.Per)
+				}
+			}
+		}
+	}
+	for _, r := range reg.Rules() {
+		check(r, &r.Source)
+		for i := range r.Sources {
+			check(r, &r.Sources[i])
 		}
 		if r.Type == feature.TypeEnum && r.Enum != nil && r.Enum.Name == "" {
 			bad(r, "enum feature without an enum name")

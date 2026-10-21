@@ -28,6 +28,48 @@ features nobody declares.
 | `bulk`    | no  | Skip unless explicitly selected. Used by wildcard rules that would otherwise emit hundreds of series. |
 | `counter` | no  | Documents that the raw value is a monotonic counter and the interesting quantity is its derivative (`.slope`). |
 | `source`  | yes | The extraction recipe. |
+| `sources` | no  | Alternative recipes, tried in order when `source` yields nothing: the same quantity read from another kind of capture, such as a PMM dump. Classifiers never know which one answered. |
+
+### One feature, several inputs
+
+A feature is a quantity, not a file format. `mysql.status.Threads_running` is
+read from `mysqladmin` in a pt-stalk capture and from
+`mysql_global_status_threads_running` in a PMM dump. Everything above the
+feature layer -- classifiers, clusters, obvious actions -- is the same for
+both:
+
+```json
+{ "name": "mysql.status.Threads_running", "type": "timeseries",
+  "source":  { "kind": "boxtable", "file": "*-mysqladmin", "key": "Threads_running" },
+  "sources": [{ "kind": "vm", "metric": "mysql_global_status_threads_running" }] }
+```
+
+Write an alternative in the unit the primary produces. node_exporter counts
+seconds and bytes where pt-stalk's sources count jiffies, milliseconds,
+kilobytes and sectors, so the `vm` source carries the `scale`. A quantity a
+capture type cannot provide (THP, sysctl, dmesg on PMM) gets no alternative and
+stays missing there, which every classifier already handles.
+| `sources` | no  | Alternative recipes, tried in order when `source` yields nothing: the same quantity read from another kind of capture, such as a PMM dump. Classifiers never know which one answered. |
+
+### One feature, several inputs
+
+A feature is a quantity, not a file format. `mysql.status.Threads_running` is
+read from `mysqladmin` in a pt-stalk capture and from
+`mysql_global_status_threads_running` in a PMM dump, and everything above the
+feature layer -- classifiers, clusters, obvious actions -- is the same for
+both:
+
+```json
+{ "name": "mysql.status.Threads_running", "type": "timeseries",
+  "source":  { "kind": "boxtable", "file": "*-mysqladmin", "key": "Threads_running" },
+  "sources": [{ "kind": "vm", "metric": "mysql_global_status_threads_running" }] }
+```
+
+Write an alternative in the unit the primary produces. node_exporter counts
+seconds and bytes where pt-stalk's sources count jiffies, milliseconds,
+kilobytes and sectors, so the `vm` source carries the `scale`. A quantity a
+capture type cannot provide (THP, sysctl, dmesg on PMM) gets no alternative and
+stays missing there, which every classifier already handles.
 
 ## The five feature types
 
@@ -212,6 +254,78 @@ Guard divisions with `max(0.001, …)` or `div(a, b, fallback)`.
 { "kind": "expr",
   "expr": "corr({os.cpu.iowait_pct}, {mysql.status.Threads_running})" }
 ```
+
+When both series carry distinct timestamps, arithmetic and correlation pair
+their samples by **time**. The result follows the coarser series: each of its
+samples is matched with the nearest sample of the finer one, within half a
+coarse step. A 1 s series against a 5 s one gives the 5 s timeline, and nothing
+is invented between samples or across a gap. Series without timestamps pair by
+position, and so do series whose snapshots share one, such as the two
+`innodbstatus` captures of a pt-stalk iteration.
+
+Arithmetic and correlation between two series pair samples by **time** when
+both carry distinct timestamps: the result follows the coarser series, each of
+its samples matched with the nearest sample of the finer one within half a
+coarse step. A 1 s series against a 5 s one gives the 5 s timeline, and
+nothing is invented between samples or across a gap. Series without
+timestamps, or whose snapshots share one (the two `innodbstatus` captures of a
+pt-stalk iteration), pair by position.
+
+### `vm` — a PMM dump's VictoriaMetrics series
+`metric`, `labels`, `instance_label`, `rate`, `agg`, `per`, `reduce`, `value_label`
+
+| field | meaning |
+|---|---|
+| `metric` | The series name, e.g. `node_cpu_seconds_total`. |
+| `labels` | Filters, label → regular expression (anchored): `{"mode": "iowait"}`, `{"fstype": "ext4\|xfs"}`. |
+| `instance_label` | One instance per value of this label: `device`, `cpu`, `mountpoint`. |
+| `rate` | Turn each counter into a per-second rate (resets skipped) before anything else. |
+| `agg` | Combine the series of one instance by timestamp: `sum` (default), `avg`, `max`, `min`, `count`. |
+| `per` | Divide by another `vm` source's value at the same instance and time: await = read time ÷ reads. |
+| `reduce` | Collapse the instances after `per`: the fullest filesystem is a ratio per mount first, a minimum of free space second. |
+| `value_label` | Read a label as the value, for info-style metrics: `mysql_version_info` → `version`. |
+| `default` | As for other kinds: the value when no series matches ("no replica series" means "not a replica"). |
+
+```json
+{ "kind": "vm", "metric": "node_disk_read_time_seconds_total", "instance_label": "device",
+  "rate": true, "scale": 1000,
+  "per": { "kind": "vm", "metric": "node_disk_reads_completed_total", "instance_label": "device", "rate": true } }
+```
+
+A dump is read once per capture, keeping only the metrics some `vm` source
+names, and only the series of the capture's MySQL service and of the node it
+runs on. Every sample keeps its timestamp. PMM scrapes at several resolutions
+(1 s, 5 s, 60 s) and its exporters at different instants, so `per` -- like any
+expression combining two series -- pairs samples by time, not by position (see
+`expr`).
+
+### `vm` — a PMM dump's VictoriaMetrics series
+`metric`, `labels`, `instance_label`, `rate`, `agg`, `per`, `reduce`, `value_label`
+
+| field | meaning |
+|---|---|
+| `metric` | The series name, e.g. `node_cpu_seconds_total`. |
+| `labels` | Filters, label → anchored regular expression: `{"mode": "iowait"}`. |
+| `instance_label` | One instance per value of this label: `device`, `cpu`, `mountpoint`. |
+| `rate` | Turn each counter into a per-second rate (resets skipped) before anything else. |
+| `agg` | Combine the series of one instance by timestamp: `sum` (default), `avg`, `max`, `min`, `count`. |
+| `per` | Divide by another `vm` source at the same instance and time: await = read time ÷ reads. |
+| `reduce` | Collapse the instances after `per`: the fullest filesystem is a ratio per mount first, the least free share second. |
+| `value_label` | Read a label as the value, for info-style metrics: `mysql_version_info` → `version`. |
+| `default` | As for other kinds: the value when no series matches ("no replica series" means "not a replica"). |
+
+```json
+{ "kind": "vm", "metric": "node_disk_read_time_seconds_total", "instance_label": "device",
+  "rate": true, "scale": 1000,
+  "per": { "kind": "vm", "metric": "node_disk_reads_completed_total", "instance_label": "device", "rate": true } }
+```
+
+A dump is read once per capture. Only the metrics some `vm` source names are
+kept, and only the series of the capture's MySQL service and of the node it
+runs on. Every sample keeps its own timestamp. PMM scrapes at several
+resolutions (1 s, 5 s, 60 s), and its exporters at different instants. So
+`per`, like any expression combining two series, pairs samples by time rather
+than by position (see `expr`).
 
 ## Post-processing (any kind)
 

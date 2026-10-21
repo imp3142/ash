@@ -112,8 +112,9 @@ type options struct {
 	// the web interface
 	listen string
 
-	// archives
+	// archives and PMM dumps
 	unpackDir string
+	service   string
 }
 
 func run(args []string) error {
@@ -184,6 +185,7 @@ func run(args []string) error {
 	fl.IntVar(&o.maxTokens, "max-tokens", 0, "ask/solve: cap the reply length (default 16000)")
 	fl.IntVar(&o.timeout, "timeout", 0, "ask/solve: per-request timeout in seconds (default 600)")
 	fl.StringVar(&o.listen, "listen", "127.0.0.1:8347", "serve: address the web interface listens on")
+	fl.StringVar(&o.service, "service", "", "extract/classify/info: the MySQL service to read from a pmm-dump that holds several")
 	fl.StringVar(&o.unpackDir, "unpack-dir", "", "where archives are unpacked, once per content (default: the user cache directory)")
 	if err := fl.Parse(args[1:]); err != nil {
 		return err
@@ -646,7 +648,7 @@ func cmdValidate(o *options) error {
 	// Expression syntax is checked against a resolver when a collection is
 	// available; without one, only the references are linted.
 	var res *derive.Resolver
-	if c, cerr := extract.Open(o.dir); cerr == nil {
+	if c, cerr := extract.OpenCapture(o.dir, o.service); cerr == nil {
 		eng := extract.NewEngine(c, reg)
 		res = derive.Install(eng)
 		classify.NewEngine(res, cls)
@@ -724,7 +726,7 @@ func cmdValidate(o *options) error {
 }
 
 func cmdInfo(o *options) error {
-	c, err := extract.Open(o.dir)
+	c, err := extract.OpenCapture(o.dir, o.service)
 	if err != nil {
 		return err
 	}
@@ -759,7 +761,7 @@ func cmdExtract(o *options, args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := extract.Open(o.dir)
+	c, err := extract.OpenCapture(o.dir, o.service)
 	if err != nil {
 		return err
 	}
@@ -1054,7 +1056,7 @@ func cmdClassify(o *options, args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := extract.Open(o.dir)
+	c, err := extract.OpenCapture(o.dir, o.service)
 	if err != nil {
 		return err
 	}
@@ -1403,7 +1405,7 @@ func storeOne(db *store.Store, o *options, feats *feature.Registry, cls *classif
 	cp archive.Capture, ticket string) (*store.Result, error) {
 
 	dir := cp.Dir
-	collID, err := store.CollectionID(dir)
+	collID, err := store.CaptureID(dir, cp.Service)
 	if err != nil {
 		return nil, err
 	}
@@ -1414,7 +1416,7 @@ func storeOne(db *store.Store, o *options, feats *feature.Registry, cls *classif
 			return &store.Result{RunID: id, Skipped: true}, nil
 		}
 	}
-	c, err := extract.Open(dir)
+	c, err := extract.OpenCapture(dir, cp.Service)
 	if err != nil {
 		return nil, err
 	}
@@ -2086,7 +2088,8 @@ type problem struct {
 }
 
 // analyse runs stages #1 to #3 over a directory.
-func analyse(o *options, dir string) (*problem, error) {
+// service picks the MySQL service of a pmm-dump; it is ignored for pt-stalk.
+func analyse(o *options, dir, service string) (*problem, error) {
 	feats, err := loadRegistry(o)
 	if err != nil {
 		return nil, err
@@ -2103,7 +2106,7 @@ func analyse(o *options, dir string) (*problem, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := extract.Open(dir)
+	c, err := extract.OpenCapture(dir, service)
 	if err != nil {
 		return nil, err
 	}

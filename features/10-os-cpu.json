@@ -91,7 +91,25 @@
         "time": "clock",
         "row_key_field": 0,
         "row_key": "all"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "idle"
+          },
+          "rate": true,
+          "agg": "sum",
+          "scale": 100,
+          "per": {
+            "kind": "vm",
+            "metric": "node_cpu_seconds_total",
+            "rate": true,
+            "agg": "sum"
+          }
+        }
+      ]
     },
     {
       "name": "os.cpu.iowait_pct",
@@ -110,7 +128,25 @@
         "time": "clock",
         "row_key_field": 0,
         "row_key": "all"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "iowait"
+          },
+          "rate": true,
+          "agg": "sum",
+          "scale": 100,
+          "per": {
+            "kind": "vm",
+            "metric": "node_cpu_seconds_total",
+            "rate": true,
+            "agg": "sum"
+          }
+        }
+      ]
     },
     {
       "name": "os.cpu.irq_pct",
@@ -150,7 +186,18 @@
         "row_key_field": 0,
         "row_key": "cpu",
         "field": 4
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "idle"
+          },
+          "scale": 100,
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.cpu.jiffies_iowait",
@@ -171,7 +218,18 @@
         "row_key_field": 0,
         "row_key": "cpu",
         "field": 5
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "iowait"
+          },
+          "scale": 100,
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.cpu.jiffies_irq",
@@ -192,7 +250,18 @@
         "row_key_field": 0,
         "row_key": "cpu",
         "field": 6
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "irq"
+          },
+          "scale": 100,
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.cpu.jiffies_nice",
@@ -213,7 +282,18 @@
         "row_key_field": 0,
         "row_key": "cpu",
         "field": 2
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "nice"
+          },
+          "scale": 100,
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.cpu.jiffies_softirq",
@@ -234,7 +314,18 @@
         "row_key_field": 0,
         "row_key": "cpu",
         "field": 7
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "softirq"
+          },
+          "scale": 100,
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.cpu.jiffies_steal",
@@ -255,7 +346,18 @@
         "row_key_field": 0,
         "row_key": "cpu",
         "field": 8
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "steal"
+          },
+          "scale": 100,
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.cpu.jiffies_system",
@@ -276,7 +378,18 @@
         "row_key_field": 0,
         "row_key": "cpu",
         "field": 3
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "system"
+          },
+          "scale": 100,
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.cpu.jiffies_user",
@@ -297,7 +410,18 @@
         "row_key_field": 0,
         "row_key": "cpu",
         "field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "user"
+          },
+          "scale": 100,
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.cpu.nice_pct",
@@ -337,7 +461,26 @@
         "row_key": "*",
         "field": 10,
         "skip": "\\ball\\b"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "idle"
+          },
+          "rate": true,
+          "instance_label": "cpu",
+          "scale": 100,
+          "per": {
+            "kind": "vm",
+            "metric": "node_cpu_seconds_total",
+            "rate": true,
+            "instance_label": "cpu",
+            "agg": "sum"
+          }
+        }
+      ]
     },
     {
       "name": "os.cpu.percpu_iowait_pct",
@@ -377,7 +520,25 @@
         "time": "clock",
         "row_key_field": 0,
         "row_key": "all"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "softirq"
+          },
+          "rate": true,
+          "agg": "sum",
+          "scale": 100,
+          "per": {
+            "kind": "vm",
+            "metric": "node_cpu_seconds_total",
+            "rate": true,
+            "agg": "sum"
+          }
+        }
+      ]
     },
     {
       "name": "os.cpu.steal_pct",
@@ -396,7 +557,25 @@
         "time": "clock",
         "row_key_field": 0,
         "row_key": "all"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "steal"
+          },
+          "rate": true,
+          "agg": "sum",
+          "scale": 100,
+          "per": {
+            "kind": "vm",
+            "metric": "node_cpu_seconds_total",
+            "rate": true,
+            "agg": "sum"
+          }
+        }
+      ]
     },
     {
       "name": "os.cpu.sys_pct",
@@ -415,7 +594,25 @@
         "time": "clock",
         "row_key_field": 0,
         "row_key": "all"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "system"
+          },
+          "rate": true,
+          "agg": "sum",
+          "scale": 100,
+          "per": {
+            "kind": "vm",
+            "metric": "node_cpu_seconds_total",
+            "rate": true,
+            "agg": "sum"
+          }
+        }
+      ]
     },
     {
       "name": "os.cpu.usr_pct",
@@ -434,7 +631,25 @@
         "time": "clock",
         "row_key_field": 0,
         "row_key": "all"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_cpu_seconds_total",
+          "labels": {
+            "mode": "user"
+          },
+          "rate": true,
+          "agg": "sum",
+          "scale": 100,
+          "per": {
+            "kind": "vm",
+            "metric": "node_cpu_seconds_total",
+            "rate": true,
+            "agg": "sum"
+          }
+        }
+      ]
     },
     {
       "name": "os.cpu.window_idle_pct",
@@ -471,7 +686,13 @@
         "file": "*-top",
         "pattern": "load average:\\s*([\\d.,]+),\\s*([\\d.,]+),\\s*([\\d.,]+)",
         "group": 3
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_load15"
+        }
+      ]
     },
     {
       "name": "os.load.1m",
@@ -489,7 +710,13 @@
         "file": "*-top",
         "pattern": "load average:\\s*([\\d.,]+),\\s*([\\d.,]+),\\s*([\\d.,]+)",
         "group": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_load1"
+        }
+      ]
     },
     {
       "name": "os.load.5m",
@@ -728,7 +955,13 @@
         "file": "*-procstat",
         "key": "ctxt",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_context_switches_total"
+        }
+      ]
     },
     {
       "name": "os.sched.forks",
@@ -765,7 +998,13 @@
         "file": "*-procstat",
         "key": "intr",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_intr_total"
+        }
+      ]
     },
     {
       "name": "os.sched.procs_blocked",
@@ -783,7 +1022,13 @@
         "file": "*-procstat",
         "key": "procs_blocked",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_procs_blocked"
+        }
+      ]
     },
     {
       "name": "os.sched.procs_running",
@@ -800,7 +1045,13 @@
         "file": "*-procstat",
         "key": "procs_running",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_procs_running"
+        }
+      ]
     },
     {
       "name": "os.uptime_human",
@@ -1070,7 +1321,13 @@
         "time": "row",
         "require": "^\\s*\\d+\\s",
         "skip_first": true
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_procs_running"
+        }
+      ]
     },
     {
       "name": "os.vmstat.swap_in",
@@ -1089,7 +1346,15 @@
         "time": "row",
         "require": "^\\s*\\d+\\s",
         "skip_first": true
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pswpin",
+          "rate": true,
+          "scale": 4
+        }
+      ]
     },
     {
       "name": "os.vmstat.swap_out",
@@ -1108,7 +1373,15 @@
         "time": "row",
         "require": "^\\s*\\d+\\s",
         "skip_first": true
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pswpout",
+          "rate": true,
+          "scale": 4
+        }
+      ]
     },
     {
       "name": "os.vmstat.swap_used",

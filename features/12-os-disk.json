@@ -66,7 +66,22 @@
         "skip_first": true,
         "row_key_field": 0,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_flush_requests_time_seconds_total",
+          "instance_label": "device",
+          "rate": true,
+          "scale": 1000,
+          "per": {
+            "kind": "vm",
+            "metric": "node_disk_flush_requests_total",
+            "instance_label": "device",
+            "rate": true
+          }
+        }
+      ]
     },
     {
       "name": "os.disk.flushes_per_s",
@@ -132,7 +147,15 @@
         "skip_first": true,
         "row_key_field": 0,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_io_time_weighted_seconds_total",
+          "instance_label": "device",
+          "rate": true
+        }
+      ]
     },
     {
       "name": "os.disk.read_await_ms",
@@ -155,7 +178,22 @@
         "skip_first": true,
         "row_key_field": 0,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_read_time_seconds_total",
+          "instance_label": "device",
+          "rate": true,
+          "scale": 1000,
+          "per": {
+            "kind": "vm",
+            "metric": "node_disk_reads_completed_total",
+            "instance_label": "device",
+            "rate": true
+          }
+        }
+      ]
     },
     {
       "name": "os.disk.read_kb_per_s",
@@ -241,7 +279,22 @@
         "skip_first": true,
         "row_key_field": 0,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_read_bytes_total",
+          "instance_label": "device",
+          "rate": true,
+          "scale": 0.0009765625,
+          "per": {
+            "kind": "vm",
+            "metric": "node_disk_reads_completed_total",
+            "instance_label": "device",
+            "rate": true
+          }
+        }
+      ]
     },
     {
       "name": "os.disk.reads_per_s",
@@ -263,7 +316,15 @@
         "skip_first": true,
         "row_key_field": 0,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_reads_completed_total",
+          "instance_label": "device",
+          "rate": true
+        }
+      ]
     },
     {
       "name": "os.disk.total_io_ms",
@@ -284,7 +345,18 @@
         "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|dm-\\d+|md\\d+)\\s",
         "agg": "sum",
         "field": 12
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_io_time_seconds_total",
+          "labels": {
+            "device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"
+          },
+          "agg": "sum",
+          "scale": 1000
+        }
+      ]
     },
     {
       "name": "os.disk.total_ios_in_flight",
@@ -325,7 +397,18 @@
         "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|dm-\\d+|md\\d+)\\s",
         "agg": "sum",
         "field": 5
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_read_bytes_total",
+          "labels": {
+            "device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"
+          },
+          "agg": "sum",
+          "scale": 0.001953125
+        }
+      ]
     },
     {
       "name": "os.disk.total_sectors_written",
@@ -346,7 +429,18 @@
         "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|dm-\\d+|md\\d+)\\s",
         "agg": "sum",
         "field": 9
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_written_bytes_total",
+          "labels": {
+            "device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"
+          },
+          "agg": "sum",
+          "scale": 0.001953125
+        }
+      ]
     },
     {
       "name": "os.disk.total_weighted_io_ms",
@@ -389,7 +483,16 @@
         "skip_first": true,
         "row_key_field": 0,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_io_time_seconds_total",
+          "instance_label": "device",
+          "rate": true,
+          "scale": 100
+        }
+      ]
     },
     {
       "name": "os.disk.window_read_kb_per_s",
@@ -476,7 +579,22 @@
         "skip_first": true,
         "row_key_field": 0,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_write_time_seconds_total",
+          "instance_label": "device",
+          "rate": true,
+          "scale": 1000,
+          "per": {
+            "kind": "vm",
+            "metric": "node_disk_writes_completed_total",
+            "instance_label": "device",
+            "rate": true
+          }
+        }
+      ]
     },
     {
       "name": "os.disk.write_kb_per_s",
@@ -562,7 +680,22 @@
         "skip_first": true,
         "row_key_field": 0,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_written_bytes_total",
+          "instance_label": "device",
+          "rate": true,
+          "scale": 0.0009765625,
+          "per": {
+            "kind": "vm",
+            "metric": "node_disk_writes_completed_total",
+            "instance_label": "device",
+            "rate": true
+          }
+        }
+      ]
     },
     {
       "name": "os.disk.writes_per_s",
@@ -584,7 +717,15 @@
         "skip_first": true,
         "row_key_field": 0,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_writes_completed_total",
+          "instance_label": "device",
+          "rate": true
+        }
+      ]
     },
     {
       "name": "os.diskstats.io_ms",
@@ -604,7 +745,15 @@
         "time": "ts_line",
         "row_key_field": 2,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_io_time_seconds_total",
+          "instance_label": "device",
+          "scale": 1000
+        }
+      ]
     },
     {
       "name": "os.diskstats.ios_in_flight",
@@ -743,7 +892,15 @@
         "time": "ts_line",
         "row_key_field": 2,
         "row_key": "*"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_disk_io_time_weighted_seconds_total",
+          "instance_label": "device",
+          "scale": 1000
+        }
+      ]
     },
     {
       "name": "os.diskstats.write_ms",
@@ -1114,7 +1271,28 @@
         "require": "^/dev/",
         "agg": "max",
         "field": -2
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_filesystem_avail_bytes",
+          "labels": {
+            "fstype": "ext[234]|xfs|btrfs|zfs|jfs|reiserfs"
+          },
+          "instance_label": "mountpoint",
+          "per": {
+            "kind": "vm",
+            "metric": "node_filesystem_size_bytes",
+            "labels": {
+              "fstype": "ext[234]|xfs|btrfs|zfs|jfs|reiserfs"
+            },
+            "instance_label": "mountpoint"
+          },
+          "reduce": "min",
+          "scale": -100,
+          "offset": 100
+        }
+      ]
     },
     {
       "name": "os.fs.size_kb",

@@ -160,7 +160,13 @@
         "sep": "netstat",
         "section": "^Tcp$",
         "key": "passive connection* openings"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_Tcp_PassiveOpens"
+        }
+      ]
     },
     {
       "name": "os.net.failed_connect_attempts",
@@ -258,7 +264,13 @@
         "sep": "netstat",
         "section": "^Tcp$",
         "key": "segments sent out"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_Tcp_OutSegs"
+        }
+      ]
     },
     {
       "name": "os.net.segs_retransmitted",
@@ -278,7 +290,13 @@
         "sep": "netstat",
         "section": "^Tcp$",
         "key": "segments retransmitted"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_Tcp_RetransSegs"
+        }
+      ]
     },
     {
       "name": "os.net.bad_segments",
@@ -378,7 +396,13 @@
         "sep": "netstat",
         "section": "^Udp$",
         "key": "receive buffer errors"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_Udp_RcvbufErrors"
+        }
+      ]
     },
     {
       "name": "os.net.udp_sndbuf_errors",
@@ -498,7 +522,13 @@
         "sep": "netstat",
         "section": "^TcpExt$",
         "key": "packets pruned from receive queue because of socket buffer overrun"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_TcpExt_PruneCalled"
+        }
+      ]
     },
     {
       "name": "os.net.tcp_timewait_fast",
@@ -578,7 +608,13 @@
         "sep": "netstat",
         "section": "^IpExt$",
         "key": "InOctets"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_IpExt_InOctets"
+        }
+      ]
     },
     {
       "name": "os.net.out_octets",
@@ -598,7 +634,13 @@
         "sep": "netstat",
         "section": "^IpExt$",
         "key": "OutOctets"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_IpExt_OutOctets"
+        }
+      ]
     },
     {
       "name": "os.net.in_csum_errors",
@@ -618,7 +660,13 @@
         "sep": "netstat",
         "section": "^IpExt$",
         "key": "InCsumErrors"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_Tcp_InCsumErrors"
+        }
+      ]
     },
     {
       "name": "os.net.tcp_listen_overflows",
@@ -639,7 +687,13 @@
         "section": "^TcpExt$",
         "key": "times the listen queue of a socket overflowed",
         "default": "0"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_TcpExt_ListenOverflows"
+        }
+      ]
     },
     {
       "name": "os.net.tcp_listen_drops",
@@ -681,7 +735,13 @@
         "section": "^TcpExt$",
         "key": "TCPSynCookiesSent",
         "default": "0"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_netstat_TcpExt_SyncookiesSent"
+        }
+      ]
     },
     {
       "name": "os.net.tcp_memory_pressure",
@@ -759,7 +819,13 @@
         "time": "ts_line",
         "agg": "count",
         "field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_sockstat_TCP_tw"
+        }
+      ]
     },
     {
       "name": "os.net.conn_close_wait",
@@ -912,7 +978,14 @@
         "agg": "sum",
         "field": 3,
         "require": "^\\s{2}\\S+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s*$"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_network_receive_errs_total",
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.net.interface_tx_errors",
@@ -930,7 +1003,14 @@
         "agg": "sum",
         "field": 6,
         "require": "^\\s{2}\\S+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s*$"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_network_transmit_errs_total",
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "os.net.interfaces",

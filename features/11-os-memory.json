@@ -19,7 +19,13 @@
         "key": "MemTotal",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_MemTotal_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.free_bytes",
@@ -37,7 +43,13 @@
         "key": "MemFree",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_MemFree_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.available_bytes",
@@ -56,7 +68,13 @@
         "key": "MemAvailable",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_MemAvailable_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.buffers_bytes",
@@ -74,7 +92,13 @@
         "key": "Buffers",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Buffers_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.cached_bytes",
@@ -92,7 +116,13 @@
         "key": "Cached",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Cached_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.swap_cached_bytes",
@@ -111,7 +141,13 @@
         "key": "SwapCached",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_SwapCached_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.active_bytes",
@@ -129,7 +165,13 @@
         "key": "Active",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Active_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.inactive_bytes",
@@ -147,7 +189,13 @@
         "key": "Inactive",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Inactive_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.active_anon_bytes",
@@ -165,7 +213,13 @@
         "key": "Active(anon)",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Active_anon_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.inactive_anon_bytes",
@@ -183,7 +237,13 @@
         "key": "Inactive(anon)",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Inactive_anon_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.active_file_bytes",
@@ -201,7 +261,13 @@
         "key": "Active(file)",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Active_file_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.inactive_file_bytes",
@@ -219,7 +285,13 @@
         "key": "Inactive(file)",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Inactive_file_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.unevictable_bytes",
@@ -237,7 +309,13 @@
         "key": "Unevictable",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Unevictable_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.mlocked_bytes",
@@ -255,7 +333,13 @@
         "key": "Mlocked",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Mlocked_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.swap_total_bytes",
@@ -275,7 +359,13 @@
         "key": "SwapTotal",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_SwapTotal_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.swap_free_bytes",
@@ -294,7 +384,13 @@
         "key": "SwapFree",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_SwapFree_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.dirty_bytes",
@@ -313,7 +409,13 @@
         "key": "Dirty",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Dirty_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.writeback_bytes",
@@ -332,7 +434,13 @@
         "key": "Writeback",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Writeback_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.anon_pages_bytes",
@@ -350,7 +458,13 @@
         "key": "AnonPages",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_AnonPages_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.mapped_bytes",
@@ -368,7 +482,13 @@
         "key": "Mapped",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Mapped_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.shmem_bytes",
@@ -386,7 +506,13 @@
         "key": "Shmem",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Shmem_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.slab_bytes",
@@ -405,7 +531,13 @@
         "key": "Slab",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Slab_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.slab_reclaimable_bytes",
@@ -424,7 +556,13 @@
         "key": "SReclaimable",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_SReclaimable_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.slab_unreclaimable_bytes",
@@ -443,7 +581,13 @@
         "key": "SUnreclaim",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_SUnreclaim_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.kernel_stack_bytes",
@@ -462,7 +606,13 @@
         "key": "KernelStack",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_KernelStack_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.page_tables_bytes",
@@ -481,7 +631,13 @@
         "key": "PageTables",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_PageTables_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.commit_limit_bytes",
@@ -500,7 +656,13 @@
         "key": "CommitLimit",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_CommitLimit_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.committed_as_bytes",
@@ -519,7 +681,13 @@
         "key": "Committed_AS",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Committed_AS_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.vmalloc_used_bytes",
@@ -538,7 +706,13 @@
         "key": "VmallocUsed",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_VmallocUsed_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.hardware_corrupted_bytes",
@@ -557,7 +731,13 @@
         "key": "HardwareCorrupted",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_HardwareCorrupted_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.anon_huge_pages_bytes",
@@ -576,7 +756,13 @@
         "key": "AnonHugePages",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_AnonHugePages_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.shmem_huge_pages_bytes",
@@ -595,7 +781,13 @@
         "key": "ShmemHugePages",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_ShmemHugePages_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.huge_pages_total",
@@ -613,7 +805,13 @@
         "key": "HugePages_Total",
         "value_field": 1,
         "scale": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_HugePages_Total"
+        }
+      ]
     },
     {
       "name": "os.mem.huge_pages_free",
@@ -631,7 +829,13 @@
         "key": "HugePages_Free",
         "value_field": 1,
         "scale": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_HugePages_Free"
+        }
+      ]
     },
     {
       "name": "os.mem.huge_pages_reserved",
@@ -649,7 +853,13 @@
         "key": "HugePages_Rsvd",
         "value_field": 1,
         "scale": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_HugePages_Rsvd"
+        }
+      ]
     },
     {
       "name": "os.mem.huge_page_size_bytes",
@@ -667,7 +877,13 @@
         "key": "Hugepagesize",
         "value_field": 1,
         "scale": 1024
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_memory_Hugepagesize_bytes"
+        }
+      ]
     },
     {
       "name": "os.mem.meminfo",
@@ -704,7 +920,13 @@
         "file": "*-procvmstat",
         "key": "pgpgin",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pgpgin"
+        }
+      ]
     },
     {
       "name": "os.mem.pages_out",
@@ -723,7 +945,13 @@
         "file": "*-procvmstat",
         "key": "pgpgout",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pgpgout"
+        }
+      ]
     },
     {
       "name": "os.mem.swap_pages_in",
@@ -743,7 +971,13 @@
         "file": "*-procvmstat",
         "key": "pswpin",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pswpin"
+        }
+      ]
     },
     {
       "name": "os.mem.swap_pages_out",
@@ -763,7 +997,13 @@
         "file": "*-procvmstat",
         "key": "pswpout",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pswpout"
+        }
+      ]
     },
     {
       "name": "os.mem.page_faults",
@@ -781,7 +1021,13 @@
         "file": "*-procvmstat",
         "key": "pgfault",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pgfault"
+        }
+      ]
     },
     {
       "name": "os.mem.major_page_faults",
@@ -801,7 +1047,13 @@
         "file": "*-procvmstat",
         "key": "pgmajfault",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pgmajfault"
+        }
+      ]
     },
     {
       "name": "os.mem.scan_kswapd",
@@ -820,7 +1072,13 @@
         "file": "*-procvmstat",
         "key": "pgscan_kswapd",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pgscan_kswapd"
+        }
+      ]
     },
     {
       "name": "os.mem.steal_kswapd",
@@ -839,7 +1097,13 @@
         "file": "*-procvmstat",
         "key": "pgsteal_kswapd",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pgsteal_kswapd"
+        }
+      ]
     },
     {
       "name": "os.mem.scan_direct",
@@ -859,7 +1123,13 @@
         "file": "*-procvmstat",
         "key": "pgscan_direct",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pgscan_direct"
+        }
+      ]
     },
     {
       "name": "os.mem.steal_direct",
@@ -879,7 +1149,13 @@
         "file": "*-procvmstat",
         "key": "pgsteal_direct",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_pgsteal_direct"
+        }
+      ]
     },
     {
       "name": "os.mem.compaction_stalls",
@@ -899,7 +1175,13 @@
         "file": "*-procvmstat",
         "key": "compact_stall",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_compact_stall"
+        }
+      ]
     },
     {
       "name": "os.mem.thp_fault_alloc",
@@ -918,7 +1200,13 @@
         "file": "*-procvmstat",
         "key": "thp_fault_alloc",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_thp_fault_alloc"
+        }
+      ]
     },
     {
       "name": "os.mem.thp_collapse_alloc",
@@ -937,7 +1225,13 @@
         "file": "*-procvmstat",
         "key": "thp_collapse_alloc",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_thp_collapse_alloc"
+        }
+      ]
     },
     {
       "name": "os.mem.oom_kills",
@@ -957,7 +1251,13 @@
         "file": "*-procvmstat",
         "key": "oom_kill",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_oom_kill"
+        }
+      ]
     },
     {
       "name": "os.mem.nr_dirty_pages",
@@ -974,7 +1274,13 @@
         "file": "*-procvmstat",
         "key": "nr_dirty",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_nr_dirty"
+        }
+      ]
     },
     {
       "name": "os.mem.nr_writeback_pages",
@@ -991,7 +1297,13 @@
         "file": "*-procvmstat",
         "key": "nr_writeback",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_nr_writeback"
+        }
+      ]
     },
     {
       "name": "os.mem.nr_free_pages",
@@ -1007,7 +1319,13 @@
         "file": "*-procvmstat",
         "key": "nr_free_pages",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_nr_free_pages"
+        }
+      ]
     },
     {
       "name": "os.mem.nr_mlock_pages",
@@ -1023,7 +1341,13 @@
         "file": "*-procvmstat",
         "key": "nr_mlock",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_nr_mlock"
+        }
+      ]
     },
     {
       "name": "os.mem.numa_hit",
@@ -1042,7 +1366,13 @@
         "file": "*-procvmstat",
         "key": "numa_hit",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_numa_hit"
+        }
+      ]
     },
     {
       "name": "os.mem.numa_miss",
@@ -1061,7 +1391,13 @@
         "file": "*-procvmstat",
         "key": "numa_miss",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_numa_miss"
+        }
+      ]
     },
     {
       "name": "os.mem.numa_foreign",
@@ -1079,7 +1415,13 @@
         "file": "*-procvmstat",
         "key": "numa_foreign",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_numa_foreign"
+        }
+      ]
     },
     {
       "name": "os.mem.workingset_refault_file",
@@ -1099,7 +1441,13 @@
         "file": "*-procvmstat",
         "key": "workingset_refault_file",
         "value_field": 1
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_workingset_refault_file"
+        }
+      ]
     },
     {
       "name": "os.mem.allocstalls",
@@ -1119,7 +1467,13 @@
         "key": "allocstall*",
         "value_field": 1,
         "instanced": true
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_vmstat_allocstall*"
+        }
+      ]
     },
     {
       "name": "os.mem.procvmstat",

@@ -16,7 +16,14 @@
         "kind": "record",
         "file": "*-processlist",
         "agg": "count"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_info_schema_processlist_threads",
+          "agg": "sum"
+        }
+      ]
     },
     {
       "name": "mysql.processlist.active_count",
@@ -63,7 +70,18 @@
             "value": "Sleep"
           }
         ]
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_info_schema_processlist_threads",
+          "labels": {
+            "command": "(?i)sleep"
+          },
+          "agg": "sum",
+          "default": "0"
+        }
+      ]
     },
     {
       "name": "mysql.processlist.max_time_s",
@@ -1516,7 +1534,15 @@
         "file": "*-[rs]*-status",
         "block": "(?i)REPLICA STATUS|SLAVE STATUS",
         "agg": "any"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_slave_status_slave_io_running",
+          "agg": "count",
+          "default": "false"
+        }
+      ]
     },
     {
       "name": "mysql.replication.seconds_behind",
@@ -1535,7 +1561,13 @@
         "block": "(?i)REPLICA STATUS|SLAVE STATUS",
         "agg": "max",
         "agg_field": "Seconds_Behind_Source"
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_slave_status_seconds_behind_master"
+        }
+      ]
     },
     {
       "name": "mysql.replication.seconds_behind_legacy",
@@ -1575,7 +1607,13 @@
             "value": "Yes"
           }
         ]
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_slave_status_slave_io_running"
+        }
+      ]
     },
     {
       "name": "mysql.replication.sql_running",
@@ -1597,7 +1635,13 @@
             "value": "Yes"
           }
         ]
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_slave_status_slave_sql_running"
+        }
+      ]
     },
     {
       "name": "mysql.replication.has_error",
@@ -1621,7 +1665,13 @@
             "value": "0"
           }
         ]
-      }
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_slave_status_last_errno"
+        }
+      ]
     },
     {
       "name": "mysql.replication.last_error",

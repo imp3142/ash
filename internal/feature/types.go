@@ -207,6 +207,21 @@ type Source struct {
 	// expr extractor (ratios, derivatives, correlations -- the ASH layer)
 	Expr string `json:"expr,omitempty"`
 
+	// vm extractor: a PMM dump's VictoriaMetrics series. Metric names the
+	// series; Labels filter them (label -> anchored regex); InstanceLabel
+	// makes one instance per label value (device, cpu, mountpoint); Rate
+	// turns each counter into a per-second rate before Agg combines the
+	// series of one instance by timestamp; Per divides by another vm
+	// source's value at the same instance and timestamp; ValueLabel reads a
+	// label as the value, for info-style metrics such as the version. Reduce
+	// (shared with columnar) collapses the instances after Per, by timestamp.
+	Metric        string            `json:"metric,omitempty"`
+	Labels        map[string]string `json:"labels,omitempty"`
+	InstanceLabel string            `json:"instance_label,omitempty"`
+	ValueLabel    string            `json:"value_label,omitempty"`
+	Rate          bool              `json:"rate,omitempty"`
+	Per           *Source           `json:"per,omitempty"`
+
 	// post-processing
 	Scale     float64  `json:"scale,omitempty"`
 	Offset    float64  `json:"offset,omitempty"`
@@ -224,6 +239,11 @@ type Rule struct {
 	Tags   []string `json:"tags,omitempty"`
 	Enum   *EnumDef `json:"enum,omitempty"`
 	Source Source   `json:"source"`
+	// Sources are alternatives tried in order when Source yields nothing: the
+	// same quantity read from another kind of capture, such as a PMM dump.
+	// Whatever reads the feature -- classifiers, clusters, actions -- never
+	// knows which source answered.
+	Sources []Source `json:"sources,omitempty"`
 	// Bulk rules (wildcard keys, thousands of series) are skipped unless the
 	// selector names them explicitly.
 	Bulk bool `json:"bulk,omitempty"`

@@ -81,7 +81,8 @@
       "counter": true,
       "doc": "Idle jiffies per CPU from /proc/stat, one instance per CPU. Because USER_HZ is 100, the .rate accessor of an instance is that CPU's idle percentage over the window.",
       "tags": ["os", "cpu", "procstat", "percpu"],
-      "source": { "kind": "columnar", "file": "*-procstat", "time": "ts_line", "require": "^cpu\\d+\\s", "row_key_field": 0, "row_key": "*", "field": 4 }
+      "source": { "kind": "columnar", "file": "*-procstat", "time": "ts_line", "require": "^cpu\\d+\\s", "row_key_field": 0, "row_key": "*", "field": 4 },
+      "sources": [{"kind": "vm", "metric": "node_cpu_seconds_total", "labels": {"mode": "idle"}, "scale": 100, "instance_label": "cpu"}]
     },
     {
       "name": "os.cpu.percpu_softirq_jiffies",
@@ -90,7 +91,8 @@
       "counter": true,
       "doc": "Softirq jiffies per CPU from /proc/stat. The .rate of an instance is that CPU's softirq percentage. Network receive processing runs on the CPU that took the interrupt, so one hot CPU here usually means one hot NIC queue.",
       "tags": ["os", "cpu", "procstat", "percpu", "net"],
-      "source": { "kind": "columnar", "file": "*-procstat", "time": "ts_line", "require": "^cpu\\d+\\s", "row_key_field": 0, "row_key": "*", "field": 7 }
+      "source": { "kind": "columnar", "file": "*-procstat", "time": "ts_line", "require": "^cpu\\d+\\s", "row_key_field": 0, "row_key": "*", "field": 7 },
+      "sources": [{"kind": "vm", "metric": "node_cpu_seconds_total", "labels": {"mode": "softirq"}, "scale": 100, "instance_label": "cpu"}]
     },
     {
       "name": "os.cpu.proc_count",
@@ -258,7 +260,8 @@
       "counter": true,
       "doc": "Reads completed since boot, summed over whole disks only. Partitions, device-mapper and md devices are left out because each of their I/Os is also counted on the disk underneath.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 3 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 3 },
+      "sources": [{"kind": "vm", "metric": "node_disk_reads_completed_total", "labels": {"device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"}, "agg": "sum"}]
     },
     {
       "name": "os.disk.whole_read_ms",
@@ -267,7 +270,8 @@
       "counter": true,
       "doc": "Milliseconds spent on reads since boot, summed over whole disks.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 6 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 6 },
+      "sources": [{"kind": "vm", "metric": "node_disk_read_time_seconds_total", "labels": {"device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"}, "agg": "sum", "scale": 1000}]
     },
     {
       "name": "os.disk.whole_writes",
@@ -276,7 +280,8 @@
       "counter": true,
       "doc": "Writes completed since boot, summed over whole disks.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 7 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 7 },
+      "sources": [{"kind": "vm", "metric": "node_disk_writes_completed_total", "labels": {"device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"}, "agg": "sum"}]
     },
     {
       "name": "os.disk.whole_write_ms",
@@ -285,7 +290,8 @@
       "counter": true,
       "doc": "Milliseconds spent on writes since boot, summed over whole disks.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 10 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 10 },
+      "sources": [{"kind": "vm", "metric": "node_disk_write_time_seconds_total", "labels": {"device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"}, "agg": "sum", "scale": 1000}]
     },
     {
       "name": "os.disk.whole_sectors_read",
@@ -294,7 +300,8 @@
       "counter": true,
       "doc": "512-byte sectors read since boot, summed over whole disks. diskstats always counts in 512-byte units whatever the device's sector size.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 5 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 5 },
+      "sources": [{"kind": "vm", "metric": "node_disk_read_bytes_total", "labels": {"device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"}, "agg": "sum", "scale": 0.001953125}]
     },
     {
       "name": "os.disk.whole_sectors_written",
@@ -303,7 +310,8 @@
       "counter": true,
       "doc": "512-byte sectors written since boot, summed over whole disks.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 9 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 9 },
+      "sources": [{"kind": "vm", "metric": "node_disk_written_bytes_total", "labels": {"device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"}, "agg": "sum", "scale": 0.001953125}]
     },
     {
       "name": "os.disk.block_read_await_ms",
@@ -391,7 +399,8 @@
       "unit": "mounts",
       "doc": "Filesystems in df whose source is host:/path (NFS, CephFS, GlusterFS) or //server/share (CIFS/SMB). Counted from df, which every pt-stalk iteration captures, rather than from nfsiostat, which few hosts have installed.",
       "tags": ["os", "io", "nfs", "inventory"],
-      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^([^\\s/]+:\\S*|//\\S+)\\s+\\d+", "agg": "count", "field": -2 }
+      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^([^\\s/]+:\\S*|//\\S+)\\s+\\d+", "agg": "count", "field": -2 },
+      "sources": [{"kind": "vm", "metric": "node_filesystem_size_bytes", "labels": {"fstype": "nfs4?|cifs|smb3|ceph|fuse\\.glusterfs|glusterfs"}, "agg": "count", "default": "0"}]
     },
     {
       "name": "os.fs.network_max_used_pct",
@@ -399,7 +408,8 @@
       "unit": "percent",
       "doc": "Fullest network filesystem in df. The local-disk capacity check reads /dev/ devices only, and a datadir on NFS would otherwise never be checked.",
       "tags": ["os", "io", "nfs", "capacity"],
-      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^([^\\s/]+:\\S*|//\\S+)\\s+\\d+", "agg": "max", "field": -2 }
+      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^([^\\s/]+:\\S*|//\\S+)\\s+\\d+", "agg": "max", "field": -2 },
+      "sources": [{"kind": "vm", "metric": "node_filesystem_avail_bytes", "labels": {"fstype": "nfs4?|cifs|smb3|ceph|fuse\\.glusterfs|glusterfs"}, "instance_label": "mountpoint", "per": {"kind": "vm", "metric": "node_filesystem_size_bytes", "labels": {"fstype": "nfs4?|cifs|smb3|ceph|fuse\\.glusterfs|glusterfs"}, "instance_label": "mountpoint"}, "reduce": "min", "scale": -100, "offset": 100}]
     },
     {
       "name": "os.nfs.nconnect",
@@ -452,7 +462,8 @@
       "type": "bool",
       "doc": "large_pages: whether InnoDB asked for the buffer pool in static huge pages (hugetlbfs).",
       "tags": ["mysql", "config", "memory"],
-      "source": { "kind": "kv", "file": "*-variables", "sep": "tab", "key": "large_pages" }
+      "source": { "kind": "kv", "file": "*-variables", "sep": "tab", "key": "large_pages" },
+      "sources": [{"kind": "vm", "metric": "mysql_global_variables_large_pages"}]
     },
     {
       "name": "os.mem.hugetlb_bytes",
@@ -460,7 +471,8 @@
       "unit": "bytes",
       "doc": "Memory reserved for static huge pages of every size (meminfo Hugetlb, kernel 4.16 and later). This memory is gone from the rest of the system whether or not anything uses it.",
       "tags": ["os", "memory", "hugepages"],
-      "source": { "kind": "ts_kv", "file": "*-meminfo", "key": "Hugetlb", "value_field": 1, "scale": 1024 }
+      "source": { "kind": "ts_kv", "file": "*-meminfo", "key": "Hugetlb", "value_field": 1, "scale": 1024 },
+      "sources": [{"kind": "vm", "metric": "node_memory_Hugetlb_bytes"}]
     },
     {
       "name": "os.mem.huge_reserved_bytes",
@@ -644,7 +656,8 @@
       "counter": true,
       "doc": "Duplicate SACKs received: the peer telling us it got the same data twice, i.e. one of our retransmissions was unnecessary.",
       "tags": ["os", "net", "tcp"],
-      "source": { "kind": "ts_kv", "file": "*-netstat_s", "sep": "netstat", "section": "^TcpExt$", "key": "TCPDSACKRecv", "default": "0" }
+      "source": { "kind": "ts_kv", "file": "*-netstat_s", "sep": "netstat", "section": "^TcpExt$", "key": "TCPDSACKRecv", "default": "0" },
+      "sources": [{"kind": "vm", "metric": "node_netstat_TcpExt_TCPDSACKRecv"}]
     },
     {
       "name": "os.net.tcp_loss_probes",
@@ -684,14 +697,16 @@
       "type": "bool",
       "doc": "Whether pt-stalk captured iostat. Without sysstat installed it captures nothing in its place, and per-device latency and queueing come only from diskstats.",
       "tags": ["collection", "quality"],
-      "source": { "kind": "file_state", "file": "*-iostat", "state": "exists" }
+      "source": { "kind": "file_state", "file": "*-iostat", "state": "exists" },
+      "sources": [{"kind": "vm", "metric": "node_disk_reads_completed_total", "agg": "count", "default": "false"}]
     },
     {
       "name": "collection.has_mpstat",
       "type": "bool",
       "doc": "Whether pt-stalk captured mpstat.",
       "tags": ["collection", "quality"],
-      "source": { "kind": "file_state", "file": "*-mpstat", "state": "exists" }
+      "source": { "kind": "file_state", "file": "*-mpstat", "state": "exists" },
+      "sources": [{"kind": "vm", "metric": "node_cpu_seconds_total", "agg": "count", "default": "false"}]
     },
     {
       "name": "collection.has_kernel_log",

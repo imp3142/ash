@@ -758,6 +758,87 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
    page shows them. Once `ashx annotate` records how the ticket was resolved,
    it is a precedent with a resolution for the next one.
 
+## PMM dumps
+
+A ticket may come with a `pmm-dump` instead of, or as well as, a pt-stalk
+capture: VictoriaMetrics series exported from PMM for a host and a time range.
+ASH reads it as another kind of capture, and nothing above the feature layer
+changes:
+
+```sh
+./ashx match -db cases.db pmm-dump-1784786718.tar.gz
+./ashx solve -db cases.db CS0012345_pmm.tar.gz CS0012345_node1.tar.gz   # mixed is fine
+```
+
+- **One capture per MySQL service.** Each MySQL service in the dump is a
+  capture, read with the node_exporter series of the node it runs on. A dump
+  of a three-node cluster is one ticket with three captures, exactly like
+  three pt-stalk directories. Other services (PostgreSQL, MongoDB) are not
+  analysed. A dump with no MySQL data says so, including the common case of
+  an export whose filter matched nothing.
+- **Features have several sources.** Each feature keeps its pt-stalk recipe
+  and gains a `vm` alternative (see `features/SCHEMA.md`):
+  - every numeric `SHOW GLOBAL STATUS` and `VARIABLES` feature, including the
+    exporter's labelled families (`Com_*`, `Handler_*`, `Innodb_rows_*`, the
+    buffer-pool pages);
+  - meminfo and `/proc/vmstat`;
+  - CPU by mode, load, the scheduler, per-device disk latency, utilisation and
+    queue, filesystems, TCP counters, replication status, the version.
+
+  What PMM does not export -- the InnoDB status text, the error log, dmesg,
+  sysctl, THP, per-process CPU -- stays missing, and the classifiers that need
+  it say unknown.
+- **Mixed resolutions.** PMM scrapes at 1 s, 5 s and 60 s, and its exporters
+  at different instants. Every sample keeps its timestamp, rates divide by
+  real time, and arithmetic between two series pairs samples by time, not by
+  position. pt-stalk results are unchanged by this.
+
+Not yet: QAN data (the ClickHouse part of a dump), and picking a time window
+out of a dump that covers days. Today the whole range is analysed, which
+dilutes a short incident in long averages.
+
+## PMM dumps
+
+A ticket may come with a `pmm-dump` instead of a pt-stalk capture, or as well
+as one: VictoriaMetrics series exported from PMM for a host and a time range.
+ASH reads it as another kind of capture, and nothing above the feature layer
+changes:
+
+```sh
+./ashx match -db cases.db pmm-dump-1784786718.tar.gz
+./ashx solve -db cases.db CS0012345_pmm.tar.gz CS0012345_node1.tar.gz   # mixing kinds is fine
+```
+
+- **One capture per MySQL service.** Each MySQL service in the dump is a
+  capture, read together with the node_exporter series of the node it runs on.
+  A dump of a three-node cluster is one ticket with three captures, exactly
+  like three pt-stalk directories. Other services (PostgreSQL, MongoDB) are not
+  analysed. A dump with no MySQL data says so, including the common case of an
+  export whose filter matched nothing.
+- **Features have several sources.** Each feature keeps its pt-stalk recipe and
+  gains a `vm` alternative (see `features/SCHEMA.md`):
+  - every numeric `SHOW GLOBAL STATUS` and `VARIABLES` feature, including the
+    exporter's labelled families (`Com_*`, `Handler_*`, `Innodb_rows_*`, the
+    buffer-pool pages);
+  - meminfo and `/proc/vmstat`;
+  - CPU by mode, load and the scheduler;
+  - per-device disk latency, utilisation and queue;
+  - filesystems, TCP counters, replication status and the version.
+
+  What PMM doesn't export -- the InnoDB status text, the error log, dmesg,
+  sysctl, THP, per-process CPU -- stays missing, and the classifiers that need
+  it read unknown.
+- **Mixed resolutions.** PMM scrapes at 1 s, 5 s and 60 s, and its exporters
+  at different instants. Every sample keeps its timestamp, rates divide by real
+  time, and arithmetic between two series pairs samples by time, not by
+  position. pt-stalk results don't change.
+
+Not done yet:
+
+- **QAN data,** the ClickHouse part of a dump.
+- **Choosing a time window** from a dump that covers days. Today the whole range
+  is analysed, which dilutes a short incident in long averages.
+
 ## The web interface
 
 ```sh
