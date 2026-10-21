@@ -15,7 +15,7 @@
       "source": "https://www.percona.com/blog/dont-start-using-your-mysql-server-until-youve-configured-your-os/",
       "when": "min({@memory.thp.enabled}, probor({@memory.thp_allocation.heavy}, {@memory.compaction_pressure.frequent}, {os.dmesg.thp_defrag_stall}))",
       "do": "echo never > /sys/kernel/mm/transparent_hugepage/enabled and the same for .../defrag, then make it permanent with transparent_hugepage=never on the kernel command line or a tuned profile.",
-      "why": "Compaction for THP runs in the context of the thread that faulted the page, so a mysqld thread allocating memory can stall for seconds while the kernel defragments. The collection shows that work happening.",
+      "why": "Compaction for THP runs in the context of the thread that faulted the page, so a mysqld thread allocating memory can stall for seconds while the kernel defragments. It fires only when the capture shows that compaction or THP allocation is actually happening.",
       "cost": "online; persistence needs the next boot",
       "evidence": [
         "os.thp",
@@ -224,7 +224,7 @@
       ],
       "when": "min({@io.datadir_location.network_storage}, {@io.nfs_client_config.single_connection}, probor({#cluster.single_flow_storage_network}, {@net.nic_queue_balance.severe+}, {@cpu.softirq_concentration.severe+}))",
       "do": "Remount the datadir (and binlog) exports with nconnect=4 to 8 (kernel 5.3 or later; RHEL 8.3 and later), with mysqld stopped. Confirm with the storage vendor that the filer supports it.",
-      "why": "Without nconnect every byte of database I/O is one TCP flow: one NIC queue, one CPU's softirq and one TCP window bound it, whatever the filer and the network could deliver. The collection shows that concentration.",
+      "why": "Without nconnect every byte of database I/O is one TCP flow: one NIC queue, one CPU's softirq and one TCP window bound it, whatever the filer and the network could deliver. It fires only when the capture shows storage traffic concentrated on one NIC queue or one CPU's softirq.",
       "cost": "mysqld stop and remount",
       "evidence": [
         "os.nfs.nconnect",

@@ -182,7 +182,7 @@
       "counter": true,
       "doc": "Interrupts per NIC queue since boot, summed over CPUs, one instance per queue (vmxnet3 ens192-rxtx-0, ixgbe eth0-TxRx-0, virtio0-input.0, ...). Receive-side scaling hashes each TCP flow to one queue, so the spread across queues shows how many flows carry the traffic.",
       "tags": ["os", "net", "irq"],
-      "source": { "kind": "columnar", "file": "*-interrupts", "time": "ts_line", "require": "(rxtx|TxRx|[-_](rx|tx)[-_]?\\d+\\s*$|input\\.\\d+|output\\.\\d+|mlx\\d+_comp\\d+|-Tx-Rx-)", "skip": "(event|config|ctrl|async|fdir|-mgmt)", "row_key_field": -1, "row_key": "*", "reduce": "sum", "field": 1, "field_to": -2 }
+      "source": { "kind": "columnar", "file": "*-interrupts", "time": "ts_line", "require": "(rxtx|TxRx|[-_](rx|tx)[-_]?\\d+\\s*$|input\\.\\d+|output\\.\\d+|mlx\\d+_comp\\d+|-Tx-Rx-|-fp-\\d+)", "skip": "(event|config|ctrl|async|fdir|-mgmt)", "row_key_field": -1, "row_key": "*", "reduce": "sum", "field": 1, "field_to": -2 }
     },
     {
       "name": "os.irq.nic_interrupts_per_s",
@@ -258,7 +258,7 @@
       "counter": true,
       "doc": "Reads completed since boot, summed over whole disks only. Partitions, device-mapper and md devices are left out because each of their I/Os is also counted on the disk underneath.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 3 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 3 }
     },
     {
       "name": "os.disk.whole_read_ms",
@@ -267,7 +267,7 @@
       "counter": true,
       "doc": "Milliseconds spent on reads since boot, summed over whole disks.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 6 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 6 }
     },
     {
       "name": "os.disk.whole_writes",
@@ -276,7 +276,7 @@
       "counter": true,
       "doc": "Writes completed since boot, summed over whole disks.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 7 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 7 }
     },
     {
       "name": "os.disk.whole_write_ms",
@@ -285,7 +285,7 @@
       "counter": true,
       "doc": "Milliseconds spent on writes since boot, summed over whole disks.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 10 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 10 }
     },
     {
       "name": "os.disk.whole_sectors_read",
@@ -294,7 +294,7 @@
       "counter": true,
       "doc": "512-byte sectors read since boot, summed over whole disks. diskstats always counts in 512-byte units whatever the device's sector size.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 5 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 5 }
     },
     {
       "name": "os.disk.whole_sectors_written",
@@ -303,7 +303,7 @@
       "counter": true,
       "doc": "512-byte sectors written since boot, summed over whole disks.",
       "tags": ["os", "io", "diskstats"],
-      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 9 }
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+)\\s", "agg": "sum", "field": 9 }
     },
     {
       "name": "os.disk.block_read_await_ms",
@@ -389,9 +389,9 @@
       "name": "os.fs.network_mounts",
       "type": "timeseries",
       "unit": "mounts",
-      "doc": "Filesystems in df whose source is host:/path -- NFS and its relatives. Counted from df, which every pt-stalk iteration captures, rather than from nfsiostat, which few hosts have installed.",
+      "doc": "Filesystems in df whose source is host:/path (NFS, CephFS, GlusterFS) or //server/share (CIFS/SMB). Counted from df, which every pt-stalk iteration captures, rather than from nfsiostat, which few hosts have installed.",
       "tags": ["os", "io", "nfs", "inventory"],
-      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^[^\\s/]+:\\S*\\s+\\d+", "agg": "count", "field": -2 }
+      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^([^\\s/]+:\\S*|//\\S+)\\s+\\d+", "agg": "count", "field": -2 }
     },
     {
       "name": "os.fs.network_max_used_pct",
@@ -399,7 +399,7 @@
       "unit": "percent",
       "doc": "Fullest network filesystem in df. The local-disk capacity check reads /dev/ devices only, and a datadir on NFS would otherwise never be checked.",
       "tags": ["os", "io", "nfs", "capacity"],
-      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^[^\\s/]+:\\S*\\s+\\d+", "agg": "max", "field": -2 }
+      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^([^\\s/]+:\\S*|//\\S+)\\s+\\d+", "agg": "max", "field": -2 }
     },
     {
       "name": "os.nfs.nconnect",
