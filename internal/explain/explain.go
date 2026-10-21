@@ -367,19 +367,15 @@ func (m Member) Figures() []string {
 	var out []string
 	for _, g := range ev.Groups {
 		if g.Value != nil && (g.Type == "bands" || g.Type == "algo") {
-			label := g.Name
+			label := strings.ReplaceAll(g.Name, "_", " ")
 			// "level" says nothing on its own; the classifier's title does.
 			if label == "level" && ev.Title != "" {
 				label = strings.ToLower(ev.Title)
 			}
-			unit := " " + g.Unit
-			if g.Unit == "percent" {
-				unit = "%"
-			}
-			out = append(out, strings.TrimSpace(fmt.Sprintf("%s %s%s", label, num(*g.Value), unit)))
+			out = append(out, label+" "+Quantity(*g.Value, g.Unit))
 		}
 		for _, in := range g.Inputs {
-			out = append(out, fmt.Sprintf("%s = %s", in.Ref, num(in.Value)))
+			out = append(out, InputLabel(in)+" "+Quantity(in.Value, in.Unit))
 		}
 	}
 	return out
@@ -415,4 +411,118 @@ func (x *Explanation) KeyFigures(n int) []string {
 		}
 	}
 	return out
+}
+
+// InputLabel names a feature an expression read in words, from the feature's
+// own name: mysql.replica.drain_eta_s is "replica drain eta", and
+// os.disk.busiest_queue_depth{sda}.max is "disk busiest queue depth on sda
+// (peak)". A MySQL status counter or variable keeps its own name, which is
+// the one an engineer knows it by.
+func InputLabel(in classify.EvidenceInput) string {
+	name := in.Feature
+	if name == "" {
+		return in.Ref
+	}
+	segs := strings.Split(name, ".")
+	last := segs[len(segs)-1]
+	var label string
+	if len(segs) >= 3 && segs[0] == "mysql" && (segs[1] == "status" || segs[1] == "var") {
+		label = last
+	} else {
+		for _, suf := range unitSuffixes {
+			if t := strings.TrimSuffix(last, suf); t != last && t != "" {
+				last = t
+				break
+			}
+		}
+		words := strings.ReplaceAll(last, "_", " ")
+		if len(segs) >= 2 {
+			parent := segs[len(segs)-2]
+			if !vagueParents[parent] && !strings.HasPrefix(last, parent) {
+				if long, ok := abbreviations[parent]; ok {
+					parent = long
+				}
+				words = parent + " " + words
+			}
+		}
+		label = words
+	}
+	if in.Instance != "" {
+		label += " on " + in.Instance
+	}
+	if s, ok := accessorWords[in.Accessor]; ok {
+		label += s
+	} else if in.Accessor != "" {
+		label += " (" + in.Accessor + ")"
+	}
+	return label
+}
+
+// unitSuffixes are the endings of feature names that only repeat the unit.
+var unitSuffixes = []string{"_per_s", "_bytes", "_pct", "_ms", "_us", "_ns", "_s"}
+
+// vagueParents are namespace segments that add nothing to a label.
+var vagueParents = map[string]bool{"mysql": true, "os": true, "ash": true, "status": true, "var": true, "derived": true}
+
+var abbreviations = map[string]string{"mem": "memory", "repl": "replication", "net": "network"}
+
+// accessorWords say what an accessor did to a series. A rate or slope says it
+// in its unit ("/s"), and the last value is the value.
+var accessorWords = map[string]string{
+	"": "", "last": "", "rate": "", "per_s": "", "slope": " trend",
+	"delta": " in the window", "avg": " (avg)", "mean": " (avg)", "median": " (median)",
+	"max": " (peak)", "min": " (min)", "p95": " (p95)", "p99": " (p99)", "first": " at the start",
+}
+
+// Quantity writes a value in its unit the way a person would read it:
+// 604800 s is "7 days", 3221225472 bytes is "3.0 GiB", 42.5 percent is
+// "42.50%".
+func Quantity(v float64, unit string) string {
+	switch unit {
+	case "", "ratio", "r", "pearson r", "fraction", "degree", "weight":
+		return num(v)
+	case "percent":
+		return num(v) + "%"
+	case "x":
+		return num(v) + "×"
+	case "per_s", "1/s":
+		return num(v) + "/s"
+	case "s":
+		return seconds(v)
+	case "bytes":
+		return bytesHuman(v)
+	case "bytes/s":
+		return bytesHuman(v) + "/s"
+	case "KiB":
+		return bytesHuman(v * 1024)
+	case "KiB/s":
+		return bytesHuman(v*1024) + "/s"
+	}
+	return num(v) + " " + unit
+}
+
+func seconds(v float64) string {
+	a := math.Abs(v)
+	switch {
+	case a < 120:
+		return num(v) + " s"
+	case a < 2*3600:
+		return fmt.Sprintf("%.0f min", v/60)
+	case a < 2*86400:
+		return fmt.Sprintf("%.1f h", v/3600)
+	}
+	return fmt.Sprintf("%.1f days", v/86400)
+}
+
+func bytesHuman(v float64) string {
+	units := []string{"bytes", "KiB", "MiB", "GiB", "TiB", "PiB"}
+	i := 0
+	for math.Abs(v) >= 1024 && i < len(units)-1 {
+		v /= 1024
+		i++
+	}
+	if i == 0 {
+		return num(v) + " bytes"
+	}
+	return fmt.Sprintf("%.1f %s", v, units[i])
 }

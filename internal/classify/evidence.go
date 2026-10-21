@@ -89,6 +89,12 @@ type EvidenceWindow struct {
 type EvidenceInput struct {
 	Ref   string  `json:"ref"`
 	Value float64 `json:"value"`
+	// Feature, Instance and Accessor are Ref taken apart, and Unit is the
+	// value's unit after the accessor, so the value can be shown readably.
+	Feature  string `json:"feature,omitempty"`
+	Instance string `json:"instance,omitempty"`
+	Accessor string `json:"accessor,omitempty"`
+	Unit     string `json:"unit,omitempty"`
 	// Lines quotes what a feature read from a log matched, when it matched
 	// anything, and Matches counts them all.
 	Lines   []extract.MatchedLine `json:"lines,omitempty"`
@@ -361,6 +367,12 @@ func (e *Engine) inputsOf(g *Group) []EvidenceInput {
 				continue
 			}
 			in := EvidenceInput{Ref: shown, Value: f}
+			if name, inst, acc, ok := e.Res.Split(shown); ok {
+				in.Feature, in.Instance, in.Accessor = name, inst, acc
+				if r, found := e.Res.E.Reg.Get(name); found {
+					in.Unit = derive.AccessorUnit(r.Unit, acc)
+				}
+			}
 			if f != 0 && e.Res.E != nil {
 				name, _, _, _ := e.Res.Split(ref)
 				in.Lines, in.Matches = e.Res.E.Matches(name, 3)

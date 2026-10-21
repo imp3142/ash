@@ -55,3 +55,24 @@ func TestExplanationNamesTheMemberThatSetTheScore(t *testing.T) {
 		}
 	}
 }
+
+// A figure in a summary is read by a person: a feature is named in words and
+// its value in its unit, never as a dotted name and a bare number.
+func TestFiguresAreReadable(t *testing.T) {
+	for _, c := range []struct {
+		in   classify.EvidenceInput
+		want string
+	}{
+		{classify.EvidenceInput{Feature: "mysql.replica.drain_eta_s", Unit: "s", Value: 604800}, "replica drain eta 7.0 days"},
+		{classify.EvidenceInput{Feature: "os.disk.busiest_queue_depth", Instance: "sda", Accessor: "max", Unit: "requests", Value: 2.85},
+			"disk busiest queue depth on sda (peak) 2.85 requests"},
+		{classify.EvidenceInput{Feature: "mysql.status.Created_tmp_disk_tables", Accessor: "delta", Unit: "tables", Value: 122},
+			"Created_tmp_disk_tables in the window 122 tables"},
+		{classify.EvidenceInput{Feature: "os.mem.free_bytes", Unit: "bytes", Value: 3 << 30}, "memory free 3.0 GiB"},
+		{classify.EvidenceInput{Ref: "some.unknown", Value: 0.5}, "some.unknown 0.5"},
+	} {
+		if got := explain.InputLabel(c.in) + " " + explain.Quantity(c.in.Value, c.in.Unit); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}
