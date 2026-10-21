@@ -79,6 +79,9 @@ type Value struct {
 	Missing  bool     `json:"missing,omitempty"`
 	Note     string   `json:"note,omitempty"`
 	Source   string   `json:"source,omitempty"` // file the value came from
+	// Shown is "rate" when a cumulative counter is presented as its
+	// per-second rate rather than its raw value (see derive.Present).
+	Shown string `json:"shown,omitempty"`
 }
 
 // Key is the fully qualified feature key, including the instance when present.

@@ -1076,7 +1076,8 @@ function statLine(v) {
   return el('div', { class: 'statline' },
     ['avg', 'min', 'max', 'p95', 'last', 'stddev'].filter((k) => s[k] != null).map((k) => el('span', {}, k + ' ', el('b', {}, fmt(s[k])))),
     s.slope != null && el('span', {}, 'slope ', el('b', {}, fmt(s.slope) + '/s')),
-    el('span', {}, `${v.n} samples${v.unit ? ', ' + v.unit : ''}`));
+    el('span', {}, `${v.n} samples${v.unit ? ', ' + v.unit : ''}`),
+    v.shown === 'rate' && el('span', { class: 'tag', title: 'A cumulative counter: its raw value only says how much since the server started, so it is shown as its per-second rate, with restarts and FLUSH STATUS taken out.' }, 'rate of a counter'));
 }
 
 // chart draws one time-series: a single line on one axis, with a crosshair

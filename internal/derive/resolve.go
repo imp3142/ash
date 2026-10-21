@@ -276,3 +276,38 @@ func Pool(vals []*feature.Value) []feature.Point {
 	}
 	return out
 }
+
+// Present prepares the values a selector names for a reader -- a person or a
+// model. A cumulative counter named without an accessor is shown as its
+// per-second rate: its raw value only says how much has happened since the
+// server started, and a graph of it climbs forever. The rate is reset-aware
+// (see Monotone). Anything else, and a counter read through an explicit
+// accessor (.delta, .first, .rate), is shown as it is.
+func (r *Resolver) Present(sel string, vals []*feature.Value) []*feature.Value {
+	name, _, acc, ok := r.Split(sel)
+	if !ok || acc != "" {
+		return vals
+	}
+	rule, found := r.E.Reg.Get(name)
+	if !found || !rule.Counter {
+		return vals
+	}
+	out := make([]*feature.Value, len(vals))
+	for i, v := range vals {
+		out[i] = AsRate(v, r.Interval)
+	}
+	return out
+}
+
+// AsRate turns a counter's value into its per-second rate series.
+func AsRate(v *feature.Value, interval float64) *feature.Value {
+	if v.Missing || v.Type != feature.TypeSeries || len(v.Points) < 2 {
+		return v
+	}
+	pts, _ := Monotone(v.Points)
+	cp := *v
+	cp.Points = Diff(pts, interval)
+	cp.Unit = AccessorUnit(v.Unit, "rate")
+	cp.Shown = "rate"
+	return &cp
+}

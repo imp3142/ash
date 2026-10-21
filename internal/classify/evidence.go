@@ -344,7 +344,15 @@ func (e *Engine) inputsOf(g *Group) []EvidenceInput {
 				continue
 			}
 			seen[ref] = true
-			v, err := e.Res.Eval("{" + ref + "}")
+			// A counter read bare is quoted as its rate: its raw value only
+			// says how much since the server started.
+			shown := ref
+			if name, _, acc, ok := e.Res.Split(ref); ok && acc == "" {
+				if r, found := e.Res.E.Reg.Get(name); found && r.Counter {
+					shown = ref + ".rate"
+				}
+			}
+			v, err := e.Res.Eval("{" + shown + "}")
 			if err != nil || v.Missing {
 				continue
 			}
@@ -352,7 +360,7 @@ func (e *Engine) inputsOf(g *Group) []EvidenceInput {
 			if err != nil {
 				continue
 			}
-			in := EvidenceInput{Ref: ref, Value: f}
+			in := EvidenceInput{Ref: shown, Value: f}
 			if f != 0 && e.Res.E != nil {
 				name, _, _, _ := e.Res.Split(ref)
 				in.Lines, in.Matches = e.Res.E.Matches(name, 3)

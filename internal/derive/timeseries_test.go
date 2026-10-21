@@ -117,3 +117,23 @@ func TestDefinedSeesNonNumericValues(t *testing.T) {
 		t.Errorf("defined(missing) = %v; want 0", v.Num)
 	}
 }
+
+// A counter shown to a reader is its rate, reset-aware; its count since
+// start is not something a person can read.
+func TestAsRateShowsACounterPerSecond(t *testing.T) {
+	v := &feature.Value{Name: "c", Type: feature.TypeSeries, Unit: "statements",
+		Points: tsPoints([]float64{1000, 1010, 1030, 5, 25})} // FLUSH STATUS before the fourth
+	r := AsRate(v, 1)
+	if r.Shown != "rate" || r.Unit != AccessorUnit("statements", "rate") {
+		t.Errorf("shown %q, unit %q", r.Shown, r.Unit)
+	}
+	want := []float64{10, 20, 5, 20}
+	for i, p := range r.Points {
+		if p.V != want[i] {
+			t.Fatalf("rates %v, want %v", Values(r.Points), want)
+		}
+	}
+	if v.Points[0].V != 1000 {
+		t.Error("AsRate changed the value it was given")
+	}
+}

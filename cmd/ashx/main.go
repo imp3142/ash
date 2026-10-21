@@ -828,6 +828,11 @@ func cmdExtract(o *options, args []string) error {
 	}
 	for _, r := range rules {
 		for _, v := range eng.Values(r) {
+			// A counter's raw value is "how much since the server
+			// started"; a reader wants its rate.
+			if r.Counter {
+				v = derive.AsRate(v, res.Interval)
+			}
 			add(v)
 		}
 		if o.limit > 0 && len(vals) >= o.limit {
@@ -841,7 +846,7 @@ func cmdExtract(o *options, args []string) error {
 			fmt.Fprintf(os.Stderr, "ashx: %v\n", err)
 			continue
 		}
-		for _, v := range got {
+		for _, v := range res.Present(s, got) {
 			add(v)
 		}
 	}
@@ -889,12 +894,14 @@ type outValue struct {
 	Missing  bool               `json:"missing,omitempty"`
 	Note     string             `json:"note,omitempty"`
 	Source   string             `json:"source,omitempty"`
+	// Shown is "rate" for a counter presented as its per-second rate.
+	Shown string `json:"shown,omitempty"`
 }
 
 func toOut(o *options, res *derive.Resolver, v *feature.Value) outValue {
 	ov := outValue{
 		Name: v.Name, Type: v.Type, Instance: v.Instance, Unit: v.Unit,
-		Enum: v.Enum, Missing: v.Missing, Note: v.Note, Source: v.Source,
+		Enum: v.Enum, Missing: v.Missing, Note: v.Note, Source: v.Source, Shown: v.Shown,
 	}
 	if v.Missing {
 		return ov
@@ -1462,7 +1469,14 @@ func storeOne(db *store.Store, o *options, feats *feature.Registry, cls *classif
 		if r.Bulk && !o.all {
 			continue
 		}
-		values = append(values, eng.Values(r)...)
+		for _, v := range eng.Values(r) {
+			// Stored for people to read later (ashx show, the ticket page):
+			// a counter is kept as its rate, not its count since start.
+			if r.Counter {
+				v = derive.AsRate(v, res.Interval)
+			}
+			values = append(values, v)
+		}
 	}
 	results := ce.EvaluateAll()
 

@@ -707,6 +707,7 @@ func (s *server) feature(dir, sel string, maxPoints int) (total int, out []featu
 	if err != nil {
 		return 0, nil, err
 	}
+	vals = res.Present(sel, vals)
 	total = len(vals)
 	if total > maxFeatureValues {
 		vals = vals[:maxFeatureValues]
