@@ -629,7 +629,7 @@
     {
       "name": "cpu.context_switching",
       "title": "Context Switching",
-      "doc": "Context switches per second per CPU. Databases switch a lot by nature; what matters is the rate relative to the work done, which cpu.switch_efficiency covers.",
+      "doc": "Context switches per second per CPU. Databases switch a lot by nature; what matters is the rate relative to the work done, which cpu.switch_efficiency covers. Per CPU because a context switch costs a fixed few microseconds of whichever CPU performs it, so the rate per CPU is directly the share of each CPU's time lost to switching, whatever the host's width -- the reference is the instance's own CPU time, not a count.",
       "tags": [
         "cpu",
         "sched"
@@ -732,7 +732,7 @@
     {
       "name": "cpu.interrupt_load",
       "title": "Interrupt Load",
-      "doc": "Hard interrupts per second per CPU. High rates with high system time point at the network or storage driver rather than at the database.",
+      "doc": "Hard interrupts per second per CPU. High rates with high system time point at the network or storage driver rather than at the database. Per CPU for the same reason as context switches: an interrupt is a fixed cost on the CPU that takes it, so the per-CPU rate is the share of each CPU's time spent in interrupt handlers.",
       "tags": [
         "cpu",
         "irq"
@@ -826,7 +826,7 @@
     {
       "name": "cpu.capacity",
       "title": "CPU Capacity",
-      "doc": "How much processor the host has. Sizing changes every threshold that follows, and separates \"small instance\" from \"large instance\" as a first-class classification rather than a footnote.",
+      "doc": "How much processor the host has. Sizing changes every threshold that follows, and separates \"small instance\" from \"large instance\" as a first-class classification rather than a footnote. Absolute by definition: this is the reference the other classifiers divide by ({os.cpu.scale_count}), not a verdict about load.",
       "tags": [
         "cpu",
         "sizing",

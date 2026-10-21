@@ -23,7 +23,6 @@ var rawCountUnits = map[string]bool{
 var absoluteOnPurpose = map[string]string{
 	"locking.blocking_threads": "one blocker holding up others is a defect of the workload, equally bad on any host",
 	"locking.pileup_width":     "waiters behind one lock are stalled whatever the host size",
-	"saturation.profile":       "its groups only read the shape of the series, which no scale factor changes",
 	"innodb.log_buffer_pressure": "every log wait is a transaction stalled on a full log buffer; the healthy rate is " +
 		"zero on any host",
 }

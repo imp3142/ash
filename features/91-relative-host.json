@@ -1,0 +1,269 @@
+{
+  "pack": "relative-host",
+  "description": "The references that make host verdicts relative to the instance being analysed: the NIC's link speed, the ephemeral port range, the TCP socket buffer limits, the LRU lists that reclaim scans, and the largest data-bearing filesystem. None of these is a finding on its own; each is a denominator.",
+  "features": [
+    {
+      "name": "os.net.link_speed_bytes",
+      "type": "timeseries",
+      "unit": "bytes/s",
+      "doc": "Negotiated link speed of each network interface that reports one, as bytes per second per direction. Interfaces whose driver reports no speed (virtio, bridges, bonds on some drivers, wireless) are absent rather than guessed.",
+      "tags": [
+        "net",
+        "inventory",
+        "capacity"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "pattern": "^\\s+(\\S+)\\s+(\\d+)Mb/s",
+        "group": 2,
+        "row_key": "*",
+        "mode": "max",
+        "scale": 125000
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_network_speed_bytes",
+          "instance_label": "device",
+          "agg": "max"
+        }
+      ]
+    },
+    {
+      "name": "os.net.fastest_link_bytes_per_s",
+      "type": "numeric",
+      "unit": "bytes/s",
+      "doc": "Speed of the fastest interface with a known speed. The reference for network throughput: a lower bound on what the host can move (a bond or a second NIC carries more), so utilisation measured against it is an upper bound. Missing when no interface reports a speed.",
+      "tags": [
+        "net",
+        "capacity"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({os.net.link_speed_bytes})"
+      }
+    },
+    {
+      "name": "os.net.link_utilisation_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "The busier direction's IP-layer byte rate as a share of the fastest link's speed. Loopback traffic is counted by the IP layer but never crosses a NIC, so a host whose clients run locally overstates this.",
+      "tags": [
+        "net",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * max({os.net.in_octets.slope}, {os.net.out_octets.slope}) / max(1, {os.net.fastest_link_bytes_per_s})"
+      }
+    },
+    {
+      "name": "os.net.iface_rx_bytes_boot",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes each interface has received since boot, loopback included. Rounded by pt-summary, which is enough to say where this host's traffic goes.",
+      "tags": [
+        "net",
+        "inventory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "region_from": "^# Interface Statistics",
+        "region_until": "^# Network Devices|^# Network Connections",
+        "pattern": "^\\s+(\\S+)\\s+(\\d+)\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s*$",
+        "group": 2,
+        "row_key": "*",
+        "mode": "max"
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_network_receive_bytes_total",
+          "instance_label": "device",
+          "agg": "max"
+        }
+      ]
+    },
+    {
+      "name": "os.net.iface_tx_bytes_boot",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes each interface has transmitted since boot, loopback included.",
+      "tags": [
+        "net",
+        "inventory"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "pt-summary.out",
+        "region_from": "^# Interface Statistics",
+        "region_until": "^# Network Devices|^# Network Connections",
+        "pattern": "^\\s+(\\S+)\\s+\\d+\\s+\\d+\\s+\\d+\\s+(\\d+)\\s+\\d+\\s+\\d+\\s*$",
+        "group": 2,
+        "row_key": "*",
+        "mode": "max"
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "node_network_transmit_bytes_total",
+          "instance_label": "device",
+          "agg": "max"
+        }
+      ]
+    },
+    {
+      "name": "os.net.loopback_traffic_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of all bytes this host has moved since boot that went over loopback. A production database host puts only its monitoring there, a few per cent at most; a quarter or more means clients run on the host itself, and then the IP-layer counters describe traffic that never crosses a NIC.",
+      "tags": [
+        "net",
+        "inventory"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({os.net.iface_rx_bytes_boot{lo}.last} + {os.net.iface_tx_bytes_boot{lo}.last}) / max(1, sum({os.net.iface_rx_bytes_boot.last}) + sum({os.net.iface_tx_bytes_boot.last}))"
+      }
+    },
+    {
+      "name": "os.net.ephemeral_port_low",
+      "type": "numeric",
+      "unit": "port",
+      "doc": "First port of net.ipv4.ip_local_port_range.",
+      "tags": [
+        "net",
+        "kernel"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.ip_local_port_range",
+        "pattern": "^(\\d+)\\s+(\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "os.net.ephemeral_port_high",
+      "type": "numeric",
+      "unit": "port",
+      "doc": "Last port of net.ipv4.ip_local_port_range.",
+      "tags": [
+        "net",
+        "kernel"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.ip_local_port_range",
+        "pattern": "^(\\d+)\\s+(\\d+)",
+        "group": 2
+      }
+    },
+    {
+      "name": "os.net.ephemeral_port_range",
+      "type": "numeric",
+      "unit": "ports",
+      "doc": "Number of ephemeral ports this host can use for outbound connections, from net.ipv4.ip_local_port_range. When sysctl was not captured (a PMM dump) the kernel's default range of 32768-60999, 28232 ports, is assumed; the fallback is a kernel constant, not a guess about the host.",
+      "tags": [
+        "net",
+        "kernel",
+        "capacity"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "coalesce({os.net.ephemeral_port_high} - {os.net.ephemeral_port_low} + 1, 28232)"
+      }
+    },
+    {
+      "name": "os.net.tcp_rmem_max_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Largest receive buffer TCP autotuning may give a socket: the third value of net.ipv4.tcp_rmem. A receive queue is deep relative to this, not in bytes.",
+      "tags": [
+        "net",
+        "kernel",
+        "capacity"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.tcp_rmem",
+        "pattern": "^(\\d+)\\s+(\\d+)\\s+(\\d+)",
+        "group": 3
+      }
+    },
+    {
+      "name": "os.net.tcp_wmem_max_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Largest send buffer TCP autotuning may give a socket: the third value of net.ipv4.tcp_wmem.",
+      "tags": [
+        "net",
+        "kernel",
+        "capacity"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "sysctl",
+        "sep": "=",
+        "key": "net.ipv4.tcp_wmem",
+        "pattern": "^(\\d+)\\s+(\\d+)\\s+(\\d+)",
+        "group": 3
+      }
+    },
+    {
+      "name": "os.mem.lru_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Memory on the kernel's active and inactive LRU lists, file and anonymous together: what page reclaim scans. A scan rate means nothing until it is set against this -- the same pages per second sweep a small host's lists many times over while barely touching a large host's.",
+      "tags": [
+        "memory",
+        "reclaim",
+        "capacity"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.mem.active_bytes} + {os.mem.inactive_bytes}"
+      }
+    },
+    {
+      "name": "os.mem.file_lru_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "The page cache proper: file-backed pages on the active and inactive lists. The reference for refaults, which are by definition file pages read back after eviction.",
+      "tags": [
+        "memory",
+        "page_cache",
+        "capacity"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.mem.active_file_bytes} + {os.mem.inactive_file_bytes}"
+      }
+    },
+    {
+      "name": "os.fs.largest_data_fs_kb",
+      "type": "timeseries",
+      "unit": "KiB",
+      "doc": "Size of the largest filesystem backed by a block device or a network server -- tmpfs, devtmpfs and efivarfs excluded. On a database host that is normally the data volume, and it is the capacity against which space held by deleted files matters.",
+      "tags": [
+        "disk",
+        "capacity"
+      ],
+      "source": {
+        "kind": "columnar",
+        "file": "*-df",
+        "time": "ts_line",
+        "require": "^(/dev/|[^ ]+:/)",
+        "agg": "max",
+        "field": -5
+      }
+    }
+  ]
+}

@@ -174,7 +174,7 @@
     {
       "name": "incident.lock_pileup",
       "title": "Lock Pile-Up",
-      "doc": "Whether threads were queued behind locks rather than working: pending metadata locks, InnoDB lock waits, or processlist threads sitting in a lock-wait state. This is the shape of an incident where every resource looks idle and nothing completes.",
+      "doc": "Whether threads were queued behind locks rather than working: pending metadata locks, InnoDB lock waits, or processlist threads sitting in a lock-wait state. This is the shape of an incident where every resource looks idle and nothing completes. The queue lengths stay absolute: waiters behind one lock are stalled whatever the host's size, and the healthy length is zero.",
       "tags": [
         "incident",
         "locking",
@@ -360,7 +360,7 @@
     {
       "name": "incident.connection_rejection",
       "title": "Connection Rejection",
-      "doc": "Whether clients were actually turned away. This is the difference between a slow server and an unavailable one, and it is the symptom the application team reports.",
+      "doc": "Whether clients were actually turned away. This is the difference between a slow server and an unavailable one, and it is the symptom the application team reports. Aborted connects are read as a share of connection attempts, with a floor of a few in the window: a handful of failures is noise on a host taking thousands of connections a minute and most of the traffic on a quiet one. The max_connections and error-log evidence is absolute: one refusal is one refused client.",
       "tags": [
         "incident",
         "connections",
@@ -381,7 +381,7 @@
             },
             {
               "name": "aborted_connects",
-              "when": "ramp({mysql.status.Aborted_connects.delta}, 0, 10)"
+              "when": "min(ramp({mysql.status.Aborted_connects.delta}, 0, 5), ramp({mysql.status.Aborted_connects.delta} / max(1, {mysql.status.Connections.delta}), 0.002, 0.02))"
             },
             {
               "name": "access_denied",

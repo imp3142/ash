@@ -78,7 +78,7 @@
     {
       "name": "innodb.observed_io_latency",
       "title": "InnoDB-Observed Read Latency",
-      "doc": "Data-file read latency as InnoDB experiences it, estimated by Little's law from the reads in flight and the read rate. Unlike iostat's await it is measured from the database's side, so it covers NFS, iSCSI and cloud volumes, and includes everything between InnoDB and the media: the filesystem, the network, the filer's cache. Bands are written for flash-backed storage; one millisecond is a good network filer, ten is a struggling one. Where iostat also exists, InnoDB's figure is the larger one by the queueing between the two -- compare them before blaming the device.",
+      "doc": "Data-file read latency as InnoDB experiences it, estimated by Little's law from the reads in flight and the read rate. Unlike iostat's await it is measured from the database's side, so it covers NFS, iSCSI and cloud volumes, and includes everything between InnoDB and the media: the filesystem, the network, the filer's cache. Bands are written for flash-backed storage; one millisecond is a good network filer, ten is a struggling one. Where iostat also exists, InnoDB's figure is the larger one by the queueing between the two -- compare them before blaming the device. Latency is kept absolute on purpose: it is the time a query spends waiting, and a millisecond costs the same on any host.",
       "tags": ["innodb", "io", "latency", "cross_layer"],
       "metric": "{mysql.innodb.read_latency_ms_est}",
       "unit": "ms",
@@ -99,7 +99,7 @@
     {
       "name": "innodb.observed_fsync_latency",
       "title": "InnoDB-Observed Fsync Latency",
-      "doc": "Data-file fsync latency as InnoDB experiences it, by Little's law over the pending-fsync count. On network storage an fsync is a COMMIT round trip to the server and is usually where durability costs show first.",
+      "doc": "Data-file fsync latency as InnoDB experiences it, by Little's law over the pending-fsync count. On network storage an fsync is a COMMIT round trip to the server and is usually where durability costs show first. Latency is kept absolute on purpose: a commit waits the same milliseconds on any host.",
       "tags": ["innodb", "io", "latency", "durability", "cross_layer"],
       "metric": "{mysql.innodb.fsync_latency_ms_est}",
       "unit": "ms",
@@ -139,19 +139,19 @@
     {
       "name": "innodb.physical_read_rate",
       "title": "InnoDB Physical Read Rate",
-      "doc": "Data-file reads per second, whatever the storage. Absolute volume, for reading next to reads per query and observed latency: a thousand reads a second at a millisecond each is a thread's worth of waiting continuously.",
+      "doc": "Data-file reads per second per CPU, whatever the storage. For reading next to reads per query and observed latency: a thousand reads a second at a millisecond each is a thread's worth of waiting continuously, which is half of a 2-CPU host's concurrency and a sixty-fourth of a 64-CPU host's. Normalised by CPU count ({os.cpu.scale_count}) because the threads that issue reads scale with cores, and so does the waiting a host can absorb while still doing useful work. The bands match the old absolute thresholds on an 8-CPU host.",
       "tags": ["innodb", "io"],
-      "metric": "{mysql.innodb.physical_reads_per_s}",
-      "unit": "reads/s",
+      "metric": "{mysql.innodb.physical_reads_per_s} / {os.cpu.scale_count}",
+      "unit": "reads/s per cpu",
       "groups": [
         {
           "name": "level",
           "modifiers": [
-            { "name": "negligible", "down": [5, 20] },
-            { "name": "low", "band": [5, 20, 100, 250] },
-            { "name": "moderate", "band": [100, 250, 800, 1500] },
-            { "name": "high", "band": [800, 1500, 4000, 8000] },
-            { "name": "very_high", "up": [4000, 8000] }
+            { "name": "negligible", "down": [0.6, 2.5] },
+            { "name": "low", "band": [0.6, 2.5, 12.5, 31] },
+            { "name": "moderate", "band": [12.5, 31, 100, 190] },
+            { "name": "high", "band": [100, 190, 500, 1000] },
+            { "name": "very_high", "up": [500, 1000] }
           ]
         }
       ]
@@ -159,10 +159,10 @@
     {
       "name": "io.deleted_files_held",
       "title": "Deleted Files Held Open",
-      "doc": "Space held by files mysqld still has open after they were deleted. Typical database causes: a large on-disk temporary table or filesort of a running query, binary logs purged while a reader (a replica dump thread, a backup) still holds them, a log rotated without FLUSH LOGS. The space only comes back when the handle closes, so a filling filesystem whose files do not add up is this.",
+      "doc": "Space held by files mysqld still has open after they were deleted. Typical database causes: a large on-disk temporary table or filesort of a running query, binary logs purged while a reader (a replica dump thread, a backup) still holds them, a log rotated without FLUSH LOGS. The space only comes back when the handle closes, so a filling filesystem whose files do not add up is this. Measured as a share of the largest block-device or network filesystem -- on a database host, normally the data volume -- because what matters is how much of the capacity it can quietly take: five gigabytes is a twentieth of a small volume and nothing on a large one. The bands match the old absolute thresholds on a 100 GiB volume.",
       "tags": ["io", "capacity", "mysqld"],
-      "metric": "{os.proc.mysqld_deleted_bytes} / 1073741824",
-      "unit": "GiB",
+      "metric": "100 * {os.proc.mysqld_deleted_bytes} / max(1, {os.fs.largest_data_fs_kb.max} * 1024)",
+      "unit": "percent of the largest filesystem",
       "groups": [
         {
           "name": "level",
@@ -244,7 +244,7 @@
     {
       "name": "net.nic_queue_balance",
       "title": "NIC Queue Balance",
-      "doc": "How evenly NIC interrupts spread over the receive/transmit queues. Receive-side scaling hashes each TCP flow to one queue, so a few busy queues among many idle ones mean the traffic is carried by a few flows -- typically storage (NFS without nconnect, iSCSI) or replication -- and those flows are processed by one CPU each.",
+      "doc": "How evenly NIC interrupts spread over the receive/transmit queues. Receive-side scaling hashes each TCP flow to one queue, so a few busy queues among many idle ones mean the traffic is carried by a few flows -- typically storage (NFS without nconnect, iSCSI) or replication -- and those flows are processed by one CPU each. The gate of a couple of hundred interrupts a second is not a load judgement: it is the minimum traffic from which a spread across queues can be read at all.",
       "tags": ["net", "irq"],
       "applies_when": "{os.irq.nic_interrupts_per_s} >= 200",
       "requires": ["os.irq.nic_queue"],
@@ -261,7 +261,7 @@
     {
       "name": "cpu.ipi_load",
       "title": "Inter-Processor Interrupt Load",
-      "doc": "Function-call IPIs per CPU per second: one CPU interrupting another to run something on it -- cross-CPU TLB and cache maintenance, membarrier, smp_call_function from kernel modules, tracing and security agents. A few dozen a second is housekeeping; hundreds per CPU on an otherwise quiet host means something is making the kernel synchronise CPUs continuously. On a virtual machine each IPI is a VM exit, so the cost is higher than the count suggests.",
+      "doc": "Function-call IPIs per CPU per second: one CPU interrupting another to run something on it -- cross-CPU TLB and cache maintenance, membarrier, smp_call_function from kernel modules, tracing and security agents. A few dozen a second is housekeeping; hundreds per CPU on an otherwise quiet host means something is making the kernel synchronise CPUs continuously. On a virtual machine each IPI is a VM exit, so the cost is higher than the count suggests. Per CPU because every CPU is a target: the count scales with how many there are to interrupt, and the per-CPU rate is the share of each CPU's time the interruptions take.",
       "tags": ["cpu", "irq", "virtualization"],
       "metric": "{os.irq.function_call_per_cpu_s}",
       "unit": "IPIs/s per CPU",
@@ -381,7 +381,7 @@
         {
           "name": "absolute",
           "type": "fuzzy",
-          "doc": "The same headroom in bytes: a few hundred megabytes is short whatever the percentage.",
+          "doc": "The same headroom in bytes, deliberately absolute: the kernel's own needs -- slab, page tables, network buffers, min_free_kbytes -- and a connection's temporary buffers are sized in bytes, not in shares of RAM, so a few hundred megabytes is short whatever the percentage.",
           "modifiers": [
             { "name": "under_1g", "when": "ramp({os.mem.available_bytes.min} / 1073741824, 2, 1)" },
             { "name": "from_1g_to_4g", "when": "min(ramp({os.mem.available_bytes.min} / 1073741824, 0.5, 1.5), ramp({os.mem.available_bytes.min} / 1073741824, 6, 3))" },
@@ -420,7 +420,7 @@
     {
       "name": "memory.swap_in_events",
       "title": "Swap-In Events",
-      "doc": "How often, within the window, something had to wait for pages to come back from swap (vmstat si per second). A database thread that touches a swapped page stalls for a disk read; occasional bursts show up as unexplained latency spikes that no MySQL counter accounts for.",
+      "doc": "How often, within the window, something had to wait for pages to come back from swap (vmstat si per second). A database thread that touches a swapped page stalls for a disk read; occasional bursts show up as unexplained latency spikes that no MySQL counter accounts for. Kept absolute on purpose: each kilobyte swapped in is a thread blocked on a disk read, and the burst bands describe what a disk delivers in one second, which does not scale with the host.",
       "tags": ["memory", "swap", "latency"],
       "metric": "{os.vmstat.swap_in}",
       "unit": "KiB/s",

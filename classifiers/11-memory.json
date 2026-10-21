@@ -1,17 +1,17 @@
 {
   "pack": "memory",
-  "description": "Memory, reclaim, swap, NUMA and MySQL's share of it. Levels are shares of installed RAM rather than absolute bytes, and availability is measured with MemAvailable rather than free.",
+  "description": "Memory, reclaim, swap, NUMA and MySQL's share of it. Levels are shares of installed RAM rather than absolute bytes, availability is measured with MemAvailable rather than free, and reclaim rates are read against the lists reclaim scans -- the same pages per second is a sweep every few minutes on a small host and nothing on a large one.",
   "classifiers": [
     {
       "name": "memory.background_reclaim",
       "title": "Background Reclaim",
-      "doc": "kswapd scan rate. Background reclaim is normal on a host with a full page cache; it becomes interesting when it runs continuously, which means the watermarks are permanently under pressure.",
+      "doc": "kswapd scan rate as a share of the LRU lists it scans (active plus inactive, file and anonymous), per hour: how many times over background reclaim sweeps this host's reclaimable memory. Read against the lists' size because the same pages per second is a full sweep every few minutes on a small host and a rounding error on a large one. Background reclaim is normal on a host with a full page cache; it becomes interesting when it runs continuously -- sweeping the lists several times an hour -- which means the watermarks are permanently under pressure. Assumes 4 KiB base pages.",
       "tags": [
         "memory",
         "reclaim"
       ],
-      "metric": "{os.mem.scan_kswapd.diff}",
-      "unit": "pages/s",
+      "metric": "100 * 3600 * 4096 * {os.mem.scan_kswapd.diff} / max(1, {os.mem.lru_bytes.avg})",
+      "unit": "percent of LRU per hour",
       "groups": [
         {
           "name": "level",
@@ -20,23 +20,23 @@
               "name": "none",
               "down": [
                 1,
-                50
+                10
               ]
             },
             {
               "name": "active",
               "band": [
                 1,
-                50,
-                5000,
-                20000
+                10,
+                200,
+                1000
               ]
             },
             {
               "name": "continuous",
               "up": [
-                5000,
-                50000
+                200,
+                1000
               ]
             }
           ]
@@ -108,7 +108,7 @@
     {
       "name": "memory.capacity",
       "title": "Memory Capacity",
-      "doc": "How much RAM the host has. Together with cpu.capacity this is the \"small instance / large instance\" classification, and it sets the scale for every buffer pool judgement.",
+      "doc": "How much RAM the host has. Together with cpu.capacity this is the \"small instance / large instance\" classification, and it sets the scale for every buffer pool judgement. Absolute by definition: this is the reference the memory classifiers divide by, not a verdict.",
       "tags": [
         "memory",
         "sizing",
@@ -210,7 +210,7 @@
     {
       "name": "memory.compaction_pressure",
       "title": "Compaction Pressure",
-      "doc": "Rate at which allocations entered direct compaction (/proc/vmstat compact_stall). This is the measurable symptom of a transparent-huge-page stall: compaction runs in the allocating thread's context, so the pause lands inside a query with nothing in the database's own metrics to explain it. THP being enabled is only a precondition -- this is the evidence that it is actually costing anything.",
+      "doc": "Rate at which allocations entered direct compaction (/proc/vmstat compact_stall). This is the measurable symptom of a transparent-huge-page stall: compaction runs in the allocating thread's context, so the pause lands inside a query with nothing in the database's own metrics to explain it. THP being enabled is only a precondition -- this is the evidence that it is actually costing anything. Kept absolute on purpose: each stall is a compaction run inside the allocating thread, a pause of the same milliseconds on any host, and the healthy rate is zero.",
       "tags": [
         "memory",
         "thp",
@@ -329,7 +329,7 @@
     {
       "name": "memory.major_faults",
       "title": "Major Fault Rate",
-      "doc": "Page faults that required disk I/O, per second. For a database this is usually either the binary being paged in after a restart, or the buffer pool being swapped out.",
+      "doc": "Page faults that required disk I/O, per second. For a database this is usually either the binary being paged in after a restart, or the buffer pool being swapped out. Kept absolute on purpose: a major fault is a synchronous disk read inside the faulting thread, costing the same milliseconds on any host, and the healthy rate for a database is zero whatever its size.",
       "tags": [
         "memory",
         "io"
@@ -615,14 +615,14 @@
     {
       "name": "memory.page_cache_thrash",
       "title": "Page Cache Thrash",
-      "doc": "Pages re-read shortly after being evicted (workingset refaults). This distinguishes a page cache that is merely full from one that is too small for the working set -- the latter costs real I/O.",
+      "doc": "Pages re-read shortly after being evicted (workingset refaults), as a share of the page cache (the file LRU lists) per hour -- how many times over the cache re-reads its own contents. This distinguishes a page cache that is merely full from one that is too small for the working set: the latter costs real I/O. Read against the cache's size because a refault rate is only large relative to what the cache holds: five hundred pages a second re-reads a 2 GiB cache every twenty minutes and a 100 GiB cache once a day. Assumes 4 KiB pages.",
       "tags": [
         "memory",
         "reclaim",
         "io"
       ],
-      "metric": "{os.mem.workingset_refault_file.diff}",
-      "unit": "pages/s",
+      "metric": "100 * 3600 * 4096 * {os.mem.workingset_refault_file.diff} / max(1, {os.mem.file_lru_bytes.avg})",
+      "unit": "percent of page cache per hour",
       "groups": [
         {
           "name": "level",
@@ -630,24 +630,24 @@
             {
               "name": "none",
               "down": [
-                1,
-                20
+                0.2,
+                2
               ]
             },
             {
               "name": "mild",
               "band": [
-                1,
+                0.2,
+                2,
                 20,
-                500,
-                2000
+                60
               ]
             },
             {
               "name": "severe",
               "up": [
-                500,
-                10000
+                20,
+                60
               ]
             }
           ]
@@ -731,14 +731,14 @@
     {
       "name": "memory.reclaim_pressure",
       "title": "Reclaim Pressure",
-      "doc": "Pages scanned in direct reclaim per second. Direct reclaim happens in the allocating thread, so unlike kswapd's background work it stalls the query that asked for memory. Any sustained rate here explains latency spikes that no database metric accounts for.",
+      "doc": "Pages scanned in direct reclaim, as a share of the LRU lists (active plus inactive) per hour. Direct reclaim happens in the allocating thread, so unlike kswapd's background work it stalls the query that asked for memory. The amount is read against the size of the lists being scanned, because a reclaim pass scans a fraction of them: the same pages per second is a trivial pass on a large host and the whole page cache on a small one. Any sustained rate here explains latency spikes that no database metric accounts for. The presence group -- how much of the window had any direct reclaim at all -- is absolute on purpose: one stall is one stall on any host. Assumes 4 KiB base pages.",
       "tags": [
         "memory",
         "reclaim",
         "saturation"
       ],
-      "metric": "{os.mem.scan_direct.diff}",
-      "unit": "pages/s",
+      "metric": "100 * 3600 * 4096 * {os.mem.scan_direct.diff} / max(1, {os.mem.lru_bytes.avg})",
+      "unit": "percent of LRU per hour",
       "groups": [
         {
           "name": "level",
@@ -746,24 +746,24 @@
             {
               "name": "none",
               "down": [
-                1,
-                10
+                0.1,
+                1
               ]
             },
             {
               "name": "light",
               "band": [
+                0.1,
                 1,
-                10,
-                1000,
-                5000
+                30,
+                300
               ]
             },
             {
               "name": "heavy",
               "up": [
-                1000,
-                20000
+                30,
+                300
               ]
             }
           ]
@@ -851,7 +851,7 @@
     {
       "name": "memory.swap_activity",
       "title": "Swap Activity",
-      "doc": "Pages moved in or out of swap per second. This, not swap occupancy, is what hurts: a page fault served from disk turns a microsecond memory access into a millisecond one, and MySQL holds mutexes across memory accesses.",
+      "doc": "Pages moved in or out of swap per second. This, not swap occupancy, is what hurts: a page fault served from disk turns a microsecond memory access into a millisecond one, and MySQL holds mutexes across memory accesses. Kept absolute on purpose: a page swapped in is a disk read under whatever thread touched it, and a page swapped out is anonymous memory the kernel should not have had to evict; neither hurts less on a larger host. Occupancy, which does scale with the host, is read against RAM by memory.swap_residue.",
       "tags": [
         "memory",
         "swap",
@@ -925,14 +925,14 @@
     {
       "name": "memory.swap_configured",
       "title": "Swap Configuration",
-      "doc": "Whether swap exists and how much. Swap is not harmful in itself; having none removes the OOM killer's only alternative, and having a lot invites multi-second stalls.",
+      "doc": "Whether swap exists and how much, as a share of RAM. Swap is not harmful in itself; having none removes the OOM killer's only alternative, and a lot of it -- a sizeable fraction of RAM -- lets the kernel push that much of the working set to disk, which is where multi-second stalls come from. Read against RAM because RAM is what can be swapped out: 16 GiB of swap is a quarter of the working set on one host and a rounding error on another.",
       "tags": [
         "memory",
         "swap",
         "inventory"
       ],
-      "metric": "{os.mem.swap_total_bytes.last} / 1073741824",
-      "unit": "GiB",
+      "metric": "100 * {os.mem.swap_total_bytes.last} / max(1, {os.mem.total_bytes.last})",
+      "unit": "percent of RAM",
       "groups": [
         {
           "name": "size",
@@ -941,24 +941,24 @@
               "name": "none",
               "doc": "No swap: memory pressure ends in an OOM kill, not in slowness.",
               "down": [
-                0.01,
-                0.1
+                0.2,
+                1
               ]
             },
             {
               "name": "small",
               "band": [
-                0.01,
-                0.1,
-                4,
-                8
+                0.2,
+                1,
+                25,
+                50
               ]
             },
             {
               "name": "large",
               "up": [
-                4,
-                16
+                25,
+                50
               ]
             }
           ]
@@ -1113,13 +1113,13 @@
     {
       "name": "memory.thp_allocation",
       "title": "THP Allocation Activity",
-      "doc": "Huge pages allocated on fault and collapsed by khugepaged. Non-zero means THP is actively being assembled rather than merely switched on, which is what makes compaction possible.",
+      "doc": "Huge pages allocated on fault and collapsed by khugepaged, as a share of RAM per hour: how fast this host's memory is being (re)assembled into 2 MiB pages. Non-zero means THP is actively being built rather than merely switched on, which is what makes compaction possible. Read against RAM because the rate scales with how much memory the processes touch: a few per cent of RAM an hour is a process settling in, several times RAM an hour is memory continuously re-faulted as huge pages. Assumes 2 MiB huge pages.",
       "tags": [
         "memory",
         "thp"
       ],
-      "metric": "{os.mem.thp_fault_alloc.diff} + {os.mem.thp_collapse_alloc.diff}",
-      "unit": "pages/s",
+      "metric": "100 * 3600 * 2097152 * ({os.mem.thp_fault_alloc.diff} + {os.mem.thp_collapse_alloc.diff}) / max(1, {os.mem.total_bytes.last})",
+      "unit": "percent of RAM per hour",
       "groups": [
         {
           "name": "level",
@@ -1127,24 +1127,24 @@
             {
               "name": "none",
               "down": [
-                0.05,
-                0.5
+                0.5,
+                5
               ]
             },
             {
               "name": "active",
               "band": [
-                0.05,
                 0.5,
-                50,
-                200
+                5,
+                200,
+                1000
               ]
             },
             {
               "name": "heavy",
               "up": [
-                50,
-                500
+                200,
+                1000
               ]
             }
           ]

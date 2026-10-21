@@ -504,14 +504,14 @@
     {
       "name": "saturation.profile",
       "title": "Saturation Profile",
-      "doc": "How the load presents in time, independent of which resource it lands on. A steady overload, an intermittent pile-up and a single step change call for completely different next steps, and the same averages describe all three.",
+      "doc": "How the load presents in time, independent of which resource it lands on. A steady overload, an intermittent pile-up and a single step change call for completely different next steps, and the same averages describe all three. Measured per CPU ({os.cpu.scale_count}) so that the overload duty cycle -- the share of the window with more running threads than CPUs -- means the same on any host; the shape, modality and change-point groups are scale-free and read the same series either way.",
       "tags": [
         "saturation",
         "composite",
         "summary"
       ],
-      "metric": "{mysql.status.Threads_running}",
-      "unit": "threads",
+      "metric": "{mysql.status.Threads_running} / {os.cpu.scale_count}",
+      "unit": "threads per cpu",
       "groups": [
         {
           "name": "shape",
@@ -568,9 +568,9 @@
         },
         {
           "name": "overload_duty",
-          "doc": "How much of the window had more than 8 threads running.",
+          "doc": "How much of the window had more running threads than CPUs.",
           "algo": "duty_cycle",
-          "threshold": 8.0,
+          "threshold": 1.0,
           "modifiers": [
             {
               "name": "never"

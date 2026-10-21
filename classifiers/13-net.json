@@ -5,13 +5,13 @@
     {
       "name": "net.throughput",
       "title": "Network Throughput",
-      "doc": "Host receive plus transmit rate at the IP layer. For a replication source or a Galera node this is part of the write path, not just client traffic.",
+      "doc": "Host receive plus transmit rate at the IP layer, per CPU. For a replication source or a Galera node this is part of the write path, not just client traffic. Two references, because a byte of network traffic costs two different things. The level group reads it against the CPUs ({os.cpu.scale_count}): the kernel spends a roughly fixed amount of CPU per byte and per packet, so the same rate is a serious softirq load on a 2-vCPU guest and background noise on a 64-core host; the bands match the old absolute thresholds on an 8-CPU host. The link group reads the busier direction against the fastest NIC's negotiated speed. It says link_unknown when no interface reports a speed (virtio, bridges, some bonds, PMM dumps without netclass), and also when a quarter or more of the bytes this host has moved since boot went over loopback: the IP-layer counters include loopback, which never crosses a NIC, so a host whose clients run locally would read as link-saturated with an idle NIC. Receive equal to transmit in the window is the same signature. The remaining blind spot is a host whose traffic rides an interface that reports no speed while another does; nothing in a capture pairs an interface's speed with its traffic.",
       "tags": [
         "net",
         "throughput"
       ],
-      "metric": "{os.net.rx_mb_per_s} + {os.net.tx_mb_per_s}",
-      "unit": "MiB/s",
+      "metric": "({os.net.rx_mb_per_s} + {os.net.tx_mb_per_s}) / {os.cpu.scale_count}",
+      "unit": "MiB/s per cpu",
       "groups": [
         {
           "name": "level",
@@ -19,35 +19,61 @@
             {
               "name": "idle",
               "down": [
-                0.1,
-                1
+                0.0125,
+                0.125
               ]
             },
             {
               "name": "light",
               "band": [
-                0.1,
-                1,
-                10,
-                50
+                0.0125,
+                0.125,
+                1.25,
+                6.25
               ]
             },
             {
               "name": "moderate",
               "band": [
-                10,
-                50,
-                200,
-                500
+                1.25,
+                6.25,
+                25,
+                62.5
               ]
             },
             {
               "name": "heavy",
               "doc": "Approaching the practical ceiling of a 10 GbE link.",
               "up": [
-                200,
-                1000
+                25,
+                62.5
               ]
+            }
+          ]
+        },
+        {
+          "name": "link",
+          "type": "fuzzy",
+          "doc": "The busier direction as a share of the fastest NIC's negotiated speed, when the NIC is where the traffic goes.",
+          "modifiers": [
+            {
+              "name": "link_light",
+              "doc": "Under about a tenth of the link.",
+              "when": "min(ramp({os.net.link_utilisation_pct}, 10, 5), ramp(nz({os.net.loopback_traffic_share}), 0.5, 0.25))"
+            },
+            {
+              "name": "link_busy",
+              "when": "min(ramp({os.net.link_utilisation_pct}, 5, 10), ramp({os.net.link_utilisation_pct}, 60, 30), ramp(nz({os.net.loopback_traffic_share}), 0.5, 0.25))"
+            },
+            {
+              "name": "link_saturated",
+              "doc": "A window average above a third of the link means the peaks fill it: queueing, drops and retransmits follow.",
+              "when": "min(ramp({os.net.link_utilisation_pct}, 30, 60), ramp(nz({os.net.loopback_traffic_share}), 0.5, 0.25))"
+            },
+            {
+              "name": "link_unknown",
+              "doc": "No interface reported a speed, or a large share of the host's traffic is loopback, so the link is not the reference.",
+              "when": "max(fnot(defined({os.net.fastest_link_bytes_per_s})), ramp(nz({os.net.loopback_traffic_share}), 0.25, 0.5))"
             }
           ]
         }
@@ -109,13 +135,13 @@
     {
       "name": "net.connection_states",
       "title": "Socket State Profile",
-      "doc": "Sockets by TCP state. TIME_WAIT accumulation points at connection churn without pooling; SYN_RECV at an accept queue that cannot keep up; CLOSE_WAIT at an application that never closes.",
+      "doc": "Sockets by TCP state. TIME_WAIT accumulation points at connection churn without pooling; SYN_RECV at an accept queue that cannot keep up; CLOSE_WAIT at an application that never closes. TIME_WAIT is read as a share of this host's ephemeral port range (net.ipv4.ip_local_port_range; the kernel default of 28232 ports when sysctl was not captured), because that range is what it exhausts; the bands match the old absolute thresholds on the default range. CLOSE_WAIT is read against the connection churn, as seconds' worth of new connections left unclosed, since a busy host legitimately has a few in transit at any instant and a quiet one should have none. The half-open count stays absolute: a handshake still sitting in SYN_RECV when netstat runs is one that is not completing, which no size of host makes normal.",
       "tags": [
         "net",
         "connections"
       ],
-      "metric": "{os.net.conn_time_wait}",
-      "unit": "sockets",
+      "metric": "100 * {os.net.conn_time_wait} / {os.net.ephemeral_port_range}",
+      "unit": "percent of ephemeral ports",
       "groups": [
         {
           "name": "time_wait",
@@ -123,25 +149,25 @@
             {
               "name": "few",
               "down": [
-                100,
-                1000
+                0.35,
+                3.5
               ]
             },
             {
               "name": "many",
               "band": [
-                100,
-                1000,
-                10000,
-                25000
+                0.35,
+                3.5,
+                35,
+                90
               ]
             },
             {
               "name": "port_exhaustion_risk",
               "doc": "Approaching the ephemeral port range: outbound connections will start failing.",
               "up": [
-                10000,
-                30000
+                35,
+                90
               ]
             }
           ]
@@ -158,7 +184,7 @@
             {
               "name": "unclosed_sockets",
               "doc": "CLOSE_WAIT sockets: the application is not closing what it opens.",
-              "when": "ramp({os.net.conn_close_wait.max}, 5, 100)"
+              "when": "ramp({os.net.conn_close_wait.max} / max(1, {os.net.passive_opens.slope}), 1, 10)"
             }
           ]
         }
@@ -199,7 +225,7 @@
     {
       "name": "net.socket_errors",
       "title": "Socket Errors",
-      "doc": "Receive-buffer overruns, checksum errors and UDP buffer errors. Each points at a different layer: the application not reading, the hardware corrupting, or the buffers being too small.",
+      "doc": "Receive-buffer overruns, checksum errors and UDP buffer errors. Each points at a different layer: the application not reading, the hardware corrupting, or the buffers being too small. These are counts of events and stay absolute: the first pruned queue or checksum error is already the finding, and a larger host does not get to have more of them.",
       "tags": [
         "net",
         "errors"
@@ -237,7 +263,7 @@
     {
       "name": "net.client_connection_rate",
       "title": "Client Connection Rate",
-      "doc": "Passive opens per second as the kernel sees them, next to what MySQL counted. A gap between the two means connections were dropped before MySQL accepted them. Normalised by CPU count ({os.cpu.scale_count}): what a new connection costs -- a thread, authentication, a possible DNS lookup -- is paid in CPU time, so a rate that saturates a small host is routine on a large one. The bands match the old absolute thresholds on an 8-CPU host.",
+      "doc": "Passive opens per second as the kernel sees them, next to what MySQL counted. A gap between the two means connections were dropped before MySQL accepted them. Normalised by CPU count ({os.cpu.scale_count}): what a new connection costs -- a thread, authentication, a possible DNS lookup -- is paid in CPU time, so a rate that saturates a small host is routine on a large one. The bands match the old absolute thresholds on an 8-CPU host. The accounting gap is read as a share of the kernel's count, with a floor of a few connections a second so that a quiet host's monitoring probes to other ports do not count: a gap of ten a second is a fifth of the traffic on one host and noise on another.",
       "tags": [
         "net",
         "connections"
@@ -289,7 +315,7 @@
             {
               "name": "kernel_exceeds_mysql",
               "doc": "The kernel accepted more connections than MySQL counted: some were dropped in between.",
-              "when": "ramp({os.net.passive_opens.slope} - {mysql.connections_per_s}, 1, 10)"
+              "when": "min(ramp({os.net.passive_opens.slope} - {mysql.connections_per_s}, 1, 5), ramp(({os.net.passive_opens.slope} - {mysql.connections_per_s}) / max(1, {os.net.passive_opens.slope}), 0.2, 0.6))"
             }
           ]
         }
@@ -298,13 +324,13 @@
     {
       "name": "net.queue_backlog",
       "title": "Socket Queue Backlog",
-      "doc": "Deepest receive and send queue on any TCP socket. A standing receive queue means the process is not reading fast enough; a standing send queue means the peer or the path is not draining.",
+      "doc": "Deepest receive and send queue on any TCP socket, as a share of the largest buffer TCP autotuning may give a socket (the third value of net.ipv4.tcp_rmem and tcp_wmem). A standing receive queue means the process is not reading fast enough; a standing send queue means the peer or the path is not draining. The buffer limit is the reference because it is what the kernel sizes a socket's window to: a megabyte queued is a quarter of the window on a default host and a fiftieth on one tuned for a long fat path. Unknown when sysctl was not captured.",
       "tags": [
         "net",
         "saturation"
       ],
-      "metric": "max({os.net.recvq_max}, {os.net.sendq_max})",
-      "unit": "bytes",
+      "metric": "100 * max({os.net.recvq_max.avg} / {os.net.tcp_rmem_max_bytes}, {os.net.sendq_max.avg} / {os.net.tcp_wmem_max_bytes})",
+      "unit": "percent of socket buffer",
       "groups": [
         {
           "name": "level",
@@ -312,24 +338,24 @@
             {
               "name": "empty",
               "down": [
-                1000,
-                10000
+                0.1,
+                0.5
               ]
             },
             {
               "name": "some",
               "band": [
-                1000,
-                10000,
-                200000,
-                1000000
+                0.1,
+                0.5,
+                5,
+                25
               ]
             },
             {
               "name": "deep",
               "up": [
-                200000,
-                2000000
+                5,
+                25
               ]
             }
           ]
