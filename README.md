@@ -190,10 +190,21 @@ memberships as `{@name.modifier}`. That is how a composite stays declarative:
 Available operators are `min` (t-norm), `max`, `*` (product t-norm),
 `probor(a,b,…)` (probabilistic sum), `fnot(x)` and `ramp(x,a,b)`.
 
-### Normalisation lives in the metric
+### Everything is measured against the instance
 
-A load average means nothing without knowing how wide the machine is, so the
-metric is written normalised and the bands read the normalised quantity:
+"Too much" depends on the instance. A redo stream of 1 MB/s can saturate a
+small server's log, and 300 MB/s can be routine on a large one. What decides
+it is whether the log keeps up. So every metric is written relative to
+something about the instance being analysed, and the bands read that ratio,
+never a fixed MB/s, IO/s or count. In order of preference, a metric is
+measured against:
+
+1. **The instance's own capacity or configuration:** CPUs, RAM, the redo log's
+   capacity, `max_connections`, `innodb_lock_wait_timeout`, the NIC's link speed.
+2. **What the instance demonstrably does in the capture:** the throughput a
+   device delivers at full busy time, the latency a device shows when quiet.
+3. **The consequence:** waits, queueing (Little's law), a share of the work
+   that is stalled.
 
 ```json
 { "name": "cpu.load_average", "metric": "{os.load.1m} / max(1, {os.cpu.virtual})" }
@@ -201,38 +212,45 @@ metric is written normalised and the bands read the normalised quantity:
 { "name": "memory.utilization", "metric": "100 * (1 - {os.mem.available_bytes} / max(1, {os.mem.total_bytes.last}))" }
 ```
 
-The same applies to buffer pool sizing (share of RAM), checkpoint age (share of
-the maximum) and every per-transaction and per-query ratio.
+| area | classifiers | measured against |
+|---|---|---|
+| CPU-driven counts | `io.blocked_processes`, `innodb.internal_concurrency`, `innodb.io_pressure`, `innodb.read_views`, `innodb.open_transactions`, `innodb.physical_read_rate`, `mysql.query_pileup`, `saturation.profile` | CPUs (`os.cpu.scale_count`) |
+| CPU-driven rates | `mysql.throughput`, `mysql.transaction_rate`, `mysql.connection_churn`, `net.client_connection_rate`, `net.throughput`, `innodb.mutex_contention`, `innodb.semaphore_contention` | CPUs, per second |
+| storage throughput | `io.throughput`, `io.iops` | what the busiest device demonstrably delivers in the capture, scaled to 100% busy |
+| storage latency | `io.read_latency`, `io.write_latency`, `io.flush_latency` | the device's own quiet latency (p10 of its samples), so latency above it is queueing; `io.media` reads flash or spinning from that floor |
+| redo | `innodb.redo_rate`, `innodb.redo_sizing` | the redo log's capacity, plus the share of time the log's fsync path is busy (`fsync_bound`): the case where 1 MB/s is too much |
+| buffer pool | `innodb.dirty_pages`, `innodb.change_buffer`, `innodb.pool_instance_balance`, `innodb.buffer_pool_pressure`, `innodb.flush_backlog` | `innodb_max_dirty_pages_pct`, the pool size, `innodb_lru_scan_depth`, page allocations, the observed flush rate |
+| locks | `locking.wait_duration`, `locking.idle_in_transaction`, `innodb.lock_wait_queue`, `innodb.row_lock_contention` | `innodb_lock_wait_timeout`; waiting threads as a share of running ones |
+| workload shape | `mysql.join_quality`, `mysql.sort_pressure`, `mysql.table_cache_pressure`, `mysql.connection_errors`, `mysql.metadata_churn`, `qcache.state` | the server's own selects, sorts, statements, connections, executions and inserts |
+| replication, Galera | `replication.lag` (pace), `replication.parallel_apply`, `replication.binlog_volume`, `galera.apply_lag`, `galera.send_backlog`, `galera.brute_force_aborts` | the lag's slope against the source's pace, CPUs, the largest filesystem, `gcs.fc_limit`, the node's own write rate |
+| memory | `memory.background_reclaim`, `memory.reclaim_pressure`, `memory.page_cache_thrash`, `memory.thp_allocation`, `memory.swap_configured` | the LRU lists, the page cache, RAM |
+| network | `net.connection_states`, `net.queue_backlog`, `net.throughput` (`link`) | the configured ephemeral port range, the TCP buffer limits, the NIC's link speed |
+| capacity | `io.deleted_files_held`, `innodb.redo_durability_lag` | the largest data filesystem, `innodb_log_buffer_size` |
 
-A count that the host's size drives is normalised by what drives it:
+`os.cpu.scale_count` falls back to 8 when a capture has no OS side. The per-CPU
+bands were set so that an 8-CPU host keeps the old thresholds, so a MySQL-only
+capture reads as before rather than going unknown. Other references don't fall
+back: a classifier whose reference can't be measured reads unknown, or not
+applicable when there's nothing to measure. For example, latency can't be
+judged when there are almost no reads.
 
-| classifier | measured against |
-|---|---|
-| `io.blocked_processes`, `innodb.internal_concurrency`, `mysql.query_pileup`, `innodb.io_pressure` | CPUs: the threads that produce them scale with cores |
-| `innodb.mutex_contention`, `innodb.semaphore_contention`, `mysql.connection_churn`, `net.client_connection_rate` | CPUs, as a rate per second |
-| `innodb.change_buffer` | the buffer pool it is allocated from |
-| `innodb.pool_instance_balance` | `innodb_lru_scan_depth`, the free-page target per instance |
-| `innodb.redo_durability_lag` | `innodb_log_buffer_size` |
-| `innodb.flush_backlog` | the observed flush rate (Little's law: how long the backlog takes to drain) |
+A few quantities stay absolute on purpose, because their consequence is the
+same on any host:
+- **Events whose healthy count is zero:** swap-ins, major faults, log-buffer
+  waits, direct-reclaim stalls, socket errors.
+- **Waits behind one blocker,** which stall whatever the host's size.
+- **Time the application or the purge thread lives through:** transaction age,
+  long-running queries, replication lag in seconds (next to its relative
+  `pace`).
+- **Per-row and per-statement properties:** rows examined, bytes sent.
+- **Device queue depth:** no capture says how many requests a device serves at
+  once. Nothing reads it alone: `io.saturation` counts it only alongside
+  latency above the device's own floor.
 
-The CPU count comes from `os.cpu.scale_count`, which falls back to 8 when a
-capture has no OS side. The per-CPU bands were set so that an 8-CPU host gets
-exactly the old absolute thresholds, so a MySQL-only capture reads as it did
-before rather than going unknown.
-
-Some counts stay absolute on purpose. In each case the bad number is the same
-on any host:
-- a lock queue behind one blocker;
-- log-buffer waits, where the healthy rate is zero;
-- `TIME_WAIT` sockets against a fixed port range;
-- latencies.
-
-Device queue depth and `%util` also stay absolute, because no collection says
-how many requests a device serves at once. Nothing reads them alone:
-`io.saturation` counts them only alongside poor latency. A test
-(`TestSizeDependentCountsAreNormalised`) fails when a new classifier bands a raw
-count of threads, processes, operations, waits or connections without
-normalising it or giving a reason.
+Each one's documentation says why it stays absolute. A test
+(`TestSizeDependentCountsAreNormalised`) fails when a classifier bands a raw
+count (threads, processes, operations, waits, connections, IO/s, read views)
+without normalising it or listing the reason.
 
 ### Three outcomes, not two
 
