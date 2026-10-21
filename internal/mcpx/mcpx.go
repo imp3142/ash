@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"sort"
@@ -39,6 +40,24 @@ type Server struct {
 	// will not start is reported rather than fatal: the others may be all
 	// the run needed.
 	Err error
+}
+
+// headerTransport adds the configured headers to every request to a URL
+// server: an API key such as x-sn-apikey, or whatever a gateway asks for.
+type headerTransport struct {
+	base    http.RoundTripper
+	headers map[string]string
+}
+
+func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if len(t.headers) == 0 {
+		return t.base.RoundTrip(req)
+	}
+	r := req.Clone(req.Context())
+	for k, v := range t.headers {
+		r.Header.Set(k, v)
+	}
+	return t.base.RoundTrip(r)
 }
 
 // Connect dials every enabled server in the config. Servers that fail to
@@ -85,7 +104,8 @@ func (s *Server) connect(ctx context.Context) error {
 	var transport mcp.Transport
 	switch {
 	case s.Spec.URL != "":
-		transport = &mcp.StreamableClientTransport{Endpoint: s.Spec.URL}
+		transport = &mcp.StreamableClientTransport{Endpoint: s.Spec.URL,
+			HTTPClient: &http.Client{Transport: headerTransport{http.DefaultTransport, s.Spec.Headers}}}
 	default:
 		cmd := exec.CommandContext(ctx, s.Spec.Command, s.Spec.Args...)
 		// The server inherits this process's environment plus whatever the

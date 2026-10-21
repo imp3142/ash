@@ -272,3 +272,38 @@ func TestQualifiedName(t *testing.T) {
 		t.Errorf("QualifiedName = %q", got)
 	}
 }
+
+// A ticket server reached by URL that admits only requests carrying its
+// API key in a header, the key coming from the config.
+func TestHeadersAuthenticateAURLServer(t *testing.T) {
+	s := mcp.NewServer(&mcp.Implementation{Name: "tickets", Version: "1"}, nil)
+	mcp.AddTool(s, &mcp.Tool{Name: "get_ticket", Description: "Fetch a support ticket"},
+		func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ticket"}}}, nil, nil
+		})
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("x-sn-apikey") != "k3y" {
+			http.Error(w, "missing or wrong x-sn-apikey", http.StatusUnauthorized)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	for _, tc := range []struct {
+		key  string
+		live int
+	}{{"k3y", 1}, {"wrong", 0}} {
+		pool, err := mcpx.Connect(context.Background(), cfgWith(map[string]*config.MCPServer{
+			"tickets": {URL: srv.URL, Headers: map[string]string{"x-sn-apikey": tc.key}},
+		}), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(pool.Live()); got != tc.live {
+			t.Errorf("key %q: %d live servers, want %d (%v)", tc.key, got, tc.live, pool.Servers()[0].Err)
+		}
+		pool.Close()
+	}
+}

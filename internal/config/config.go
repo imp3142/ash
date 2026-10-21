@@ -76,7 +76,9 @@ type MCPServer struct {
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 	// URL selects the streamable HTTP transport instead of stdio.
-	URL     string            `json:"url,omitempty"`
+	URL string `json:"url,omitempty"`
+	// Headers are sent with every request to a URL server: an API key
+	// ("x-sn-apikey"), or whatever a gateway asks for.
 	Headers map[string]string `json:"headers,omitempty"`
 	// Disabled keeps a definition in the file without connecting to it.
 	Disabled bool `json:"disabled,omitempty"`
@@ -210,6 +212,9 @@ func (c *Config) check() error {
 		if (s.Command == "") == (s.URL == "") {
 			return fmt.Errorf("mcp server %q needs exactly one of command or url", name)
 		}
+		if len(s.Headers) > 0 && s.URL == "" {
+			return fmt.Errorf("mcp server %q: headers apply to a url server only (a command server takes env)", name)
+		}
 	}
 	return nil
 }
@@ -309,9 +314,14 @@ const Example = `{
   },
   "mcpServers": {
     "tickets": {
+      "url": "https://tickets.example.com/mcp",
+      "headers": {"x-sn-apikey": "<api key>"}
+    },
+    "tickets-local": {
       "command": "/usr/local/bin/percona-tickets-mcp",
       "args": ["--read-only"],
-      "env": {"PERCONA_TOKEN_FILE": "/home/me/.percona-token"}
+      "env": {"PERCONA_TOKEN_FILE": "/home/me/.percona-token"},
+      "disabled": true
     }
   },
   "ticket": {

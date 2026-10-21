@@ -935,6 +935,28 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
    page shows them. Once `ashx annotate` records how the ticket was resolved,
    it is a precedent with a resolution for the next one.
 
+### The ticket server
+
+ASH reads tickets through an MCP server configured in `ash.json`. The server
+is either a local command (stdio) or a URL (streamable HTTP). A URL server
+that wants an API key gets it as a header on every request:
+
+```json
+{
+  "mcpServers": {
+    "tickets": {
+      "url": "https://tickets.example.com/mcp",
+      "headers": {"x-sn-apikey": "<api key>"}
+    }
+  },
+  "ticket": {"tool": "tickets.get_ticket", "arg": "ticket_id"}
+}
+```
+
+`ash.json` holds the key, and it is kept out of git. `ashx mcp` lists the
+configured servers and their tools, which is the quick way to check that the
+key is accepted.
+
 ### Error logs, by version
 
 The parser (`internal/parse/errorlog.go`) reads every format the server has

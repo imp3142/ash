@@ -128,3 +128,11 @@ func TestSearchOrderPrefersTheWorkingDirectory(t *testing.T) {
 		t.Errorf("path = %q", c.Path)
 	}
 }
+
+func TestHeadersNeedAURLServer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ash.json")
+	os.WriteFile(path, []byte(`{"mcpServers": {"tickets": {"command": "x", "headers": {"x-sn-apikey": "k"}}}}`), 0o600)
+	if _, err := config.Load(path); err == nil || !strings.Contains(err.Error(), "url server only") {
+		t.Errorf("headers on a command server: %v", err)
+	}
+}
