@@ -1,0 +1,169 @@
+{
+  "pack": "replication-apply",
+  "description": "Why a replica lags: whether it applies faster than writes arrive, how much of its configured parallelism it actually uses, and what holds the applier back.",
+  "classifiers": [
+    {
+      "name": "replication.behind",
+      "title": "Replica Behind Its Source",
+      "doc": "Whether the replica is behind at all, as 'this level or worse' of replication.lag: 725 s is partly moderate and partly large, and fully 'at least moderate'. Clusters about lag need that reading, not one band.",
+      "tags": [
+        "replication",
+        "lag"
+      ],
+      "applies_when": "{mysql.replication.is_replica}",
+      "groups": [
+        {
+          "name": "behind",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "behind",
+              "when": "{@replication.lag.moderate+}",
+              "doc": "At least moderately behind (from about a minute)."
+            },
+            {
+              "name": "far_behind",
+              "when": "{@replication.lag.large+}",
+              "doc": "At least largely behind (from about ten minutes)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.apply_pace",
+      "title": "Apply Pace Against Incoming Writes",
+      "doc": "Whether the replica applies faster than new writes arrive. A lag only drains when it does: a replica that merely keeps pace stays exactly as far behind as it is, for as long as the write rate lasts -- hours or days -- however healthy every other figure looks.",
+      "tags": [
+        "replication",
+        "lag",
+        "throughput"
+      ],
+      "applies_when": "{mysql.replication.is_replica} && {mysql.replica.receive_rate} > 0",
+      "metric": "{mysql.replica.apply_margin}",
+      "unit": "ratio",
+      "groups": [
+        {
+          "name": "pace",
+          "modifiers": [
+            {
+              "name": "falling_behind",
+              "down": [
+                0.9,
+                0.98
+              ],
+              "doc": "Applies less than arrives: the lag grows."
+            },
+            {
+              "name": "at_par",
+              "band": [
+                0.9,
+                0.98,
+                1.03,
+                1.15
+              ],
+              "doc": "Applies about what arrives: whatever backlog exists stays."
+            },
+            {
+              "name": "catching_up",
+              "up": [
+                1.03,
+                1.15
+              ],
+              "doc": "Applies more than arrives: the backlog shrinks."
+            }
+          ]
+        },
+        {
+          "name": "drain",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "never_drains",
+              "when": "ramp({mysql.replica.drain_eta_s}, 86400, 604800)",
+              "doc": "At this pace the backlog takes a week or more to clear, or never does."
+            },
+            {
+              "name": "drains_in_hours",
+              "when": "min(ramp({mysql.replica.drain_eta_s}, 600, 3600), ramp({mysql.replica.drain_eta_s}, 86400, 21600))"
+            },
+            {
+              "name": "drains_soon",
+              "when": "ramp({mysql.replica.drain_eta_s}, 3600, 600)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.worker_activity",
+      "title": "What the Applier Workers Do",
+      "doc": "Read from the processlist at each snapshot: how many of the parallel applier workers execute, wait for the transaction before them to commit, wait for locks, or have nothing to do. Configured workers are not parallelism: eight workers of which one runs at a time apply at the speed of one.",
+      "tags": [
+        "replication",
+        "lag",
+        "concurrency"
+      ],
+      "applies_when": "{mysql.replication.is_replica} && coalesce({mysql.var.replica_parallel_workers}, {mysql.var.slave_parallel_workers}) >= 2",
+      "groups": [
+        {
+          "name": "activity",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "effectively_serial",
+              "when": "ramp({mysql.replica.workers_executing.avg}, 2, 1.2)",
+              "doc": "About one worker executes at a time, whatever replica_parallel_workers says."
+            },
+            {
+              "name": "parallel",
+              "when": "ramp({mysql.replica.workers_executing.avg} / max(1, coalesce({mysql.var.replica_parallel_workers}, {mysql.var.slave_parallel_workers})), 0.25, 0.5)"
+            },
+            {
+              "name": "commit_order_bound",
+              "when": "min(ramp({mysql.replica.workers_commit_wait.avg} / max(0.5, {mysql.replica.workers_executing.avg} + {mysql.replica.workers_commit_wait.avg}), 0.4, 0.7), ramp({mysql.replica.workers_commit_wait.avg}, 0.5, 1.5))",
+              "doc": "Most busy workers have finished their transaction and wait for the one before it to commit: the applier runs at the pace of the slowest transaction in each group (replica_preserve_commit_order)."
+            },
+            {
+              "name": "lock_blocked",
+              "when": "ramp({mysql.replica.workers_lock_wait.avg}, 0.1, 0.5)",
+              "doc": "Workers wait for locks held by something running on the replica."
+            },
+            {
+              "name": "mostly_idle",
+              "when": "ramp({mysql.replica.workers_idle.avg} / max(1, coalesce({mysql.var.replica_parallel_workers}, {mysql.var.slave_parallel_workers})), 0.6, 0.85)",
+              "doc": "Most workers have nothing to do: the coordinator cannot find independent work for them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replication.coordinator_wait",
+      "title": "What the Applier Coordinator Waits For",
+      "doc": "The coordinator hands transactions to the workers. Waiting for the workers' queues means the workers are the bottleneck; waiting for a dependent transaction means the transactions arrive with too little independence to run side by side.",
+      "tags": [
+        "replication",
+        "lag",
+        "concurrency"
+      ],
+      "applies_when": "{mysql.replication.is_replica} && coalesce({mysql.var.replica_parallel_workers}, {mysql.var.slave_parallel_workers}) >= 2",
+      "groups": [
+        {
+          "name": "wait",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "workers_saturated",
+              "when": "ramp({mysql.replica.coordinator_waits_for_workers.avg}, 0.15, 0.5)"
+            },
+            {
+              "name": "dependency_limited",
+              "when": "ramp({mysql.replica.coordinator_waits_for_dependency.avg}, 0.15, 0.5)"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+{
+  "pack": "replication-apply",
+  "description": "Replica lag, and why: commit order, serial apply, local locks, or an apply rate that only keeps pace.",
+  "clusters": [
+    {
+      "name": "cluster.replica_lag_commit_order",
+      "title": "Replica lag: commit order serialises the parallel applier",
+      "doc": "The replica is behind, its workers do execute transactions in parallel, but most of them then wait for the transaction before them to commit (replica_preserve_commit_order = ON). The applier therefore runs at the pace of the slowest transaction in each group: one large or slow transaction -- a big insert batch, a write that has to read pages from a busy device -- holds up everything queued behind it. Find what the head-of-line transactions do and why they are slow (storage, missing indexes, large batches); turning replica_preserve_commit_order off removes the wait but lets readers on the replica see commits out of the source's order.",
+      "tags": [
+        "replication",
+        "lag",
+        "concurrency"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "replication.behind",
+          "modifier": "behind",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "replication.worker_activity",
+          "modifier": "commit_order_bound",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "replication.coordinator_wait",
+          "modifier": "workers_saturated",
+          "or": [
+            "dependency_limited"
+          ],
+          "weight": 0.5,
+          "doc": "The coordinator is held back by the workers, not by the network."
+        },
+        {
+          "classifier": "replication.apply_pace",
+          "modifier": "at_par",
+          "or": [
+            "falling_behind"
+          ],
+          "weight": 0.5,
+          "doc": "The apply rate does not exceed the incoming rate, so the lag does not drain."
+        },
+        {
+          "classifier": "saturation.storage",
+          "modifier": "moderate",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.4,
+          "doc": "A busy device makes the head-of-line transaction slow."
+        }
+      ]
+    },
+    {
+      "name": "cluster.replica_lag_serial_apply",
+      "title": "Replica lag: parallel workers configured, one at a time used",
+      "doc": "The replica is behind and has several applier workers, yet about one executes at a time while the rest have nothing to do: the transactions it receives carry too little independence to run side by side. Usual causes: the source records dependencies by commit order rather than by write set (binlog_transaction_dependency_tracking = WRITESET on 8.0), tables without a primary key (write sets cannot be computed for them), a few hot rows every transaction touches, or large transactions that each fill the applier.",
+      "tags": [
+        "replication",
+        "lag",
+        "concurrency"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "replication.behind",
+          "modifier": "behind",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "replication.worker_activity",
+          "modifier": "effectively_serial",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "replication.worker_activity",
+          "modifier": "mostly_idle",
+          "weight": 0.6
+        },
+        {
+          "classifier": "replication.coordinator_wait",
+          "modifier": "dependency_limited",
+          "weight": 0.5
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "replication.worker_activity",
+          "modifier": "commit_order_bound",
+          "weight": 0.7,
+          "doc": "When finished transactions wait for commit order, cluster.replica_lag_commit_order is the explanation."
+        }
+      ]
+    },
+    {
+      "name": "cluster.replica_backlog_not_draining",
+      "title": "Replica lag that does not drain",
+      "doc": "The replica is behind and applies no faster than new writes arrive, so the lag stays where it is: it keeps up with today's writes and never works off the backlog it built up earlier. It will stay this far behind until the write rate drops or the apply rate rises; a replica in this state needs apply headroom, not patience. The backlog's cause is usually a burst on the source, a period the replica was stopped, or an apply rate that sits close to the write rate all the time.",
+      "tags": [
+        "replication",
+        "lag",
+        "throughput"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "replication.behind",
+          "modifier": "behind",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "replication.apply_pace",
+          "modifier": "at_par",
+          "or": [
+            "falling_behind"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "replication.apply_pace",
+          "modifier": "never_drains",
+          "weight": 0.6
+        },
+        {
+          "classifier": "replication.lag",
+          "modifier": "keeping_pace",
+          "or": [
+            "losing_ground"
+          ],
+          "weight": 0.5,
+          "doc": "Seconds_Behind_Source itself stays level or grows over the capture."
+        }
+      ]
+    },
+    {
+      "name": "cluster.replica_lag_lock_blocked",
+      "title": "Replica lag: applier blocked by local locks",
+      "doc": "Applier workers wait for locks held by something running on the replica itself -- a long report query holding a metadata lock, a backup, a writer on a replica that accepts writes. The applier cannot proceed until it ends.",
+      "tags": [
+        "replication",
+        "lag",
+        "locking"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "replication.behind",
+          "modifier": "behind",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "replication.worker_activity",
+          "modifier": "lock_blocked",
+          "weight": 1.0,
+          "required": true
+        }
+      ]
+    }
+  ]
+}

@@ -282,6 +282,16 @@ detrended series among lags that fit three times into the capture, and tests
 it against the white-noise band. Examples: a checkpoint sawtooth, a cron job,
 a monitoring poll.
 
+**A counter is shown as a rate.** Wherever a value reaches a person or a
+model, a counter named without an accessor appears as its reset-aware
+per-second rate, never as its count since the server started:
+- the web charts, tagged "rate of a counter";
+- the MCP `feature_series` tool;
+- `extract`, and the values `store` keeps for `show` and the ticket page;
+- the "reads X = …" lines of explanations and the brief.
+
+An explicit accessor (`.delta`, `.first`) is shown as asked.
+
 **Samples are dated by the server's clock.** `mysqladmin ext -i1` is asked
 for a sample every second, but on a struggling server one sample can take
 longer, and assuming the nominal step inflates every rate exactly when it
@@ -302,6 +312,22 @@ to the server's own baseline:
 | InnoDB I/O and redo | `*-status-innodb-io` | checkpoint age against InnoDB's 7/8 and 15/16 flush points, doublewrite and write amplification |
 | binary log, 2PC, replication; legacy caches | `*-status-binlog-legacy` | group commit, large row events, semi-sync stalls, key cache, query cache fragmentation |
 | Galera | `*-status-galera` | which node sends flow control, IST window, stuck seqno, membership churn |
+
+**Replica lag says why.** `features/99-replication-apply.json` reads how a
+replica applies what it receives:
+- the apply and receive rates, in bytes of the source's binlog per second;
+- the relay-log backlog;
+- what each applier worker is doing in the processlist: executing, waiting
+  for commit order, idle, or waiting for a lock;
+- what the coordinator waits for.
+
+Four clusters name the cause:
+- **commit order** serialises the parallel applier: finished transactions wait
+  for the slowest one ahead of them;
+- **serial apply**: several workers configured, one at a time used;
+- **local locks** block the applier;
+- **a backlog that does not drain**: the replica applies exactly what arrives,
+  so a lag built up earlier stays put for days.
 
 **A correlation is tested, and can lead.** `correlate` can work on first
 differences (`"on": "changes"`), which takes out shared drift. It can search
@@ -1316,19 +1342,17 @@ notek/               reference pt-stalk collection used by the tests
 
 ## Next steps
 
-1. **Show counters as rates.** A cumulative counter such as `Com_update` means
-   nothing as a raw line: a graph of it climbs forever, and its "value" is
-   whatever it reached since the last restart. Wherever a series is shown to a
-   person or a model, a feature marked `counter` should appear as its rate
-   (`per_s`, reset-aware), and the raw curve should not appear at all. That
-   covers:
-   - the web charts and the evidence plots;
-   - `extract` and `show`;
-   - the MCP `feature_series` tool;
-   - the brief.
-
-   Its value should be the rate over the capture, not the count since start,
-   except where the lifetime figure is the point (the baselines).
+1. **Make the gating saner.** Clusters are gated: required members must
+   reach a floor, supporting members can only lower the score through
+   `weighted_min`, and members that could not be judged are skipped. Review
+   the gating so a cluster's score means the same thing across clusters:
+   - members must hold at the same time in the capture, using the windows the
+     explanations compute;
+   - supporting evidence adds up instead of only capping the score;
+   - members that could not be judged count against support instead of being
+     ignored;
+   - overlapping clusters are ranked against each other, so the more specific
+     one wins.
 2. **Real PMM data.** Verify the `vm` mappings against a pmm-dump that holds a
    MySQL service; the samples here hold none.
 3. **A time window for long captures.** `-from` and `-to`, or the window

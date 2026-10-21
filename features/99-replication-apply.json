@@ -1,0 +1,334 @@
+{
+  "pack": "replication-apply",
+  "description": "How a replica applies what it receives: the apply and receive rates in bytes of the source's binary log, the backlog, what each applier worker is doing, and what the coordinator waits for. Together they say whether a lag is draining, and what holds the applier back.",
+  "features": [
+    {
+      "name": "mysql.replica.exec_pos",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Position in the source's binary log up to which the replica has applied. Its rate is how fast the replica applies, in bytes of the source's binlog per second; it restarts at each binlog file, which the counter rebuild takes out.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "agg": "max",
+        "agg_field": "Exec_Source_Log_Pos",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS"
+      },
+      "sources": [
+        {
+          "kind": "record",
+          "file": "*-[rs]*-status",
+          "agg": "max",
+          "agg_field": "Exec_Master_Log_Pos",
+          "block": "(?i)REPLICA STATUS|SLAVE STATUS"
+        }
+      ],
+      "counter": true
+    },
+    {
+      "name": "mysql.replica.read_pos",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Position in the source's binary log up to which the replica has received. Its rate is how fast new writes arrive.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "agg": "max",
+        "agg_field": "Read_Source_Log_Pos",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS"
+      },
+      "sources": [
+        {
+          "kind": "record",
+          "file": "*-[rs]*-status",
+          "agg": "max",
+          "agg_field": "Read_Master_Log_Pos",
+          "block": "(?i)REPLICA STATUS|SLAVE STATUS"
+        }
+      ],
+      "counter": true
+    },
+    {
+      "name": "mysql.replica.relay_log_space",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Bytes of relay log on the replica: received and not yet purged, roughly the backlog still to apply.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "agg": "max",
+        "agg_field": "Relay_Log_Space",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS"
+      },
+      "sources": [
+        {
+          "kind": "record",
+          "file": "*-[rs]*-status",
+          "agg": "max",
+          "agg_field": "Relay_Log_Space",
+          "block": "(?i)REPLICA STATUS|SLAVE STATUS"
+        }
+      ]
+    },
+    {
+      "name": "mysql.replica.apply_rate",
+      "type": "numeric",
+      "unit": "bytes/s",
+      "tags": [
+        "mysql",
+        "replication",
+        "derived"
+      ],
+      "doc": "Bytes of the source's binary log the replica applied per second during the capture.",
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.replica.exec_pos.rate}"
+      }
+    },
+    {
+      "name": "mysql.replica.receive_rate",
+      "type": "numeric",
+      "unit": "bytes/s",
+      "tags": [
+        "mysql",
+        "replication",
+        "derived"
+      ],
+      "doc": "Bytes of the source's binary log the replica received per second during the capture: the write rate it must keep up with.",
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.replica.read_pos.rate}"
+      }
+    },
+    {
+      "name": "mysql.replica.apply_margin",
+      "type": "numeric",
+      "unit": "ratio",
+      "tags": [
+        "mysql",
+        "replication",
+        "derived"
+      ],
+      "doc": "Apply rate over receive rate. Above 1 the backlog shrinks; at 1 the replica keeps up with new writes but never works the backlog off, so a lag stays where it is for as long as the write rate lasts; below 1 it grows.",
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.replica.apply_rate} / max(1, {mysql.replica.receive_rate})"
+      }
+    },
+    {
+      "name": "mysql.replica.drain_eta_s",
+      "type": "numeric",
+      "unit": "s",
+      "tags": [
+        "mysql",
+        "replication",
+        "derived"
+      ],
+      "doc": "Seconds until the relay-log backlog is applied at the capture's apply and receive rates; a week when it is not shrinking at all.",
+      "source": {
+        "kind": "expr",
+        "expr": "min(604800, {mysql.replica.relay_log_space.last} / max(0.001, {mysql.replica.apply_rate} - {mysql.replica.receive_rate}))"
+      }
+    },
+    {
+      "name": "mysql.replica.workers_executing",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Applier workers doing work at each snapshot: executing row changes or committing.",
+      "tags": [
+        "mysql",
+        "replication",
+        "processlist"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "User",
+            "op": "eq",
+            "value": "system user"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^(Applying batch of row changes|Executing event|waiting for handler commit|System lock|freeing items|updating|update|executing|Reading event from the relay log|Waiting for replica mutex on exit|starting|checking permissions|Opening tables)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.replica.workers_commit_wait",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Applier workers that have executed their transaction and wait for the ones before it to commit (replica_preserve_commit_order). Each holds a finished transaction it may not commit yet.",
+      "tags": [
+        "mysql",
+        "replication",
+        "processlist"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "User",
+            "op": "eq",
+            "value": "system user"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^Waiting for (preceding transaction to commit|its turn to commit)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.replica.workers_idle",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Applier workers with nothing to do at each snapshot.",
+      "tags": [
+        "mysql",
+        "replication",
+        "processlist"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "User",
+            "op": "eq",
+            "value": "system user"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^Waiting for an event from (Coordinator|the coordinator)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.replica.workers_lock_wait",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Applier workers blocked on a lock, typically by a query running on the replica itself.",
+      "tags": [
+        "mysql",
+        "replication",
+        "processlist"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "User",
+            "op": "eq",
+            "value": "system user"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)(metadata lock|Waiting for table|lock wait|Waiting for row lock)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.replica.coordinator_waits_for_workers",
+      "type": "timeseries",
+      "unit": "samples",
+      "doc": "1 in the samples where the coordinator could not hand out more work because the workers' queues were full: the workers are the bottleneck.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "agg": "count",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+        "where": [
+          {
+            "field": "Replica_SQL_Running_State",
+            "op": "re",
+            "value": "(?i)Waiting for (replica|slave) workers to process their queues"
+          }
+        ]
+      },
+      "sources": [
+        {
+          "kind": "record",
+          "file": "*-[rs]*-status",
+          "agg": "count",
+          "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+          "where": [
+            {
+              "field": "Slave_SQL_Running_State",
+              "op": "re",
+              "value": "(?i)Waiting for (replica|slave) workers to process their queues"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.replica.coordinator_waits_for_dependency",
+      "type": "timeseries",
+      "unit": "samples",
+      "doc": "1 in the samples where the next transaction depends on one still being applied, so it cannot start in parallel.",
+      "tags": [
+        "mysql",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-[rs]*-status",
+        "agg": "count",
+        "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+        "where": [
+          {
+            "field": "Replica_SQL_Running_State",
+            "op": "re",
+            "value": "(?i)Waiting for dependent transaction to commit"
+          }
+        ]
+      },
+      "sources": [
+        {
+          "kind": "record",
+          "file": "*-[rs]*-status",
+          "agg": "count",
+          "block": "(?i)REPLICA STATUS|SLAVE STATUS",
+          "where": [
+            {
+              "field": "Slave_SQL_Running_State",
+              "op": "re",
+              "value": "(?i)Waiting for dependent transaction to commit"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
