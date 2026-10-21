@@ -704,7 +704,12 @@ func (s *server) feature(dir, sel string, maxPoints int) (total int, out []featu
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	res := a.p.res
+	return featureValues(a.p.res, sel, maxPoints)
+}
+
+// featureValues resolves a selector into the values a reader sees: counters
+// as rates, series thinned to about maxPoints points, timed from the start.
+func featureValues(res *derive.Resolver, sel string, maxPoints int) (total int, out []featureValue, err error) {
 	vals, err := res.Resolve(sel)
 	if err != nil {
 		return 0, nil, err
@@ -963,6 +968,8 @@ func (s *server) solve(ctx context.Context, ev *events, req *solveRequest) error
 			ev.send("warning", map[string]string{"text": "no ticket tool is configured (ticket.tool in ash.json), so the model cannot read the precedents"})
 		}
 	}
+	// ASH's own tools are always there: they read only this problem.
+	tools = append(ashTools(s, a.p, &a.mu), tools...)
 	b := s.buildBrief(a, req, sel, ticketText)
 	system, err := systemPrompt(cfg, &o)
 	if err != nil {

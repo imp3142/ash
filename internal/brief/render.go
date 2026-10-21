@@ -271,13 +271,21 @@ Ground rules:
 
 9. When you say why a problem is present, cite the data the brief gives under
    "Why, from the data": the value and the time window in which the condition
-   held. Do not describe a moment the brief does not name.
+   held. Do not describe a moment that neither the brief nor ASH's tools name.
 
 10. A ticket's attachments (pt-stalk captures, pmm-dumps, error logs) are
    about the same problem but often from different moments. A finding says
    which attachment each member came from ("[from ...]"); say so too, and do
    not present two attachments' observations as simultaneous unless their
    time spans overlap.
+
+11. When you need data the brief does not show -- how a series moved, why a
+   cluster matched or did not, what a classifier measures, a value at a given
+   moment -- ask ASH with its ash__ tools before asking the engineer:
+   ash__feature, ash__classifier_verdicts, ash__explain_cluster,
+   ash__search_rules and ash__describe_rule. They read this problem's own
+   attachments. Say what you looked up when you use it, and ask the engineer
+   only for what the attachments cannot hold.
 
 6. Findings marked as standing facts are properties of the configuration, not
    explanations of today's problem. Report them as worth fixing, separately

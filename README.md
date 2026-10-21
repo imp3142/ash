@@ -929,7 +929,20 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
    tickets, tells the model to read each precedent before using it, and the
    instructions require every step drawn from a precedent to cite it. A
    ticket is never its own precedent.
-7. **The ticket becomes history.** After the reply (or the decline) is
+7. **The model can ask ASH.** While it drafts the reply, the model has ASH's
+   own tools, always, with or without `-tools`:
+   - `ash__classifier_verdicts`: the verdicts with their degrees and
+     statistics;
+   - `ash__feature`: values and series, with counters as rates;
+   - `ash__explain_cluster`: why any cluster matched or did not, down to the
+     windows;
+   - `ash__search_rules` and `ash__describe_rule`: the rule catalogue.
+
+   They read only this problem's attachments, in process. So a question the
+   data can answer is answered from the data instead of being put to the
+   engineer, and the instructions tell the model to ask ASH first. Each call
+   shows in the web interface's trace.
+8. **The ticket becomes history.** After the reply (or the decline) is
    printed, `solve` stores the ticket's captures and records the brief, the
    decision, the precedents and the reply (`-no-store` skips this). The Tickets
    page shows them. Once `ashx annotate` records how the ticket was resolved,

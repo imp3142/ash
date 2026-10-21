@@ -459,6 +459,8 @@ func cmdSolve(o *options, args []string) error {
 			fmt.Fprintln(os.Stderr, "warning: no ticket tool is configured (ticket.tool in ash.json), so the model cannot read the precedents")
 		}
 	}
+	// ASH's own tools are always there: they read only this problem.
+	tools = append(ashTools(&server{base: *o}, p, nil), tools...)
 
 	b := brief.Build(brief.Input{
 		Ticket:      o.ticket,
