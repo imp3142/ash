@@ -652,6 +652,47 @@ A matched precedent is only useful if you can see what it turned out to be:
 Stored per ticket rather than per run, because the resolution outlives any
 re-scan. `match` prints it with each proposal, or says `(none recorded)`.
 
+### Sessions: naming the query, the transaction, the lock holder
+
+The counters say that something waits; only the sessions say who. ASH joins
+what pt-stalk captured about each connection -- SHOW PROCESSLIST, INNODB_TRX
+and `-ps-locks-transactions` (performance_schema `metadata_locks`,
+`table_handles`, `events_transactions_current`) -- per session and per
+snapshot (`internal/sessions`, features `mysql.session.*`), and builds
+clusters on what sessions do to each other:
+
+| cluster | what it says |
+|---|---|
+| `session_mdl_blocked_by_idle_transaction` | sessions wait for a table's metadata lock held by an idle session inside an open transaction |
+| `session_mdl_blocked_by_long_statement` | the same, held by a statement still running |
+| `session_ddl_convoy` | a DDL waits for its exclusive lock and queries queue behind it |
+| `session_runaway_statement` | one statement running far longer than every other |
+| `session_abandoned_transaction` | a transaction left open by a session that went idle |
+| `session_query_stampede` | one statement shape (literals removed) fills the server |
+| `session_flush_blocked` | FLUSH TABLES (a backup's FTWRL) waits for a long statement |
+| `session_user_lock_contention` | sessions queued on a GET_LOCK name |
+| `session_global_lock_blocking` | writes stopped by FLUSH TABLES WITH READ LOCK or the backup lock |
+| `session_lock_tables_blocking` | LOCK TABLES serialising sessions |
+| `session_replica_applier_stuck` | a replication worker holding one transaction for many minutes |
+
+The rules are generic: every verdict is about a relationship or an age (who
+blocks whom, how long a transaction stays open, how far one statement stands
+out), never about how many threads there are. The root blocker comes from
+`metadata_locks` when it was captured; without it ASH infers the most likely
+holder and says so, at half the degree. Replication, event-scheduler and
+pt-stalk's own threads are left out of the application measures, because
+their `Time` is how long the thread has existed.
+
+The session behind each verdict is the evidence, so the summary, `ashx
+explain`, the web page and the model's brief name it exactly:
+
+```
+1. Replication: Replica applier stuck on one transaction (100%) -- ... 14.1 h
+   who: thread 15 system user: Query for 14.1 h (Waiting for preceding transaction to commit), ...
+2. Workload: One statement running far longer than the rest (100%) -- age 9.5 h
+   who: thread 1227403 root@localhost: Query for 9.5 h (Killing replica) -- stop replica for channel '...'
+```
+
 ### Measuring clustering against labelled tickets
 
 Every knob in stages #3 and #4 is empirical, and without labels it is tuned by

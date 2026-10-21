@@ -26,6 +26,9 @@ type Problem struct {
 	Title   string   `json:"title"`
 	Degree  float64  `json:"degree"`
 	Figures []string `json:"figures,omitempty"`
+	// Who are the sessions the match names -- thread, account, statement --
+	// when the cluster rests on what individual sessions do.
+	Who []string `json:"who,omitempty"`
 	// Also are the other matched clusters of the same area, strongest first.
 	Also []Related `json:"also,omitempty"`
 	// From is the attachment the strongest cluster was read from, when a
@@ -82,8 +85,12 @@ type Input struct {
 // the clusters tab has the rest.
 const MaxProblems = 5
 
-// figuresPerProblem bounds the evidence of one line.
-const figuresPerProblem = 3
+// figuresPerProblem bounds the evidence of one line, and
+// culpritsPerProblem the sessions it names.
+const (
+	figuresPerProblem  = 3
+	culpritsPerProblem = 2
+)
 
 // areas maps a cluster's tags to the area it is reported under. A cluster's
 // tags lead with what it is about, so its first tag naming an area wins --
@@ -91,18 +98,19 @@ const figuresPerProblem = 3
 // The weak areas are a layer rather than a resource, and stand only when no
 // resource is named: InnoDB reads that drive a pile-up are a storage problem.
 var areas = map[string]string{
-	"incident":    "Incident",
-	"crash":       "Incident",
-	"replication": "Replication",
-	"galera":      "Galera",
-	"io":          "Storage",
-	"memory":      "Memory",
-	"cpu":         "CPU",
-	"locking":     "Locking",
-	"contention":  "Locking",
-	"deadlock":    "Locking",
-	"net":         "Network",
-	"connections": "Connections",
+	"incident":     "Incident",
+	"crash":        "Incident",
+	"replication":  "Replication",
+	"transactions": "Transactions",
+	"galera":       "Galera",
+	"io":           "Storage",
+	"memory":       "Memory",
+	"cpu":          "CPU",
+	"locking":      "Locking",
+	"contention":   "Locking",
+	"deadlock":     "Locking",
+	"net":          "Network",
+	"connections":  "Connections",
 }
 
 var weakAreas = map[string]string{
@@ -167,6 +175,9 @@ func Build(in Input) *Summary {
 		if in.Explain != nil {
 			if x := in.Explain(m.Cluster); x != nil {
 				p.Figures = x.KeyFigures(figuresPerProblem)
+				for _, c := range x.KeyCulprits(culpritsPerProblem) {
+					p.Who = append(p.Who, explain.CulpritLine(c))
+				}
 			}
 		}
 		byArea[area] = len(s.Problems)
@@ -202,6 +213,9 @@ func (s *Summary) Text() string {
 			fmt.Fprintf(&b, " [in %s]", p.From)
 		}
 		b.WriteString("\n")
+		for _, w := range p.Who {
+			fmt.Fprintf(&b, "   who: %s\n", w)
+		}
 		if len(p.Also) > 0 {
 			fmt.Fprintf(&b, "   with: %s\n", titles(p.Also))
 		}

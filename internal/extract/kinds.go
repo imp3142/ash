@@ -973,6 +973,22 @@ func (e *Engine) Matches(name string, max int) ([]MatchedLine, int) {
 	srcs := append([]feature.Source{r.Source}, r.Sources...)
 	for i := range srcs {
 		s := &srcs[i]
+		// A session measure's "lines" are the sessions behind it: the
+		// thread, its account and the statement, where the measure peaked.
+		if s.Kind == "sessions" {
+			var out []MatchedLine
+			for _, c := range e.Sessions().Culprits(s.Key, max) {
+				ml := MatchedLine{File: c.File, Line: c.Line, Text: c.Text}
+				if !c.At.IsZero() {
+					ml.At = c.At.Format("2006-01-02 15:04:05")
+				}
+				out = append(out, ml)
+			}
+			if len(out) > 0 {
+				return out, len(out)
+			}
+			continue
+		}
 		if s.Kind != "regex" || s.Pattern == "" {
 			continue
 		}

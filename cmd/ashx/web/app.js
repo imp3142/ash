@@ -334,6 +334,7 @@ function inShort(s) {
       el('span', { class: 'tag area' }, p.area), ' ', el('strong', {}, link(p)), el('span', { class: 'muted' }, ' ' + pct(p.degree)),
       p.from && el('span', { class: 'tag', title: 'The attachment it was read from' }, 'in ' + p.from),
       (p.figures || []).length ? el('div', { class: 'figures mono' }, p.figures.join(' · ')) : null,
+      (p.who || []).map((w) => el('div', { class: 'who mono' }, 'who: ', w)),
       (p.also || []).length ? el('div', { class: 'also' }, 'with ', list(p.also)) : null))));
     if (s.more) box.append(el('div', { class: 'muted' }, `and ${s.more} more area(s) — `, el('a', { href: '#/analyse/clusters' }, 'see the clusters')));
   }

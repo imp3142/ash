@@ -9,6 +9,7 @@ import (
 	"ash/internal/derive"
 	"ash/internal/extract"
 	"ash/internal/feature"
+	"ash/internal/sessions"
 )
 
 // Evidence is what a classifier's verdict rests on, in a form a person can
@@ -31,6 +32,10 @@ type Evidence struct {
 	Samples    int             `json:"samples,omitempty"`
 	Series     []EvidencePoint `json:"series,omitempty"`
 	Groups     []GroupEvidence `json:"groups,omitempty"`
+	// Culprits are the sessions behind the session-model features the
+	// classifier reads: the thread, account and statement a verdict is
+	// about, so an explanation can say exactly which one.
+	Culprits []extract.MatchedLine `json:"culprits,omitempty"`
 }
 
 // EvidencePoint is one sample: a time in milliseconds when the series has
@@ -175,7 +180,48 @@ func (e *Engine) Explain(c *Classifier) *Evidence {
 		}
 		ev.Groups = append(ev.Groups, ge)
 	}
+	if r.Applicable && !r.Unknown {
+		ev.Culprits = e.culprits(c)
+	}
 	return ev
+}
+
+// maxCulprits bounds the sessions one verdict names.
+const maxCulprits = 3
+
+// culprits gathers the sessions behind every session-model feature the
+// classifier's metric and expressions read, once each.
+func (e *Engine) culprits(c *Classifier) []extract.MatchedLine {
+	if e.Res.E == nil {
+		return nil
+	}
+	exprs := []string{c.Metric}
+	for _, g := range c.Groups {
+		for _, m := range g.Modifiers {
+			exprs = append(exprs, m.When)
+		}
+	}
+	var out []extract.MatchedLine
+	seen := map[string]bool{}
+	for _, x := range exprs {
+		for _, mm := range featureRefRe.FindAllStringSubmatch(x, -1) {
+			name, _, _, ok := e.Res.Split(mm[1])
+			if !ok || seen[name] {
+				continue
+			}
+			seen[name] = true
+			for _, l := range e.Res.E.Culprits(name, maxCulprits) {
+				dup := false
+				for _, o := range out {
+					dup = dup || sessions.SessionOf(o.Text) == sessions.SessionOf(l.Text)
+				}
+				if !dup && len(out) < maxCulprits {
+					out = append(out, l)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // bandWindows finds the stretches in which a band modifier held, by applying

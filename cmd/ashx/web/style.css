@@ -294,3 +294,4 @@ svg.timeline .span.pmm-dump { fill: var(--muted); }
 .in-short .also { color: var(--text-2); font-size: 13px; }
 .in-short .line { margin-top: 4px; }
 .in-short .line > .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.in-short .who { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }

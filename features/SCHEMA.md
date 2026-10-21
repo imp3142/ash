@@ -243,6 +243,28 @@ is invented between samples or across a gap. Series without timestamps pair by
 position, and so do series whose snapshots share one, such as the two
 `innodbstatus` captures of a pt-stalk iteration.
 
+### `sessions` — who is doing what
+`key` (one of the measures in `internal/sessions`, `sessions.Keys`), `file`
+(documentation only: `*-processlist`).
+
+The processlist, INNODB_TRX and pt-stalk's `-ps-locks-transactions`
+(performance_schema `metadata_locks`, `table_handles`,
+`events_transactions_current`) joined per session and per snapshot: who waits
+for a metadata lock and who, at the root, holds it; which idle sessions keep a
+transaction open; the oldest statement and how far it stands out; the most
+common statement shape; GET_LOCK, LOCK TABLES, global read and backup locks;
+the replication applier's own transactions. Replication, event-scheduler and
+pt-stalk's own threads are left out of the application measures.
+
+A measure is generic -- an age, a count, a share, whether the blocker is idle
+-- so classifiers can judge it on any server. The session behind it is kept
+as evidence (the thread, account, statement and where it was seen), quoted by
+explanations and the summary as `who:`, never matched on by a rule.
+
+```json
+{ "kind": "sessions", "file": "*-processlist", "key": "mdl_blocker_idle_trx" }
+```
+
 ### `vm` — a PMM dump's VictoriaMetrics series
 `metric`, `labels`, `instance_label`, `rate`, `agg`, `per`, `reduce`, `value_label`
 

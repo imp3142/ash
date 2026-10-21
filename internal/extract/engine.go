@@ -8,6 +8,7 @@ import (
 
 	"ash/internal/feature"
 	"ash/internal/parse"
+	"ash/internal/sessions"
 )
 
 // Engine extracts features from one collection.
@@ -18,6 +19,8 @@ type Engine struct {
 	res   map[string][]*feature.Value // memoised, keyed by feature name
 	inFly map[string]bool             // expr cycle guard
 	reCa  map[string]*regexp.Regexp
+
+	sess *sessions.Model // built on first use; see Sessions
 
 	// ExprEval is installed by the derive package to keep the expression
 	// language out of the extraction core.
@@ -142,6 +145,9 @@ func (e *Engine) extract(r *feature.Rule, s *feature.Source) []*feature.Value {
 	}
 	if e.C.pmm != nil && s.Kind != "expr" {
 		return []*feature.Value{missing(r, "", "a PMM capture has no "+s.Kind+" source")}
+	}
+	if s.Kind == "sessions" {
+		return []*feature.Value{e.sessionsValue(r, s)}
 	}
 	if s.Kind == "expr" {
 		if e.ExprEval == nil {

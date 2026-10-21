@@ -1,0 +1,600 @@
+{
+  "pack": "mysql-sessions",
+  "description": "Who is doing what: SHOW PROCESSLIST, INNODB_TRX and performance_schema (metadata_locks, table_handles, events_transactions_current) joined per session and per snapshot (see internal/sessions). Every value is generic -- an age, a count, a share, whether a blocker is idle -- and the session behind it is kept as evidence, so an explanation names the exact thread and statement. Application sessions only, unless the name says applier: replication, event-scheduler and pt-stalk's own threads are left out, because their Time is how long the thread has existed.",
+  "features": [
+    {
+      "name": "mysql.session.longest_statement_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Age of the oldest running application statement, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "workload"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "longest_statement_s"
+      }
+    },
+    {
+      "name": "mysql.session.longest_statement_ratio",
+      "type": "timeseries",
+      "unit": "x",
+      "doc": "The oldest statement's age over the next oldest distinct statement's: how far one statement stands out, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "workload"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "longest_statement_ratio"
+      }
+    },
+    {
+      "name": "mysql.session.long_statements",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Application statements running for 60 s or more, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "workload"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "long_statements"
+      }
+    },
+    {
+      "name": "mysql.session.oldest_trx_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Age of the oldest application transaction, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "oldest_trx_s"
+      }
+    },
+    {
+      "name": "mysql.session.oldest_trx_idle",
+      "type": "timeseries",
+      "unit": "degree",
+      "doc": "1 when the session owning the oldest transaction is idle (Sleep), per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "oldest_trx_idle"
+      }
+    },
+    {
+      "name": "mysql.session.idle_in_trx",
+      "type": "timeseries",
+      "unit": "sessions",
+      "doc": "Sessions idle (Sleep) with a transaction open, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "idle_in_trx"
+      }
+    },
+    {
+      "name": "mysql.session.idle_in_trx_max_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "The longest any session has sat idle with a transaction open, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "idle_in_trx_max_s"
+      }
+    },
+    {
+      "name": "mysql.session.idle_trx_age_max_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Age of the oldest transaction whose session is idle, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "idle_trx_age_max_s"
+      }
+    },
+    {
+      "name": "mysql.session.idle_trx_rows_modified",
+      "type": "timeseries",
+      "unit": "rows",
+      "doc": "Rows modified by the oldest idle transaction: what a rollback would undo, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "idle_trx_rows_modified"
+      }
+    },
+    {
+      "name": "mysql.session.mdl_waiters",
+      "type": "timeseries",
+      "unit": "sessions",
+      "doc": "Sessions waiting for a metadata lock, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "mdl_waiters"
+      }
+    },
+    {
+      "name": "mysql.session.mdl_wait_max_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "The longest any session has waited for a metadata lock, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "mdl_wait_max_s"
+      }
+    },
+    {
+      "name": "mysql.session.mdl_ddl_waiting",
+      "type": "timeseries",
+      "unit": "sessions",
+      "doc": "DDL statements waiting for a metadata lock, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "mdl_ddl_waiting"
+      }
+    },
+    {
+      "name": "mysql.session.mdl_queued_behind_ddl",
+      "type": "timeseries",
+      "unit": "sessions",
+      "doc": "Other sessions waiting for a metadata lock while a DDL waits: the queue a pending DDL builds, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "mdl_queued_behind_ddl"
+      }
+    },
+    {
+      "name": "mysql.session.mdl_blocker_found",
+      "type": "timeseries",
+      "unit": "degree",
+      "doc": "1 when the session at the root of the metadata-lock wait was identified (0.5 when inferred without metadata_locks), per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "mdl_blocker_found"
+      }
+    },
+    {
+      "name": "mysql.session.mdl_blocker_idle_trx",
+      "type": "timeseries",
+      "unit": "degree",
+      "doc": "1 when that root blocker is an idle session holding a transaction, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking",
+        "transactions"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "mdl_blocker_idle_trx"
+      }
+    },
+    {
+      "name": "mysql.session.mdl_blocker_running",
+      "type": "timeseries",
+      "unit": "degree",
+      "doc": "1 when that root blocker is running a statement, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "mdl_blocker_running"
+      }
+    },
+    {
+      "name": "mysql.session.mdl_blocker_age_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "How long the root blocker has held its transaction, or run its statement, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "mdl_blocker_age_s"
+      }
+    },
+    {
+      "name": "mysql.session.flush_waiters",
+      "type": "timeseries",
+      "unit": "sessions",
+      "doc": "Sessions waiting for a table flush, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "flush_waiters"
+      }
+    },
+    {
+      "name": "mysql.session.flush_blocker_age_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Age of the oldest statement still using tables a flush waits for, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "flush_blocker_age_s"
+      }
+    },
+    {
+      "name": "mysql.session.active_statements",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Application statements running, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "workload"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "active_statements"
+      }
+    },
+    {
+      "name": "mysql.session.top_query_count",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Copies of the most common statement, literals removed, running at once, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "workload"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "top_query_count"
+      }
+    },
+    {
+      "name": "mysql.session.top_query_share",
+      "type": "timeseries",
+      "unit": "ratio",
+      "doc": "That statement's share of the running application statements, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "workload"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "top_query_share"
+      }
+    },
+    {
+      "name": "mysql.session.row_lock_waiters",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "Transactions in LOCK WAIT, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "row_lock_waiters"
+      }
+    },
+    {
+      "name": "mysql.session.explicit_trx_oldest_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Age of the oldest application transaction opened explicitly (autocommit off or BEGIN), from performance_schema, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "explicit_trx_oldest_s"
+      }
+    },
+    {
+      "name": "mysql.session.xa_prepared",
+      "type": "timeseries",
+      "unit": "transactions",
+      "doc": "XA transactions in the PREPARED state, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "transactions"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "xa_prepared"
+      }
+    },
+    {
+      "name": "mysql.session.user_lock_waiters",
+      "type": "timeseries",
+      "unit": "sessions",
+      "doc": "Sessions waiting for a user lock (GET_LOCK), per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "user_lock_waiters"
+      }
+    },
+    {
+      "name": "mysql.session.user_lock_wait_max_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "The longest any session has waited for a user lock, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "user_lock_wait_max_s"
+      }
+    },
+    {
+      "name": "mysql.session.user_lock_blocker_found",
+      "type": "timeseries",
+      "unit": "degree",
+      "doc": "1 when the session holding the user lock others wait for was identified, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "user_lock_blocker_found"
+      }
+    },
+    {
+      "name": "mysql.session.user_lock_blocker_idle",
+      "type": "timeseries",
+      "unit": "degree",
+      "doc": "1 when that session is idle, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "user_lock_blocker_idle"
+      }
+    },
+    {
+      "name": "mysql.session.global_lock_held_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "How long the session holding a global read lock or backup lock has been in its current state, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "global_lock_held_s"
+      }
+    },
+    {
+      "name": "mysql.session.global_lock_waiters",
+      "type": "timeseries",
+      "unit": "sessions",
+      "doc": "Sessions waiting for a global read, commit or backup lock, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "global_lock_waiters"
+      }
+    },
+    {
+      "name": "mysql.session.table_lock_holder_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "How long the session holding LOCK TABLES locks has been in its current state, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "table_lock_holder_s"
+      }
+    },
+    {
+      "name": "mysql.session.table_lock_waiters",
+      "type": "timeseries",
+      "unit": "sessions",
+      "doc": "Sessions waiting for a table-level lock, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "table_lock_waiters"
+      }
+    },
+    {
+      "name": "mysql.session.idle_mdl_holders",
+      "type": "timeseries",
+      "unit": "sessions",
+      "doc": "Idle sessions holding table metadata locks inside an open transaction, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "idle_mdl_holders"
+      }
+    },
+    {
+      "name": "mysql.session.idle_mdl_max_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "The longest such a session has been idle, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "idle_mdl_max_s"
+      }
+    },
+    {
+      "name": "mysql.session.applier_trx_oldest_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Age of the oldest transaction held by a replication applier thread, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "transactions",
+        "replication"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "applier_trx_oldest_s"
+      }
+    },
+    {
+      "name": "mysql.session.row_lock_wait_max_s",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "The longest a transaction has been in LOCK WAIT, per processlist snapshot.",
+      "tags": [
+        "mysql",
+        "sessions",
+        "locking"
+      ],
+      "source": {
+        "kind": "sessions",
+        "file": "*-processlist",
+        "key": "row_lock_wait_max_s"
+      }
+    }
+  ]
+}

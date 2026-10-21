@@ -243,6 +243,7 @@ type Record struct {
 	// minus the column read the same way -- see TSWall.
 	Wall   time.Time
 	Block  string // the query or statement the rows belong to
+	Line   int    // 1-based line of the row's marker in the file
 	Fields map[string]string
 	Order  []string
 }
@@ -287,7 +288,7 @@ func Records(lines []string) []Record {
 		}
 	}
 	prevBlank := true
-	for _, ln := range lines {
+	for i, ln := range lines {
 		blank := strings.TrimSpace(ln) == ""
 		wasBlank := prevBlank
 		prevBlank = blank
@@ -313,7 +314,7 @@ func Records(lines []string) []Record {
 					s = 0
 				}
 			}
-			cur = &Record{Sample: s, Time: ts, Wall: wall, Block: block, Fields: map[string]string{}}
+			cur = &Record{Sample: s, Time: ts, Wall: wall, Block: block, Line: i + 1, Fields: map[string]string{}}
 			lastField = ""
 			continue
 		}

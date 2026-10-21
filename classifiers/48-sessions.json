@@ -1,0 +1,510 @@
+{
+  "pack": "sessions",
+  "description": "Built on the session model (features/29-mysql-sessions.json): what individual sessions do, hold and wait for, joined across SHOW PROCESSLIST, INNODB_TRX and performance_schema. Every verdict is about a relationship or an age -- who blocks whom, how long a transaction stays open -- never about how many threads there are, and the session behind it is named in the evidence.",
+  "classifiers": [
+    {
+      "name": "sessions.longest_statement",
+      "title": "Longest Running Statement",
+      "doc": "How long the oldest application statement had been running, at its worst in the capture. Replication, event-scheduler and pt-stalk's own threads are left out: their Time is how long the thread has existed. The statement itself is named in the evidence.",
+      "tags": [
+        "workload",
+        "sessions",
+        "latency"
+      ],
+      "metric": "{mysql.session.longest_statement_s}",
+      "unit": "s",
+      "groups": [
+        {
+          "name": "age",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "brief",
+              "down": [
+                30,
+                120
+              ]
+            },
+            {
+              "name": "long",
+              "band": [
+                60,
+                300,
+                1800,
+                3600
+              ]
+            },
+            {
+              "name": "very_long",
+              "up": [
+                1800,
+                3600
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.statement_outlier",
+      "title": "One Statement Standing Out",
+      "doc": "The oldest statement's age over the next oldest different statement's. A server where every statement is slow has a resource problem; one statement far older than the rest is a statement problem -- a missing index, a runaway report, a forgotten batch -- and the evidence names it.",
+      "tags": [
+        "workload",
+        "sessions",
+        "anomaly"
+      ],
+      "metric": "{mysql.session.longest_statement_ratio}",
+      "unit": "x",
+      "requires": [
+        "mysql.session.longest_statement_s"
+      ],
+      "applies_when": "{mysql.session.longest_statement_s.max} >= 30",
+      "groups": [
+        {
+          "name": "spread",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "together",
+              "down": [
+                3,
+                10
+              ]
+            },
+            {
+              "name": "stands_out",
+              "up": [
+                5,
+                20
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.idle_transaction",
+      "title": "Transaction Left Open by an Idle Session",
+      "doc": "A session that opened a transaction and went quiet: idle (Sleep) in the processlist, with a transaction in INNODB_TRX or performance_schema. While it stays open it pins a read view (purge cannot advance), holds its row locks, and holds metadata locks on every table it touched, so the next ALTER on them waits -- and everything behind the ALTER waits too. The evidence names the session and its client host.",
+      "tags": [
+        "transactions",
+        "sessions",
+        "locking"
+      ],
+      "requires": [
+        "mysql.session.idle_trx_age_max_s",
+        "mysql.session.idle_in_trx_max_s"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "abandoned",
+              "when": "min(ramp({mysql.session.idle_trx_age_max_s.max}, 120, 900), ramp({mysql.session.idle_in_trx_max_s.max}, 30, 300))",
+              "doc": "Open for minutes, idle for most of a minute or more."
+            },
+            {
+              "name": "brief",
+              "when": "min(ramp({mysql.session.idle_in_trx_max_s.max}, 1, 10), fnot(ramp({mysql.session.idle_trx_age_max_s.max}, 120, 900)))",
+              "doc": "Idle inside a transaction briefly: an application doing work between statements."
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.mdl_queue",
+      "title": "Metadata Lock Queue",
+      "doc": "Application sessions waiting for a table or schema metadata lock, at the worst snapshot. A queue on a metadata lock is never a throughput problem: something holds the lock, and every session after the first waits for it.",
+      "tags": [
+        "locking",
+        "sessions",
+        "ddl"
+      ],
+      "metric": "{mysql.session.mdl_waiters}",
+      "unit": "sessions",
+      "groups": [
+        {
+          "name": "waiters",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0,
+                1
+              ]
+            },
+            {
+              "name": "few",
+              "band": [
+                0,
+                1,
+                2,
+                5
+              ]
+            },
+            {
+              "name": "pileup",
+              "up": [
+                2,
+                5
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.mdl_root_blocker",
+      "title": "Who Holds the Metadata Lock",
+      "doc": "The session at the root of a metadata-lock wait. With performance_schema.metadata_locks captured it is the session holding a lock on what the waiters want, which is not itself waiting; without it ASH infers the session most likely to hold one (the oldest transaction or statement that began before the waits did), at half the degree. The evidence names the session.",
+      "tags": [
+        "locking",
+        "sessions",
+        "ddl"
+      ],
+      "requires": [
+        "mysql.session.mdl_blocker_found",
+        "mysql.session.mdl_blocker_idle_trx",
+        "mysql.session.mdl_blocker_running"
+      ],
+      "applies_when": "{mysql.session.mdl_waiters.max} > 0",
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "idle_transaction",
+              "when": "{mysql.session.mdl_blocker_idle_trx.max} * {mysql.session.mdl_blocker_found.max}",
+              "doc": "An idle session with an open transaction: an application that did not commit."
+            },
+            {
+              "name": "running_statement",
+              "when": "{mysql.session.mdl_blocker_running.max} * {mysql.session.mdl_blocker_found.max}",
+              "doc": "A session still running a statement on the table -- usually a long query, sometimes the DDL itself."
+            },
+            {
+              "name": "unidentified",
+              "when": "fnot({mysql.session.mdl_blocker_found.max})",
+              "doc": "Sessions wait but no holder could be found."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.ddl_waiting",
+      "title": "DDL Waiting for a Metadata Lock",
+      "doc": "A schema change (ALTER, DROP, TRUNCATE, RENAME, OPTIMIZE, CREATE INDEX) waiting for its exclusive metadata lock, and the sessions queued behind it. A pending exclusive lock has priority, so once a DDL waits, every new query on the table waits behind it: a short ALTER behind one long transaction stops the table for as long as that transaction lasts.",
+      "tags": [
+        "ddl",
+        "locking",
+        "sessions"
+      ],
+      "requires": [
+        "mysql.session.mdl_ddl_waiting",
+        "mysql.session.mdl_queued_behind_ddl"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "ddl_blocked",
+              "when": "ramp({mysql.session.mdl_ddl_waiting.max}, 0, 1)",
+              "doc": "A DDL statement waits for its metadata lock."
+            },
+            {
+              "name": "convoy",
+              "when": "min(ramp({mysql.session.mdl_ddl_waiting.max}, 0, 1), ramp({mysql.session.mdl_queued_behind_ddl.max}, 0, 1))",
+              "doc": "Other sessions are queued behind the waiting DDL."
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.query_concentration",
+      "title": "One Statement Dominating",
+      "doc": "Whether one statement shape (literals removed) makes up most of what is running, in enough copies to matter for this host: copies per CPU, so a handful is nothing on a large server and a pile-up on a small one. A dominant statement is the first place to look for a missing index or a cache stampede; the evidence quotes it.",
+      "tags": [
+        "workload",
+        "sessions",
+        "query_plan"
+      ],
+      "requires": [
+        "mysql.session.top_query_share",
+        "mysql.session.top_query_count"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "dominant",
+              "when": "min(ramp({mysql.session.top_query_share.avg}, 0.4, 0.7), ramp({mysql.session.top_query_count.avg} / max(1, {os.cpu.scale_count}), 0.25, 1))",
+              "doc": "Most of the running statements are one statement, at a quarter of a copy per CPU or more."
+            },
+            {
+              "name": "burst",
+              "when": "min(ramp({mysql.session.top_query_share.max}, 0.5, 0.8), ramp({mysql.session.top_query_count.max} / max(1, {os.cpu.scale_count}), 0.5, 2), fnot(ramp({mysql.session.top_query_count.avg} / max(1, {os.cpu.scale_count}), 0.25, 1)))",
+              "doc": "At its peak one statement filled the server, without dominating throughout."
+            },
+            {
+              "name": "diverse",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.flush_wait",
+      "title": "Table Flush Blocked by a Running Statement",
+      "doc": "Sessions waiting for a table flush (FLUSH TABLES, or the FLUSH TABLES WITH READ LOCK a backup tool takes) while an older statement still has the tables open. The flush waits for that statement to finish, and every query that opens the tables waits behind the flush. The evidence names the statement.",
+      "tags": [
+        "locking",
+        "sessions",
+        "backup"
+      ],
+      "requires": [
+        "mysql.session.flush_waiters",
+        "mysql.session.flush_blocker_age_s"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "blocked",
+              "when": "min(ramp({mysql.session.flush_waiters.max}, 0, 1), ramp({mysql.session.flush_blocker_age_s.max}, 5, 60))"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.user_locks",
+      "title": "User Lock (GET_LOCK) Contention",
+      "doc": "Sessions waiting in GET_LOCK() for a named lock another session holds. Applications use these as mutexes around jobs; a holder that went idle, or a job that hangs, stops every session that wants the same name. From performance_schema.metadata_locks.",
+      "tags": [
+        "locking",
+        "sessions",
+        "application"
+      ],
+      "requires": [
+        "mysql.session.user_lock_waiters",
+        "mysql.session.user_lock_blocker_found",
+        "mysql.session.user_lock_blocker_idle"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "contended",
+              "when": "ramp({mysql.session.user_lock_waiters.max}, 0, 2)"
+            },
+            {
+              "name": "held_by_idle",
+              "when": "{mysql.session.user_lock_blocker_idle.max} * {mysql.session.user_lock_blocker_found.max}",
+              "doc": "The holder is idle: it took the lock and is doing nothing."
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.global_lock",
+      "title": "Global Read or Backup Lock Held",
+      "doc": "A session holding FLUSH TABLES WITH READ LOCK or LOCK INSTANCE FOR BACKUP, which stop every write (the backup lock: every DDL), and the sessions waiting behind it. From performance_schema.metadata_locks; the evidence names the holder -- usually a backup tool.",
+      "tags": [
+        "locking",
+        "sessions",
+        "backup"
+      ],
+      "requires": [
+        "mysql.session.global_lock_held_s",
+        "mysql.session.global_lock_waiters"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "held",
+              "when": "ramp({mysql.session.global_lock_held_s.max}, 0, 1)"
+            },
+            {
+              "name": "blocking",
+              "when": "min(ramp({mysql.session.global_lock_held_s.max}, 0, 1), ramp({mysql.session.global_lock_waiters.max}, 0, 2))",
+              "doc": "Sessions are waiting behind it."
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.table_locks",
+      "title": "LOCK TABLES Held",
+      "doc": "A session holding tables with LOCK TABLES (an explicit table metadata lock), and sessions waiting for those tables. LOCK TABLES serialises everything on the tables for as long as the session keeps them -- including while it is idle.",
+      "tags": [
+        "locking",
+        "sessions",
+        "application"
+      ],
+      "requires": [
+        "mysql.session.table_lock_holder_s",
+        "mysql.session.table_lock_waiters"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "held",
+              "when": "ramp({mysql.session.table_lock_holder_s.max}, 0, 1)"
+            },
+            {
+              "name": "blocking",
+              "when": "min(ramp({mysql.session.table_lock_holder_s.max}, 0, 1), ramp({mysql.session.table_lock_waiters.max}, 0, 2))",
+              "doc": "Sessions are waiting for the locked tables."
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.idle_lock_holders",
+      "title": "Idle Sessions Holding Table Metadata Locks",
+      "doc": "Idle sessions inside an open transaction still hold shared metadata locks on every table they touched. Nothing waits on them yet; the next ALTER, TRUNCATE or DROP on those tables will, and every query after it will queue. A risk rather than a symptom.",
+      "tags": [
+        "locking",
+        "sessions",
+        "risk"
+      ],
+      "requires": [
+        "mysql.session.idle_mdl_max_s"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "holding",
+              "when": "ramp({mysql.session.idle_mdl_max_s.max}, 60, 600)"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.applier_transaction",
+      "title": "Replica Applier Holding One Transaction",
+      "doc": "How long a replication applier thread has held one transaction. Applying a transaction takes milliseconds to seconds; a worker that has held one for many minutes is not applying -- it is stuck behind a lock, a commit-order wait or a long apply, and the replica falls behind. The evidence names the worker and its state.",
+      "tags": [
+        "replication",
+        "sessions",
+        "stall"
+      ],
+      "requires": [
+        "mysql.session.applier_trx_oldest_s"
+      ],
+      "applies_when": "{mysql.replication.is_replica}",
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "stuck",
+              "when": "ramp({mysql.session.applier_trx_oldest_s.max}, 300, 3600)"
+            },
+            {
+              "name": "moving",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sessions.explicit_transaction",
+      "title": "Long Explicit Transaction",
+      "doc": "The oldest transaction an application opened explicitly (BEGIN, or autocommit off), from performance_schema.events_transactions_current. Explicit transactions last as long as the application keeps them; one open for many minutes holds its locks and its read view for as long.",
+      "tags": [
+        "transactions",
+        "sessions"
+      ],
+      "requires": [
+        "mysql.session.explicit_trx_oldest_s"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "long",
+              "when": "ramp({mysql.session.explicit_trx_oldest_s.max}, 300, 1800)"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

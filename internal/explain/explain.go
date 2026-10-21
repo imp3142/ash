@@ -17,6 +17,8 @@ import (
 
 	"ash/internal/classify"
 	"ash/internal/cluster"
+	"ash/internal/extract"
+	"ash/internal/sessions"
 )
 
 // Explanation is one cluster's membership, member by member.
@@ -300,7 +302,19 @@ func (m Member) EvidenceLines() []string {
 			out = append(out, "composite of "+strings.Join(g.Refs, ", "))
 		}
 	}
+	for _, c := range ev.Culprits {
+		out = append(out, "session: "+CulpritLine(c))
+	}
 	return out
+}
+
+// CulpritLine is a session an explanation names, with where it was seen.
+func CulpritLine(c extract.MatchedLine) string {
+	where := fmt.Sprintf("%s:%d", c.File, c.Line)
+	if c.At != "" {
+		where += " at " + c.At
+	}
+	return c.Text + " [" + where + "]"
 }
 
 func orAvg(of string) string {
@@ -381,10 +395,30 @@ func (m Member) Figures() []string {
 	return out
 }
 
-// KeyFigures are up to n figures behind the score: the required members'
-// first, then the supporting members that held, strongest first. Members
-// that did not hold, and excludes, measured nothing that made the match.
-func (x *Explanation) KeyFigures(n int) []string {
+// KeyCulprits are up to n sessions the matched members name: the required
+// members' first, then the strongest supporting ones.
+func (x *Explanation) KeyCulprits(n int) []extract.MatchedLine {
+	var out []extract.MatchedLine
+	seen := map[string]bool{}
+	for _, m := range x.held() {
+		if m.Evidence == nil {
+			continue
+		}
+		for _, c := range m.Evidence.Culprits {
+			if len(out) == n {
+				return out
+			}
+			if k := sessions.SessionOf(c.Text); !seen[k] {
+				seen[k] = true
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+// held are the members that held, required first, then by weighted degree.
+func (x *Explanation) held() []Member {
 	var held []Member
 	for _, m := range x.Members {
 		if m.Role != "against" && m.Degree != nil && *m.Degree > 0 {
@@ -397,6 +431,14 @@ func (x *Explanation) KeyFigures(n int) []string {
 		}
 		return *held[i].Degree*held[i].Weight > *held[j].Degree*held[j].Weight
 	})
+	return held
+}
+
+// KeyFigures are up to n figures behind the score: the required members'
+// first, then the supporting members that held, strongest first. Members
+// that did not hold, and excludes, measured nothing that made the match.
+func (x *Explanation) KeyFigures(n int) []string {
+	held := x.held()
 	var out []string
 	seen := map[string]bool{}
 	for _, m := range held {

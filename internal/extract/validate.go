@@ -6,12 +6,13 @@ import (
 	"strings"
 
 	"ash/internal/feature"
+	"ash/internal/sessions"
 )
 
 var knownKinds = map[string]bool{
 	"kv": true, "ts_kv": true, "columnar": true, "boxtable": true,
 	"record": true, "regex": true, "section_kv": true, "file_state": true,
-	"expr": true, "vm": true,
+	"expr": true, "vm": true, "sessions": true,
 }
 
 var refRe = regexp.MustCompile(`\{([^}]+)\}`)
@@ -88,6 +89,10 @@ func Validate(reg *feature.Registry) []string {
 				if s.Group == 0 {
 					bad(r, "mode \"age\" parses a captured timestamp, so it needs a capture group")
 				}
+			}
+		case "sessions":
+			if _, ok := sessions.Keys[s.Key]; !ok {
+				bad(r, "kind sessions has no measure %q", s.Key)
 			}
 		case "record":
 			switch s.Agg {

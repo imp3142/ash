@@ -87,7 +87,7 @@
       "name": "mysql.processlist.max_time_s",
       "type": "timeseries",
       "unit": "s",
-      "doc": "Age of the oldest running statement at each snapshot.",
+      "doc": "Age of the oldest running statement at each snapshot. Replication and event-scheduler threads are left out: their Time is how long the thread has existed, so on a replica they would report the server's uptime.",
       "tags": [
         "mysql",
         "processlist",
@@ -104,6 +104,11 @@
             "field": "Command",
             "op": "nre",
             "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
           }
         ]
       }
@@ -128,6 +133,11 @@
             "field": "Command",
             "op": "nre",
             "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
           }
         ]
       }
@@ -152,6 +162,11 @@
             "field": "Command",
             "op": "nre",
             "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
           },
           {
             "field": "Time",
@@ -183,6 +198,11 @@
             "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
           },
           {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
             "field": "Time",
             "op": "gt",
             "value": "10"
@@ -210,6 +230,11 @@
             "field": "Command",
             "op": "nre",
             "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
           },
           {
             "field": "Time",

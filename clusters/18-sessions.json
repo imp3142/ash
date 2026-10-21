@@ -1,0 +1,331 @@
+{
+  "pack": "sessions",
+  "description": "Problems named by what individual sessions do, hold and wait for (classifiers/48-sessions.json). Each cluster rests on a relationship or an age, never on a thread count, and its evidence names the session behind it: the thread, the account, the statement.",
+  "clusters": [
+    {
+      "name": "cluster.session_mdl_blocked_by_idle_transaction",
+      "title": "Metadata lock held by an idle transaction",
+      "doc": "Sessions wait for a table's metadata lock, and the session holding it is idle inside an open transaction: an application that ran a statement on the table, did not commit, and went quiet. Nothing on the server is slow; everything waits for that one connection. Commit or kill it (the evidence names its thread and client), then find why the application leaves transactions open -- a missing commit, autocommit off in a pool, an exception path that never rolls back.",
+      "tags": [
+        "locking",
+        "sessions",
+        "ddl",
+        "application"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.mdl_queue",
+          "modifier": "few",
+          "weight": 1.0,
+          "or": [
+            "pileup"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "sessions.mdl_root_blocker",
+          "modifier": "idle_transaction",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "sessions.idle_transaction",
+          "modifier": "abandoned",
+          "weight": 0.5,
+          "doc": "The holder has been idle inside its transaction for a while."
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_mdl_blocked_by_long_statement",
+      "title": "Metadata lock held by a long-running statement",
+      "doc": "Sessions wait for a table's metadata lock held by a statement that is still running -- typically a long SELECT or report on the table, with a DDL waiting for it and ordinary queries queued behind the DDL. The DDL cannot start until the statement ends, and the queue cannot move until the DDL does. Kill or let finish the statement the evidence names, or run the DDL when nothing long reads the table.",
+      "tags": [
+        "locking",
+        "sessions",
+        "ddl"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.mdl_queue",
+          "modifier": "few",
+          "weight": 1.0,
+          "or": [
+            "pileup"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "sessions.mdl_root_blocker",
+          "modifier": "running_statement",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "sessions.longest_statement",
+          "modifier": "long",
+          "weight": 0.5,
+          "or": [
+            "very_long"
+          ],
+          "doc": "The statement holding the lock has been running for minutes."
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_ddl_convoy",
+      "title": "Queries queued behind a waiting DDL",
+      "doc": "A schema change waits for its exclusive metadata lock and, because a pending exclusive lock has priority, every new query on the table queues behind it. The outage is caused by whatever the DDL waits for (see the root blocker), but felt by everything else. Online schema-change tools and lock_wait_timeout on the DDL session keep a blocked DDL from stopping the table.",
+      "tags": [
+        "ddl",
+        "locking",
+        "sessions"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.ddl_waiting",
+          "modifier": "convoy",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "sessions.mdl_queue",
+          "modifier": "pileup",
+          "weight": 0.5,
+          "or": [
+            "few"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_runaway_statement",
+      "title": "One statement running far longer than the rest",
+      "doc": "One application statement has been running for many minutes while the others finish in seconds: a statement problem, not a server problem -- a query without a usable index, a report on the production primary, a forgotten batch, or a statement stuck on something only it waits for. The evidence names it; EXPLAIN it, and kill it if it is not meant to be running.",
+      "tags": [
+        "workload",
+        "sessions",
+        "query_plan"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.longest_statement",
+          "modifier": "long",
+          "weight": 1.0,
+          "or": [
+            "very_long"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "sessions.statement_outlier",
+          "modifier": "stands_out",
+          "weight": 1.0,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_abandoned_transaction",
+      "title": "Transaction left open by an idle session",
+      "doc": "A session opened a transaction and has been idle inside it for minutes. Until it commits it pins a read view (purge stops, the history list grows, reads slow down), keeps its row locks, and keeps metadata locks that the next schema change will wait on. Usually an application that misses a commit or keeps autocommit off in a connection pool, or a person's SQL client left open.",
+      "tags": [
+        "transactions",
+        "sessions",
+        "application"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.idle_transaction",
+          "modifier": "abandoned",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.purge_lag",
+          "modifier": "elevated",
+          "weight": 0.4,
+          "or": [
+            "severe"
+          ],
+          "doc": "Purge falls behind while the read view is pinned."
+        },
+        {
+          "classifier": "sessions.idle_lock_holders",
+          "modifier": "holding",
+          "weight": 0.3,
+          "doc": "It still holds table metadata locks."
+        },
+        {
+          "classifier": "sessions.explicit_transaction",
+          "modifier": "long",
+          "weight": 0.3,
+          "doc": "performance_schema shows it was opened explicitly."
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_query_stampede",
+      "title": "One statement filling the server",
+      "doc": "Most of what runs is many copies of one statement (literals removed). Either the statement is expensive enough that copies overlap -- a missing index, a plan change -- or the application fires it in bursts (a cache expiring, a retry loop, a cron fan-out). The evidence quotes it: start with its plan and its call rate.",
+      "tags": [
+        "workload",
+        "sessions",
+        "application"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.query_concentration",
+          "modifier": "dominant",
+          "weight": 1.0,
+          "or": [
+            "burst"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "mysql.concurrency",
+          "modifier": "high",
+          "weight": 0.5,
+          "or": [
+            "pile_up"
+          ],
+          "doc": "Enough runs at once to matter."
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_flush_blocked",
+      "title": "Table flush blocked by a running statement",
+      "doc": "FLUSH TABLES -- usually a backup tool's FLUSH TABLES WITH READ LOCK -- waits for a long statement that still has tables open, and every query that opens those tables waits behind the flush. The server looks frozen until the statement ends. Kill the statement or the flush; schedule backups away from long reports, or use a backup lock (LOCK INSTANCE FOR BACKUP) that does not flush.",
+      "tags": [
+        "locking",
+        "sessions",
+        "backup"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.flush_wait",
+          "modifier": "blocked",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "sessions.longest_statement",
+          "modifier": "long",
+          "weight": 0.4,
+          "or": [
+            "very_long"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_user_lock_contention",
+      "title": "Sessions queued on a GET_LOCK user lock",
+      "doc": "Sessions wait in GET_LOCK() for a named lock another session holds. The application serialises work through it; if the holder is idle or stuck, the job it guards stops. The evidence names the holder.",
+      "tags": [
+        "locking",
+        "sessions",
+        "application"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.user_locks",
+          "modifier": "contended",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "sessions.user_locks",
+          "modifier": "held_by_idle",
+          "weight": 0.4,
+          "doc": "The holder is idle."
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_global_lock_blocking",
+      "title": "Writes stopped by a global read or backup lock",
+      "doc": "A session holds FLUSH TABLES WITH READ LOCK or LOCK INSTANCE FOR BACKUP and other sessions wait behind it. Usually a backup in its locked phase; when it lasts, the backup is stuck or copying non-transactional tables. The evidence names the holder.",
+      "tags": [
+        "locking",
+        "sessions",
+        "backup"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.global_lock",
+          "modifier": "blocking",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.state_profile",
+          "modifier": "waiting_on_global_read_lock",
+          "weight": 0.4,
+          "doc": "The processlist shows sessions in the global-read-lock wait state."
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_lock_tables_blocking",
+      "title": "LOCK TABLES serialising sessions",
+      "doc": "A session holds tables with LOCK TABLES while others wait for them. LOCK TABLES holds the tables until UNLOCK TABLES or disconnect, even when the session is idle; with InnoDB it is almost never needed.",
+      "tags": [
+        "locking",
+        "sessions",
+        "application"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.table_locks",
+          "modifier": "blocking",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.table_lock_contention",
+          "modifier": "high",
+          "weight": 0.4,
+          "doc": "The server's table-lock counters show the waits too."
+        }
+      ]
+    },
+    {
+      "name": "cluster.session_replica_applier_stuck",
+      "title": "Replica applier stuck on one transaction",
+      "doc": "A replication worker has held one transaction for many minutes. Applying a transaction takes seconds at most, so the applier is not slow but stopped: waiting for a preceding transaction to commit (commit-order deadlock), for a lock a local session holds, or on a statement that cannot finish. STOP REPLICA then hangs too, because it waits for the worker. The evidence names the worker and what it waits for.",
+      "tags": [
+        "replication",
+        "sessions",
+        "stall"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "sessions.applier_transaction",
+          "modifier": "stuck",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "replication.behind",
+          "modifier": "behind",
+          "weight": 0.4,
+          "doc": "The replica is behind while it lasts."
+        }
+      ]
+    }
+  ]
+}
