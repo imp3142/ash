@@ -1250,6 +1250,12 @@
       ],
       "members": [
         {
+          "classifier": "access.table_definitions",
+          "modifier": "frequent_table_opens",
+          "weight": 0.6,
+          "doc": "Tables are opened often for the statements run: the cache is not holding them."
+        },
+        {
           "classifier": "mysql.table_cache_pressure",
           "modifier": "severe",
           "or": [
@@ -1324,6 +1330,15 @@
         "non_finding"
       ],
       "members": [
+        {
+          "classifier": "innodb_io.pool_fill",
+          "modifier": "filling",
+          "or": [
+            "filling_fast"
+          ],
+          "weight": 0.4,
+          "doc": "The pool is still taking in pages during the capture."
+        },
         {
           "classifier": "innodb.buffer_pool_warmth",
           "modifier": "cold",

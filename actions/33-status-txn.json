@@ -1,0 +1,45 @@
+{
+  "pack": "status-txn",
+  "description": "Obvious actions from InnoDB's transaction and undo status counters.",
+  "actions": [
+    {
+      "name": "action.txn_status_truncated",
+      "title": "SHOW ENGINE INNODB STATUS was truncated during the capture",
+      "kind": "remedy",
+      "severity": "low",
+      "labels": [
+        "collection",
+        "observability"
+      ],
+      "when": "{@txn.status_truncation.during_capture}",
+      "do": "Read transactions and lock waits from information_schema.innodb_trx and performance_schema.data_locks / data_lock_waits (or innodb_lock_waits on 5.7) -- pt-stalk's -transactions and -lock-waits files -- not from the INNODB STATUS transaction list. Treat any transaction count or age taken from INNODB STATUS in this capture as a lower bound.",
+      "why": "InnoDB caps its status output and cuts it, nearly always inside the transaction list, when there are too many transactions to print. Innodb_truncated_status_writes rose during the capture, so that list is incomplete.",
+      "cost": "none; a reading of the capture",
+      "evidence": [
+        "mysql.status.Innodb_truncated_status_writes.delta",
+        "@txn.status_truncation"
+      ]
+    },
+    {
+      "name": "action.txn_undo_slots_short",
+      "title": "Rollback segments cannot hold max_connections concurrent write transactions",
+      "kind": "violation",
+      "severity": "medium",
+      "labels": [
+        "innodb",
+        "limits",
+        "capacity"
+      ],
+      "when": "{@txn.undo_slots.insufficient}",
+      "do": "Raise innodb_rollback_segments to 128 (on 5.6 innodb_undo_logs), and on 8.0 make sure the undo tablespaces exist; or lower max_connections to the concurrency the application really uses. Check SHOW GLOBAL STATUS LIKE 'Innodb_available_undo_logs' afterwards.",
+      "why": "Each write transaction needs an undo slot in a rollback segment, page_size/16 per segment and up to two per transaction. With too few segments, concurrent writers fail with 'Too many active concurrent transactions' before max_connections is reached.",
+      "cost": "online where the variable is dynamic; otherwise a restart",
+      "evidence": [
+        "mysql.status.Innodb_available_undo_logs.min",
+        "mysql.var.max_connections",
+        "mysql.var.innodb_page_size",
+        "@txn.undo_slots"
+      ]
+    }
+  ]
+}

@@ -1042,7 +1042,7 @@
       "name": "mysql.rollback_ratio",
       "type": "numeric",
       "unit": "ratio",
-      "doc": "Share of transactions that rolled back. A high ratio means deadlocks, lock timeouts or application retries.",
+      "doc": "Share of transactions that rolled back. Counts the engine's rollbacks (Handler_rollback) as well as ROLLBACK statements: a deadlock victim, a lock wait timeout with innodb_rollback_on_timeout or a failed autocommit statement is rolled back without anyone issuing ROLLBACK, and those are the rollbacks a ticket is about. Per transaction, including autocommit ones (mysql.tps).",
       "tags": [
         "mysql",
         "derived",
@@ -1051,7 +1051,7 @@
       ],
       "source": {
         "kind": "expr",
-        "expr": "{mysql.status.Com_rollback.slope} / max(0.001, {mysql.status.Com_commit.slope} + {mysql.status.Com_rollback.slope})"
+        "expr": "max({mysql.status.Com_rollback.slope}, nz({mysql.status.Handler_rollback.slope})) / max(0.001, {mysql.tps}, {mysql.status.Com_rollback.slope}, nz({mysql.status.Handler_rollback.slope}))"
       }
     },
     {
@@ -1239,7 +1239,7 @@
       "name": "mysql.tps",
       "type": "numeric",
       "unit": "transactions/s",
-      "doc": "Commits plus rollbacks per second.",
+      "doc": "Transactions per second: explicit commits plus rollbacks, or -- where the workload runs in autocommit, which never counts a COMMIT -- the read-write transactions the InnoDB transaction id counter shows, whichever is larger. Without the second, an autocommit workload reads as zero transactions and every per-transaction cost divides by nothing.",
       "tags": [
         "mysql",
         "derived",
@@ -1247,7 +1247,7 @@
       ],
       "source": {
         "kind": "expr",
-        "expr": "{mysql.status.Com_commit.slope} + {mysql.status.Com_rollback.slope}"
+        "expr": "max({mysql.status.Com_commit.slope} + {mysql.status.Com_rollback.slope}, coalesce({mysql.txn.write_trx_per_s}, 0))"
       }
     },
     {

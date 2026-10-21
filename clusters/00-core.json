@@ -621,6 +621,16 @@
       ],
       "members": [
         {
+          "classifier": "innodb_io.checkpoint_age",
+          "modifier": "intermittently",
+          "or": [
+            "mostly",
+            "always"
+          ],
+          "weight": 0.5,
+          "doc": "The per-second checkpoint age sat at the async flush point for part of the capture, not just in the two STATUS snapshots."
+        },
+        {
           "classifier": "innodb.checkpoint_pressure",
           "modifier": "critical",
           "weight": 1.0,
@@ -762,6 +772,12 @@
         "query_plan"
       ],
       "members": [
+        {
+          "classifier": "access.scan_dynamics",
+          "modifier": "steady",
+          "weight": 0.2,
+          "doc": "A steady scan rate is the chronic case; a scan rate that starts during the capture is cluster.access_scan_onset."
+        },
         {
           "classifier": "mysql.query_efficiency",
           "modifier": "pathological",

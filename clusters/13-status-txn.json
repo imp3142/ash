@@ -1,0 +1,419 @@
+{
+  "pack": "status-txn",
+  "description": "Problems named from InnoDB's transaction, purge, row-lock, change buffer, master thread and dictionary status counters.",
+  "clusters": [
+    {
+      "name": "cluster.txn_pinned_read_view",
+      "title": "A pinned read view holds purge back",
+      "doc": "The oldest read view did not move during the capture and is minutes to hours old in the workload's own time, while the history list grows behind it. One transaction or consistent snapshot (an idle session in a transaction, a long report, mysqldump --single-transaction) is the cause; purge threads are not. Differs from cluster.long_transaction in resting on the status counters, which a capture without a usable INNODB STATUS transaction list still has.",
+      "tags": [
+        "innodb",
+        "purge",
+        "transactions"
+      ],
+      "members": [
+        {
+          "classifier": "txn.read_view_age",
+          "modifier": "pinned",
+          "weight": 1.0,
+          "required": true,
+          "doc": "nothing released the oldest view during the capture"
+        },
+        {
+          "classifier": "txn.read_view_age",
+          "modifier": "long",
+          "or": [
+            "hours",
+            "minutes"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "txn.history_growth",
+          "modifier": "rising",
+          "weight": 0.4
+        },
+        {
+          "classifier": "txn.history_growth",
+          "modifier": "losing",
+          "weight": 0.6
+        },
+        {
+          "classifier": "txn.history_backlog",
+          "modifier": "minutes",
+          "or": [
+            "hours"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "innodb.transaction_age",
+          "modifier": "long",
+          "or": [
+            "abandoned"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.txn_purge_outpaced",
+      "title": "Purge cannot keep up with the write workload",
+      "doc": "The history list grows by a real share of each second's write transactions, with a significant upward trend, and no read view is holding it: purge itself is too slow for the update and delete rate. The remedy is purge capacity (innodb_purge_threads, innodb_purge_batch_size, storage) or the delete pattern, not finding a forgotten transaction -- which is what distinguishes it from cluster.txn_pinned_read_view.",
+      "tags": [
+        "innodb",
+        "purge",
+        "workload"
+      ],
+      "members": [
+        {
+          "classifier": "txn.history_growth",
+          "modifier": "losing",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "txn.history_growth",
+          "modifier": "rising",
+          "weight": 0.5,
+          "doc": "Mann-Kendall; a short capture may not reach significance, so this cannot veto"
+        },
+        {
+          "classifier": "txn.history_backlog",
+          "modifier": "minutes",
+          "or": [
+            "hours"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "txn.dml_mix",
+          "modifier": "delete_heavy",
+          "or": [
+            "update_dominant"
+          ],
+          "weight": 0.5
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "txn.read_view_age",
+          "modifier": "pinned",
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.transaction_age",
+          "modifier": "abandoned",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.txn_lock_wait_timeouts",
+      "title": "Row lock waits ran into innodb_lock_wait_timeout during the capture",
+      "doc": "The server's longest-ever row lock wait reached the timeout and was set during the capture: some statement got ER_LOCK_WAIT_TIMEOUT while the data was collected. With row locks held for seconds, the blocker is a transaction kept open around its change. A lifetime maximum at the timeout alone is history and is not this cluster. Decisive: the two required facts together say a wait timed out during the capture; the rest says why.",
+      "tags": [
+        "innodb",
+        "locking",
+        "contention",
+        "incident"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "txn.row_lock_history",
+          "modifier": "new_record_in_capture",
+          "weight": 1.0,
+          "required": true,
+          "doc": "the server's longest-ever wait was set during the capture"
+        },
+        {
+          "classifier": "txn.row_lock_history",
+          "modifier": "reached_timeout",
+          "weight": 1.0,
+          "required": true,
+          "doc": "and that wait reached innodb_lock_wait_timeout: together, a timeout happened now"
+        },
+        {
+          "classifier": "innodb.row_lock_contention",
+          "modifier": "timeout_length_waits",
+          "or": [
+            "long_waits"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "txn.row_lock_hold",
+          "modifier": "long",
+          "or": [
+            "seconds"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.txn_lock_waits_new",
+      "title": "Row lock waits are longer than this server's history",
+      "doc": "Row lock waits during the capture average several times the server's lifetime average, on enough waits to mean it. Something new holds locks longer -- a deploy, a batch job, a changed access pattern -- rather than a chronic hot row; ask what changed and when.",
+      "tags": [
+        "innodb",
+        "locking",
+        "baseline",
+        "incident"
+      ],
+      "members": [
+        {
+          "classifier": "txn.row_lock_history",
+          "modifier": "longer_than_usual",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "txn.row_lock_history",
+          "modifier": "material",
+          "weight": 1.0,
+          "required": true,
+          "doc": "a few long waits in an otherwise unblocked server are not an incident"
+        },
+        {
+          "classifier": "innodb.row_lock_contention",
+          "modifier": "frequent",
+          "or": [
+            "pervasive",
+            "occasional"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "saturation.locking",
+          "modifier": "moderate",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "txn.row_lock_hold",
+          "modifier": "rising",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.txn_autocommit_write_churn",
+      "title": "Single-row autocommit writes at a high rate",
+      "doc": "Most write transactions are single-row autocommit statements, at a moderate or heavy rate per CPU: every row pays a commit, a redo fsync and a binlog group commit. Com_commit stays near zero, so mysql.transaction_rate sees an idle server. The fix is in the application (batching rows per transaction), or in commit durability where that is acceptable.",
+      "tags": [
+        "innodb",
+        "transactions",
+        "workload",
+        "durability"
+      ],
+      "members": [
+        {
+          "classifier": "txn.write_transactions",
+          "modifier": "autocommit",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "txn.write_batching",
+          "modifier": "single_row",
+          "or": [
+            "small"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "txn.write_transactions",
+          "modifier": "moderate",
+          "or": [
+            "heavy"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "io.flush_latency",
+          "modifier": "slow",
+          "or": [
+            "moderate",
+            "very_slow"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.txn_bulk_load",
+      "title": "A bulk load is running",
+      "doc": "Thousands of rows per write transaction, nearly all inserts: LOAD DATA, INSERT ... SELECT or a restore. Context more than a fault: it explains redo, change buffer and replication load, long-held locks and large undo for the duration, and it is the first thing to rule out before calling the rest a regression.",
+      "tags": [
+        "innodb",
+        "workload"
+      ],
+      "members": [
+        {
+          "classifier": "txn.write_batching",
+          "modifier": "bulk",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "txn.dml_mix",
+          "modifier": "insert_dominant",
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb.redo_rate",
+          "modifier": "moderate",
+          "or": [
+            "heavy"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "txn.change_buffer_fill",
+          "modifier": "rising",
+          "weight": 0.3
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "txn.dml_mix",
+          "modifier": "temporary_rows",
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "name": "cluster.txn_change_buffer_ineffective",
+      "title": "The change buffer is full and merging for little benefit",
+      "doc": "About one buffered change per merged page, with the buffer near its cap or slow to drain: buffering saves no reads while it takes pool space, merges compete with foreground I/O and shutdown waits for the backlog. Usually a random-insert pattern on a large table; innodb_change_buffering=none is often better on flash.",
+      "tags": [
+        "innodb",
+        "change_buffer",
+        "io"
+      ],
+      "members": [
+        {
+          "classifier": "txn.change_buffer_benefit",
+          "modifier": "none",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "txn.change_buffer_fill",
+          "modifier": "near_cap",
+          "or": [
+            "partial"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "txn.change_buffer_fill",
+          "modifier": "slow_drain",
+          "weight": 0.6
+        },
+        {
+          "classifier": "txn.master_thread",
+          "modifier": "slow",
+          "or": [
+            "stalled"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.txn_master_thread_overrun",
+      "title": "InnoDB's background work overruns its one-second loop",
+      "doc": "The master thread takes well over its one-second cycle while the server is busy every second: background tasks (change buffer merge, dictionary eviction, flushing on older versions) are being starved by foreground load or slow storage. A saturation signal that holds on any host size, and one the utilisation numbers may not show.",
+      "tags": [
+        "innodb",
+        "background",
+        "saturation"
+      ],
+      "members": [
+        {
+          "classifier": "txn.master_thread",
+          "modifier": "stalled",
+          "or": [
+            "slow"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "txn.master_thread",
+          "modifier": "busy_every_second",
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb.pressure",
+          "modifier": "flushing",
+          "or": [
+            "buffer_pool",
+            "internal_concurrency"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "saturation.storage",
+          "modifier": "moderate",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.txn_dictionary_growth",
+      "title": "The InnoDB dictionary cache keeps growing",
+      "doc": "The dictionary cache grows with a significant trend and by several percent of its size per hour: tables or partitions are opened faster than the caches hold them, or the workload creates tables. It is memory outside the buffer pool, so it ends in mysqld outgrowing its sizing. Differs from cluster.dictionary_memory_growth, which reads the level, in reading the growth.",
+      "tags": [
+        "innodb",
+        "memory"
+      ],
+      "members": [
+        {
+          "classifier": "txn.dictionary_growth",
+          "modifier": "growing_fast",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "txn.dictionary_growth",
+          "modifier": "large_share_of_pool",
+          "or": [
+            "large_share_of_ram"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "txn.dictionary_growth",
+          "modifier": "rising",
+          "weight": 0.5,
+          "doc": "a few percent per hour rarely reaches significance in a short capture"
+        },
+        {
+          "classifier": "mysql.table_cache_pressure",
+          "modifier": "moderate",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "memory.mysqld_overhead",
+          "modifier": "high",
+          "or": [
+            "dominant"
+          ],
+          "weight": 0.4
+        }
+      ]
+    }
+  ]
+}

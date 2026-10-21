@@ -1,0 +1,853 @@
+{
+  "pack": "status-binlog-legacy",
+  "description": "Binary log, two-phase commit and replication session counters; and the legacy caches and instrumentation: MyISAM key cache, query cache memory and cacheability, performance_schema thread instances.",
+  "classifiers": [
+    {
+      "name": "binlog.group_commit",
+      "title": "Binary Log Group Commit",
+      "doc": "Commits per binary log group commit (Binlog_commits over Binlog_group_commits; Percona Server 5.x and MariaDB). With sync_binlog=1 every group is one fsync of the binary log, so a group of one means every commit pays its own flush and the commit rate is capped at what the device fsyncs per second. Ratio by construction, so it holds on any host. Low batching with little concurrency is normal; with a commit pile-up it is the throttle -- binlog_group_commit_sync_delay or more concurrent committers raise it.",
+      "tags": [
+        "binlog",
+        "durability",
+        "commit"
+      ],
+      "metric": "{mysql.binlog.commits_per_group}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Binlog_group_commits.delta} >= 20",
+      "groups": [
+        {
+          "name": "batching",
+          "modifiers": [
+            {
+              "name": "unbatched",
+              "doc": "About one commit per fsync: each commit flushes the binary log alone.",
+              "down": [
+                1.1,
+                1.5
+              ]
+            },
+            {
+              "name": "some_batching",
+              "band": [
+                1.1,
+                1.5,
+                3,
+                5
+              ]
+            },
+            {
+              "name": "batched",
+              "doc": "Several commits share each binary log flush.",
+              "up": [
+                3,
+                5
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "binlog.two_phase_commit",
+      "title": "Two-Phase Commit Share",
+      "doc": "Two-phase-commit prepares per engine commit (Handler_prepare over Handler_commit). A prepare is paid only by a transaction that changed data while a coordinator -- the binary log, Galera, a second XA engine -- is present, and with innodb_flush_log_at_trx_commit=1 it is a redo flush before the binlog flush: two durable writes per commit. Read-only commits pay neither. The share says how much of the commit traffic carries that cost; on its own it is a description, which the commit-path clusters weigh with fsync latency and durability settings. Engine commits include statement-level and internal commits, so the share is lower than the share of transactions that write.",
+      "tags": [
+        "binlog",
+        "durability",
+        "commit"
+      ],
+      "metric": "{mysql.binlog.prepare_per_commit}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Handler_commit.delta} >= 100",
+      "groups": [
+        {
+          "name": "share",
+          "modifiers": [
+            {
+              "name": "read_dominated",
+              "doc": "Almost no commit goes through prepare: read-only traffic, or no coordinator.",
+              "down": [
+                0.05,
+                0.15
+              ]
+            },
+            {
+              "name": "mixed",
+              "band": [
+                0.05,
+                0.15,
+                0.4,
+                0.7
+              ]
+            },
+            {
+              "name": "write_dominated",
+              "doc": "Most commits pay the two-phase protocol.",
+              "up": [
+                0.4,
+                0.7
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "binlog.write_stream",
+      "title": "Binary Log Write Stream",
+      "doc": "The binary log as a stream: bytes per second from the slope of Binlog_snapshot_position (Percona Server, MariaDB), rebuilt across rotations. Read three ways, none of them a fixed MB/s. Against max_binlog_size: how often the log rotates, each rotation taking the log lock and adding a file for purge and replicas to walk. Per binlogged transaction: the event size, a per-transaction property kept absolute on purpose -- with ROW format it is the row images, so large values mean wide rows, BLOBs, binlog_row_image=FULL or multi-row transactions, which inflate replica apply, network and backup alike. And as a series: its shape and burstiness say whether writes arrive steadily or as large transactions committing at once.",
+      "tags": [
+        "binlog",
+        "replication",
+        "throughput",
+        "algorithm"
+      ],
+      "metric": "{mysql.status.Binlog_snapshot_position.per_s}",
+      "unit": "bytes/s",
+      "applies_when": "nz({mysql.var.log_bin}) && {mysql.status.Binlog_snapshot_position.delta} > 0",
+      "groups": [
+        {
+          "name": "rotation",
+          "type": "fuzzy",
+          "doc": "Rotation interval at the capture's rate: max_binlog_size over bytes per second (mysql.binlog.rotation_interval_s).",
+          "modifiers": [
+            {
+              "name": "rotating_fast",
+              "doc": "A new binary log file every few minutes or faster.",
+              "when": "ramp({mysql.binlog.rotation_interval_s}, 900, 120)"
+            },
+            {
+              "name": "rotating_normally",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        },
+        {
+          "name": "event_size",
+          "type": "fuzzy",
+          "doc": "Bytes per binlogged transaction (mysql.binlog.bytes_per_trx), once at least 30 transactions were binlogged.",
+          "modifiers": [
+            {
+              "name": "compact_events",
+              "when": "min(ramp({mysql.status.Binlog_cache_use.delta}, 10, 30), ramp({mysql.binlog.bytes_per_trx}, 32768, 8192))"
+            },
+            {
+              "name": "large_events",
+              "doc": "Tens to hundreds of KiB per transaction.",
+              "when": "min(ramp({mysql.status.Binlog_cache_use.delta}, 10, 30), ramp({mysql.binlog.bytes_per_trx}, 16384, 131072), ramp({mysql.binlog.bytes_per_trx}, 4194304, 1048576))"
+            },
+            {
+              "name": "huge_events",
+              "doc": "Megabytes per transaction: bulk loads, mass UPDATE/DELETE, or BLOB rows.",
+              "when": "min(ramp({mysql.status.Binlog_cache_use.delta}, 3, 10), ramp({mysql.binlog.bytes_per_trx}, 1048576, 8388608))"
+            }
+          ]
+        },
+        {
+          "name": "dynamics",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            },
+            {
+              "name": "trending"
+            }
+          ]
+        },
+        {
+          "name": "arrival",
+          "algo": "burstiness",
+          "modifiers": [
+            {
+              "name": "smooth"
+            },
+            {
+              "name": "bursty"
+            },
+            {
+              "name": "very_bursty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "binlog.stmt_cache",
+      "title": "Binary Log Statement Cache (non-transactional changes)",
+      "doc": "The binary log's statement cache carries changes to non-transactional tables (MyISAM, MEMORY, ARCHIVE). Its share of all binlogged units (Binlog_stmt_cache_use against Binlog_cache_use) says how much of the write traffic cannot be rolled back, survives a crash only partly, and replicates unsafely when mixed into transactions. Its spill share (Binlog_stmt_cache_disk_use over Binlog_stmt_cache_use) says binlog_stmt_cache_size is too small for those statements, each spill a temporary file in the commit path. Complements replication.binlog_cache_spill, which reads the transactional cache.",
+      "tags": [
+        "binlog",
+        "myisam",
+        "durability"
+      ],
+      "metric": "{mysql.binlog.nontransactional_share}",
+      "unit": "ratio",
+      "applies_when": "({mysql.status.Binlog_stmt_cache_use.delta} + {mysql.status.Binlog_cache_use.delta}) >= 30",
+      "groups": [
+        {
+          "name": "share",
+          "modifiers": [
+            {
+              "name": "transactional_only",
+              "down": [
+                0.001,
+                0.01
+              ]
+            },
+            {
+              "name": "some_nontransactional",
+              "band": [
+                0.001,
+                0.01,
+                0.1,
+                0.3
+              ]
+            },
+            {
+              "name": "substantially_nontransactional",
+              "doc": "A tenth or more of binlogged changes go to tables that cannot roll back.",
+              "up": [
+                0.1,
+                0.3
+              ]
+            }
+          ]
+        },
+        {
+          "name": "spill",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "spilling",
+              "doc": "Non-transactional statements regularly overflow binlog_stmt_cache_size into a temporary file.",
+              "when": "min(ramp({mysql.status.Binlog_stmt_cache_use.delta}, 5, 20), ramp({mysql.binlog.stmt_cache_disk_ratio}, 0.02, 0.2))"
+            },
+            {
+              "name": "in_memory",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "binlog.transaction_outcome",
+      "title": "Transaction Outcome (engine commits and rollbacks)",
+      "doc": "How units of work end, from the storage engine's side. Handler_rollback counts every engine rollback, including those no ROLLBACK statement asked for -- failed statements, deadlock victims, lock-wait timeouts, killed queries, clients disconnecting mid-transaction -- so its share of commits plus rollbacks is the failure rate the application actually lives with, which mysql.rollback_rate (Com_rollback) cannot see. 'unrequested' compares it with Com_rollback. Savepoints (Handler_savepoint, Handler_savepoint_rollback) are how ORMs nest transactions; a high share rolled back is an application retrying sub-units on errors. The metric is the per-sample rollback share, so its trend and change point say whether the failures began during the capture.",
+      "tags": [
+        "transactions",
+        "locking",
+        "application",
+        "algorithm"
+      ],
+      "metric": "{mysql.status.Handler_rollback.per_s} / max(0.001, {mysql.status.Handler_commit.per_s} + {mysql.status.Handler_rollback.per_s})",
+      "unit": "ratio",
+      "applies_when": "({mysql.status.Handler_commit.delta} + {mysql.status.Handler_rollback.delta}) >= 100",
+      "groups": [
+        {
+          "name": "rollback_share",
+          "type": "fuzzy",
+          "doc": "Handler_rollback over Handler_commit plus Handler_rollback, from the slopes (mysql.binlog.rollback_share), once at least 10 rollbacks were seen.",
+          "modifiers": [
+            {
+              "name": "rollbacks_negligible",
+              "when": "ramp({mysql.binlog.rollback_share}, 0.02, 0.005)"
+            },
+            {
+              "name": "rollbacks_some",
+              "when": "min(ramp({mysql.status.Handler_rollback.delta}, 3, 10), ramp({mysql.binlog.rollback_share}, 0.005, 0.02), ramp({mysql.binlog.rollback_share}, 0.15, 0.05))"
+            },
+            {
+              "name": "rollbacks_high",
+              "doc": "A twentieth or more of the work is thrown away.",
+              "when": "min(ramp({mysql.status.Handler_rollback.delta}, 3, 10), ramp({mysql.binlog.rollback_share}, 0.05, 0.15))"
+            }
+          ]
+        },
+        {
+          "name": "origin",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "unrequested",
+              "doc": "Most rollbacks were not asked for by a ROLLBACK statement: errors, deadlocks, timeouts or disconnects are aborting work.",
+              "when": "min(ramp({mysql.status.Handler_rollback.delta}, 3, 10), ramp({mysql.binlog.unrequested_rollback_share}, 0.5, 0.9))"
+            },
+            {
+              "name": "requested",
+              "doc": "Rollbacks are the application's own ROLLBACK statements.",
+              "when": "min(ramp({mysql.status.Handler_rollback.delta}, 3, 10), ramp({mysql.binlog.unrequested_rollback_share}, 0.5, 0.1))"
+            }
+          ]
+        },
+        {
+          "name": "savepoints",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "savepoint_rollbacks",
+              "doc": "Savepoints are rolled back to regularly: nested units of work failing and being retried inside the transaction.",
+              "when": "min(ramp({mysql.status.Handler_savepoint_rollback.delta}, 3, 10), ramp({mysql.binlog.savepoint_rollback_share}, 0.05, 0.3))"
+            },
+            {
+              "name": "savepoints_in_use",
+              "doc": "The application nests transactions with savepoints (typical of ORMs).",
+              "when": "ramp({mysql.status.Handler_savepoint.delta}, 3, 20)"
+            }
+          ]
+        },
+        {
+          "name": "onset",
+          "algo": "changepoint",
+          "modifiers": [
+            {
+              "name": "stable"
+            },
+            {
+              "name": "shifted"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "binlog.semisync_wait",
+      "title": "Semi-Sync Acknowledgement Wait",
+      "doc": "What semi-synchronous replication adds to every commit: the average wait for a replica's acknowledgement (Rpl_semi_sync_master_tx_wait_time over Rpl_semi_sync_master_tx_waits, both under the master or the 8.0.26+ source names). The per-commit wait is kept in absolute milliseconds on purpose: it is latency the application lives through, network round trip plus the replica's relay-log write, the same on any host. It is also read relative to the instance: against rpl_semi_sync_master_timeout (near it, the source is about to fall back to asynchronous), and as the share of running sessions parked on the acknowledgement at any moment (wait seconds per second by Little's law over Threads_running) -- the consequence for throughput.",
+      "tags": [
+        "replication",
+        "latency",
+        "durability"
+      ],
+      "metric": "{mysql.binlog.semisync_wait_ms_per_tx}",
+      "unit": "ms",
+      "applies_when": "coalesce({mysql.status.Rpl_semi_sync_master_tx_wait_time.delta}, {mysql.binlog.semisync_source_tx_wait_time.delta}, -1) >= 0 && coalesce({mysql.binlog.semisync_tx_waits.delta}, {mysql.status.Binlog_cache_use.delta}) >= 20",
+      "groups": [
+        {
+          "name": "per_commit",
+          "modifiers": [
+            {
+              "name": "ack_fast",
+              "doc": "Sub-millisecond to a few: a replica in the same data centre.",
+              "down": [
+                2,
+                5
+              ]
+            },
+            {
+              "name": "ack_moderate",
+              "band": [
+                2,
+                5,
+                15,
+                40
+              ]
+            },
+            {
+              "name": "ack_slow",
+              "doc": "Tens of milliseconds or more added to every commit: a distant or overloaded replica, or a slow relay-log fsync.",
+              "up": [
+                15,
+                50
+              ]
+            }
+          ]
+        },
+        {
+          "name": "headroom",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "near_timeout",
+              "doc": "The average wait is a large share of rpl_semi_sync_master_timeout: individual waits are hitting it.",
+              "when": "ramp({mysql.binlog.semisync_wait_vs_timeout}, 0.2, 0.6)"
+            }
+          ]
+        },
+        {
+          "name": "impact",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "stalling_commits",
+              "doc": "A large share of running sessions are waiting for acknowledgement at any moment.",
+              "when": "ramp({mysql.binlog.semisync_waiting_share}, 0.2, 0.6)"
+            },
+            {
+              "name": "commits_flowing",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "binlog.replica_session_state",
+      "title": "Replica Applier Session State",
+      "doc": "Whether the replica can be stopped or restarted safely. Replica_open_temp_tables (Slave_open_temp_tables before 8.0.26) counts temporary tables the applier holds for statement-based events; stopping the applier or restarting the server while it is non-zero drops them, and the next event that uses them breaks replication. The healthy value is zero on any host, so it is read as an absolute count. Slave_running (5.x) says whether both replication threads are running, as a fallback when SHOW REPLICA STATUS is missing.",
+      "tags": [
+        "replication",
+        "consistency"
+      ],
+      "metric": "coalesce({mysql.status.Replica_open_temp_tables}, {mysql.status.Slave_open_temp_tables})",
+      "unit": "tables",
+      "applies_when": "coalesce({mysql.replication.is_replica}, {mysql.status.Slave_running}, 0)",
+      "groups": [
+        {
+          "name": "temp_tables",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "no_temp_tables",
+              "down": [
+                0,
+                1
+              ]
+            },
+            {
+              "name": "temp_tables_held",
+              "doc": "The applier holds temporary tables: STOP REPLICA or a restart now breaks replication.",
+              "up": [
+                0,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "name": "threads",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "threads_running",
+              "when": "coalesce({mysql.status.Slave_running}, min({mysql.replication.io_running}, {mysql.replication.sql_running}))"
+            },
+            {
+              "name": "threads_not_running",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "binlog.replica_retries",
+      "title": "Replica Transaction Retries",
+      "doc": "Transactions the replica's applier had to retry after a deadlock or lock-wait timeout (Slave_retried_transactions, 5.x; 8.0 keeps it in performance_schema). Retries mean the applier conflicts with something: parallel workers whose dependency tracking let conflicting transactions through, or local sessions taking locks on the replica (reporting queries with locking reads, backups). Read as a share of the replica's engine commits; any retry during the capture is also reported, since the healthy count is zero on any host.",
+      "tags": [
+        "replication",
+        "locking"
+      ],
+      "metric": "{mysql.binlog.replica_retry_share}",
+      "unit": "ratio",
+      "applies_when": "coalesce({mysql.replication.is_replica}, 0) && defined({mysql.status.Slave_retried_transactions}) && {mysql.status.Handler_commit.delta} >= 50",
+      "groups": [
+        {
+          "name": "share",
+          "modifiers": [
+            {
+              "name": "no_retries",
+              "down": [
+                0.0002,
+                0.001
+              ]
+            },
+            {
+              "name": "occasional_retries",
+              "band": [
+                0.0002,
+                0.001,
+                0.01,
+                0.05
+              ]
+            },
+            {
+              "name": "frequent_retries",
+              "up": [
+                0.01,
+                0.05
+              ]
+            }
+          ]
+        },
+        {
+          "name": "during_capture",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "retried_during_capture",
+              "when": "{mysql.status.Slave_retried_transactions.delta} > 0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "binlog.tc_log",
+      "title": "Transaction Coordinator Log",
+      "doc": "With the binary log off and two or more XA-capable engines (InnoDB with RocksDB or TokuDB), MySQL coordinates two-phase commit through a memory-mapped log sized by log-tc-size. Tc_log_page_waits counts commits that found no free page and waited: a log too small for the number of transactions in prepare at once. Read per two-phase prepare; any wait during the capture is also reported, since the healthy count is zero on any host. Tc_log_max_pages_used against log_tc_size shows how close it has come.",
+      "tags": [
+        "durability",
+        "commit",
+        "config"
+      ],
+      "metric": "{mysql.binlog.tc_log_wait_share}",
+      "unit": "ratio",
+      "applies_when": "nz({mysql.var.log_bin}) == 0 && defined({mysql.status.Tc_log_page_waits}) && {mysql.status.Handler_prepare.delta} >= 20",
+      "groups": [
+        {
+          "name": "waits",
+          "modifiers": [
+            {
+              "name": "no_page_waits",
+              "down": [
+                0.0001,
+                0.001
+              ]
+            },
+            {
+              "name": "some_page_waits",
+              "band": [
+                0.0001,
+                0.001,
+                0.01,
+                0.05
+              ]
+            },
+            {
+              "name": "frequent_page_waits",
+              "up": [
+                0.01,
+                0.05
+              ]
+            }
+          ]
+        },
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "waited_during_capture",
+              "when": "min(1, {mysql.status.Tc_log_page_waits.delta})"
+            },
+            {
+              "name": "log_filled",
+              "doc": "The high-water mark of used pages is at the log's size.",
+              "when": "ramp({mysql.binlog.tc_log_fill}, 0.8, 0.98)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy.myisam_usage",
+      "title": "MyISAM In Use",
+      "doc": "How much of the workload touches MyISAM at all, from the key cache: key-cache requests per statement, and key blocks written to disk per statement. On 8.0 the data dictionary and temporary tables are not MyISAM, so real key-cache traffic means user tables still on MyISAM -- table-level locks, no crash safety, no transactions. On 5.7 the mysql.* system tables produce a trickle, which the thresholds ignore. 'sized_but_idle' is the other side: a key_buffer_size that holds a real share of RAM while nothing uses it, memory the buffer pool could have.",
+      "tags": [
+        "myisam",
+        "memory",
+        "config"
+      ],
+      "metric": "{mysql.legacy.key_requests_per_query}",
+      "unit": "ratio",
+      "applies_when": "defined({mysql.var.key_buffer_size}) && {mysql.status.Questions.delta} >= 100",
+      "groups": [
+        {
+          "name": "usage",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "myisam_reads",
+              "doc": "A noticeable share of statements reads MyISAM indexes.",
+              "when": "min(ramp({mysql.status.Key_read_requests.delta}, 100, 1000), ramp({mysql.legacy.key_requests_per_query}, 0.05, 0.5))"
+            },
+            {
+              "name": "myisam_writes",
+              "doc": "MyISAM index blocks are written to disk during the capture: live writes to MyISAM tables.",
+              "when": "min(ramp({mysql.status.Key_writes.delta}, 10, 100), ramp({mysql.legacy.key_writes_per_query}, 0.001, 0.01))"
+            },
+            {
+              "name": "myisam_unused",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        },
+        {
+          "name": "sizing",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "sized_but_idle",
+              "doc": "key_buffer_size is a real share of RAM, has never filled, and nothing uses it.",
+              "when": "min(ramp({mysql.legacy.key_buffer_ram_share}, 0.01, 0.04), ramp({mysql.legacy.key_cache_fill}, 0.2, 0.05), ramp({mysql.legacy.key_requests_per_query}, 0.01, 0.001))"
+            },
+            {
+              "name": "sized_to_use",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy.key_cache_efficiency",
+      "title": "MyISAM Key Cache Efficiency",
+      "doc": "Share of MyISAM key-block reads that missed the key cache (Key_reads over Key_read_requests), only where MyISAM is really used: at least 1000 requests in the capture and a noticeable share per statement, so the trickle of system-table reads on 5.7 is not judged. A miss with a full cache (Key_blocks_unused near zero) means key_buffer_size is smaller than the hot indexes; a miss with free blocks is a cold cache. The lifetime miss share is the server's own normal: a window several times worse is new.",
+      "tags": [
+        "myisam",
+        "memory",
+        "baseline"
+      ],
+      "metric": "{mysql.legacy.key_miss_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Key_read_requests.delta} >= 1000 && {mysql.legacy.key_requests_per_query} >= 0.01",
+      "groups": [
+        {
+          "name": "misses",
+          "modifiers": [
+            {
+              "name": "key_hits",
+              "down": [
+                0.01,
+                0.03
+              ]
+            },
+            {
+              "name": "key_misses_some",
+              "band": [
+                0.01,
+                0.03,
+                0.1,
+                0.2
+              ]
+            },
+            {
+              "name": "key_misses_heavy",
+              "up": [
+                0.1,
+                0.3
+              ]
+            }
+          ]
+        },
+        {
+          "name": "capacity",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "key_cache_full",
+              "doc": "No free blocks left: the cache is evicting.",
+              "when": "ramp({mysql.legacy.key_cache_fill}, 0.9, 0.99)"
+            },
+            {
+              "name": "key_cache_has_room",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        },
+        {
+          "name": "baseline",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "worse_than_usual",
+              "doc": "The capture's miss share is several times the lifetime one, on counters at least a hundred times older than the capture.",
+              "when": "min(ramp({mysql.legacy.key_miss_share}, 0.01, 0.03), ramp({mysql.legacy.key_miss_share} / max(0.001, {mysql.legacy.lifetime_key_miss_share}), 2, 5), {mysql.lifetime.span_s} > 100 * max(60, {mysql.status.Uptime.span_s}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy.qcache_memory",
+      "title": "Query Cache Memory",
+      "doc": "Inside the query cache's memory (5.7, Percona Server 5.x, MariaDB), only where it is sized and on: qcache.state says so, or the cache demonstrably holds or serves queries. Fragmentation is free blocks over all blocks: free memory split into pieces too small for a result, so the cache prunes while still reporting free memory. Its trend says whether fragmentation is growing during the capture. Fill is the share of query_cache_size in use. 'pruning_despite_free_memory' combines the two with low-memory prunes per insert: evictions caused by fragmentation rather than size, which FLUSH QUERY CACHE (a defragmentation, not a flush) or a smaller query_cache_min_res_unit address. 'holding_nothing' is a cache with select traffic and no cached queries at all. Complements qcache.state, which judges hit share and churn.",
+      "tags": [
+        "qcache",
+        "memory",
+        "contention",
+        "algorithm"
+      ],
+      "metric": "{mysql.legacy.qcache_free_block_share}",
+      "unit": "ratio",
+      "applies_when": "max(probor({@qcache.state.enabled}, {@qcache.state.on_demand}), ({mysql.status.Qcache_inserts.delta} + {mysql.status.Qcache_hits.delta} + {mysql.status.Qcache_queries_in_cache.max}) > 0) > 0.5 && {mysql.var.query_cache_size} > 0 && {mysql.status.Qcache_total_blocks.max} >= 20",
+      "groups": [
+        {
+          "name": "fragmentation",
+          "modifiers": [
+            {
+              "name": "compact",
+              "down": [
+                0.05,
+                0.15
+              ]
+            },
+            {
+              "name": "fragmented",
+              "band": [
+                0.05,
+                0.15,
+                0.3,
+                0.45
+              ]
+            },
+            {
+              "name": "severely_fragmented",
+              "up": [
+                0.3,
+                0.5
+              ]
+            }
+          ]
+        },
+        {
+          "name": "fragmentation_trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        },
+        {
+          "name": "fill",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "mostly_empty",
+              "doc": "Less than a third of query_cache_size holds anything: the cache is larger than what it can usefully keep.",
+              "when": "ramp({mysql.legacy.qcache_fill}, 0.35, 0.15)"
+            },
+            {
+              "name": "full",
+              "when": "ramp({mysql.legacy.qcache_fill}, 0.85, 0.97)"
+            }
+          ]
+        },
+        {
+          "name": "eviction",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "pruning_despite_free_memory",
+              "when": "min(ramp({mysql.qcache_prune_share}, 0.05, 0.3), ramp({mysql.legacy.qcache_fill}, 0.9, 0.7), ramp({mysql.legacy.qcache_free_block_share.avg}, 0.1, 0.3))"
+            },
+            {
+              "name": "holding_nothing",
+              "doc": "Selects run, but the cache holds no queries.",
+              "when": "min(ramp({mysql.status.Com_select.delta}, 100, 1000), {mysql.status.Qcache_queries_in_cache.max} < 1)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy.qcache_cacheability",
+      "title": "Query Cache Cacheability",
+      "doc": "Share of SELECTs reaching the query cache that it could not cache (Qcache_not_cached over not-cached plus inserts plus hits): non-deterministic functions, SQL_NO_CACHE, results above query_cache_limit, or in DEMAND mode everything without SQL_CACHE. Each of those still takes the cache mutex to look and pays for nothing. Ratio by construction; gated on 200 cache decisions in the capture and on the cache being on.",
+      "tags": [
+        "qcache",
+        "contention"
+      ],
+      "metric": "{mysql.legacy.qcache_uncacheable_share}",
+      "unit": "ratio",
+      "applies_when": "max(probor({@qcache.state.enabled}, {@qcache.state.on_demand}), ({mysql.status.Qcache_inserts.delta} + {mysql.status.Qcache_hits.delta} + {mysql.status.Qcache_queries_in_cache.max}) > 0) > 0.5 && {mysql.var.query_cache_size} > 0 && ({mysql.status.Qcache_not_cached.delta} + {mysql.status.Qcache_inserts.delta} + {mysql.status.Qcache_hits.delta}) >= 200",
+      "groups": [
+        {
+          "name": "cacheability",
+          "modifiers": [
+            {
+              "name": "mostly_cacheable",
+              "down": [
+                0.2,
+                0.4
+              ]
+            },
+            {
+              "name": "partly_cacheable",
+              "band": [
+                0.2,
+                0.4,
+                0.6,
+                0.8
+              ]
+            },
+            {
+              "name": "mostly_uncacheable",
+              "up": [
+                0.6,
+                0.85
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy.performance_schema_capacity",
+      "title": "Performance Schema Thread Instrumentation",
+      "doc": "Performance_schema_thread_instances_lost counts threads the performance schema could not instrument because performance_schema_max_thread_instances was full. Those threads are invisible to every performance_schema and sys view -- statements, waits, memory, locks -- so a diagnosis built on them is blind to part of the load. The healthy count is zero on any host. Lost during the capture means it is happening now (usually more connections than the sizing allowed for); lost only before means the instrumentation has gaps since startup.",
+      "tags": [
+        "observability",
+        "config"
+      ],
+      "metric": "{mysql.status.Performance_schema_thread_instances_lost}",
+      "unit": "instances",
+      "applies_when": "nz({mysql.var.performance_schema})",
+      "groups": [
+        {
+          "name": "thread_instances",
+          "type": "rules",
+          "modifiers": [
+            {
+              "name": "losing_threads_now",
+              "when": "{mysql.status.Performance_schema_thread_instances_lost.delta} > 0"
+            },
+            {
+              "name": "lost_threads_earlier",
+              "when": "min({mysql.status.Performance_schema_thread_instances_lost.first} > 0, {mysql.status.Performance_schema_thread_instances_lost.delta} == 0)"
+            },
+            {
+              "name": "all_threads_instrumented",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

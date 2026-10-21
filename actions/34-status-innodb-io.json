@@ -1,0 +1,26 @@
+{
+  "pack": "status-innodb-io",
+  "description": "Obvious remedies from the InnoDB I/O status variables.",
+  "actions": [
+    {
+      "name": "action.innodb_io_random_read_ahead_wasted",
+      "title": "Random read-ahead is on and its pages are evicted unread",
+      "kind": "remedy",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "performance"
+      ],
+      "when": "min({@innodb_io.random_read_ahead.some+}, {@innodb.read_ahead_waste.wasteful+})",
+      "do": "SET GLOBAL innodb_random_read_ahead = OFF, and remove it from the option files. Watch Innodb_buffer_pool_read_ahead_evicted and the page read rate afterwards.",
+      "why": "Random read-ahead reads a whole extent whenever enough of its pages are already cached, whatever the access order. Here it is bringing in pages that are evicted before anything reads them: read bandwidth and pool space spent on nothing. It is off by default for that reason.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_random_read_ahead",
+        "mysql.innodb_io.random_read_ahead_share",
+        "@innodb.read_ahead_waste",
+        "@innodb_io.random_read_ahead"
+      ]
+    }
+  ]
+}

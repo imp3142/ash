@@ -1,0 +1,947 @@
+{
+  "pack": "status-innodb-io",
+  "description": "InnoDB I/O judged from the status variables: checkpoint age over time and its runway, doublewrite and redo batching, redo fsync load, write combining, buffer pool fill, dirty trend and overhead, tablespace opens, and the dynamics of page reads and writes.",
+  "classifiers": [
+    {
+      "name": "innodb_io.checkpoint_age",
+      "title": "Checkpoint Age Over Time",
+      "doc": "Checkpoint age as a share of its maximum, read every second from the status variables rather than twice from the STATUS text (innodb.checkpoint_pressure). InnoDB flushes harder as the age grows: aggressive asynchronous flushing from about three quarters of the maximum, and a synchronous flush that blocks every writer from about seven eighths. 'level' is the peak, 'presence' the share of the capture spent past the async point, 'trend' whether it is climbing, 'cycle' a sawtooth (the age built up and cut back by flush bursts), and 'coincides' whether running threads rise with it, which is what a flush stall looks like from the client side. InnoDB starts asynchronous flushing at 7/8 of the max checkpoint age (87.5%) and blocks writers for synchronous flushing at 15/16 (93.75%); the bands sit on those points.",
+      "tags": [
+        "innodb",
+        "redo",
+        "checkpoint",
+        "saturation",
+        "algorithm"
+      ],
+      "metric": "{mysql.innodb_io.checkpoint_age_pct}",
+      "unit": "percent",
+      "applies_when": "{mysql.innodb_io.checkpoint_max_age_bytes} > 0",
+      "groups": [
+        {
+          "name": "level",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "comfortable",
+              "down": [
+                40,
+                55
+              ]
+            },
+            {
+              "name": "adaptive",
+              "doc": "Adaptive flushing is working against the age; no stall yet.",
+              "band": [
+                40,
+                55,
+                78,
+                86
+              ]
+            },
+            {
+              "name": "async",
+              "doc": "At the asynchronous flush point: the page cleaner flushes as hard as it can, and throughput dips while it does.",
+              "band": [
+                78,
+                86,
+                91,
+                94
+              ]
+            },
+            {
+              "name": "sync",
+              "doc": "At the synchronous flush point: writers wait for the flush. A stall with no slow query and no lock behind it.",
+              "up": [
+                91,
+                94
+              ]
+            }
+          ]
+        },
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 87.5,
+          "doc": "Share of samples past three quarters of the maximum.",
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            },
+            {
+              "name": "ever"
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        },
+        {
+          "name": "cycle",
+          "algo": "periodicity",
+          "doc": "A repeating build-up and cut-back. Harmless at a low age; at the async point it is the 'furious flushing' cycle and throughput falls on every cut.",
+          "modifiers": [
+            {
+              "name": "periodic"
+            },
+            {
+              "name": "aperiodic"
+            }
+          ]
+        },
+        {
+          "name": "coincides",
+          "algo": "correlate",
+          "max_lag": 5,
+          "candidates": [
+            {
+              "name": "threads_running",
+              "feature": "mysql.status.Threads_running",
+              "doc": "Running threads rise with the checkpoint age: writers are waiting for the flush."
+            }
+          ],
+          "modifiers": [
+            {
+              "name": "threads_running"
+            },
+            {
+              "name": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.checkpoint_runway",
+      "title": "Checkpoint Runway",
+      "doc": "Time until the checkpoint age reaches the sync flush point (87.5% of its maximum) at the slope seen in the capture. This is the incident that has not happened yet: a capture taken while the age climbs shows nothing saturated, and the stall arrives minutes later. Not applicable once the age is already past the sync point, which innodb_io.checkpoint_age reports.",
+      "tags": [
+        "innodb",
+        "redo",
+        "checkpoint",
+        "trend"
+      ],
+      "metric": "{mysql.innodb_io.checkpoint_sync_eta_s}",
+      "unit": "s",
+      "applies_when": "{mysql.innodb_io.checkpoint_max_age_bytes} > 0 && {mysql.innodb_io.checkpoint_age_pct.count} >= 8 && {mysql.innodb_io.checkpoint_age_pct.max} < 87.5",
+      "groups": [
+        {
+          "name": "eta",
+          "modifiers": [
+            {
+              "name": "imminent",
+              "doc": "The sync point is a few minutes away at this pace.",
+              "down": [
+                120,
+                600
+              ]
+            },
+            {
+              "name": "minutes",
+              "band": [
+                120,
+                600,
+                1800,
+                3600
+              ]
+            },
+            {
+              "name": "distant",
+              "doc": "Not approaching, or more than an hour away.",
+              "up": [
+                1800,
+                7200
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.checkpoint_pace",
+      "title": "Checkpoint Pace",
+      "doc": "How far the checkpoint LSN advanced per byte of redo written during the capture (Innodb_lsn_last_checkpoint against Innodb_lsn_current). Below 1 the oldest dirty pages are not being flushed as fast as redo is generated, so the age grows by the difference, whatever its level now. Applies when the capture wrote at least 1% of the redo capacity, so the ratio is not one checkpoint's step.",
+      "tags": [
+        "innodb",
+        "redo",
+        "checkpoint",
+        "trend"
+      ],
+      "metric": "{mysql.innodb_io.checkpoint_follow_ratio}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Innodb_lsn_current.delta} > 0.01 * {mysql.innodb_io.checkpoint_max_age_bytes}",
+      "groups": [
+        {
+          "name": "pace",
+          "modifiers": [
+            {
+              "name": "falling_behind",
+              "down": [
+                0.8,
+                0.95
+              ]
+            },
+            {
+              "name": "keeping_pace",
+              "band": [
+                0.8,
+                0.95,
+                1.05,
+                1.3
+              ]
+            },
+            {
+              "name": "catching_up",
+              "up": [
+                1.05,
+                1.3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.doublewrite",
+      "title": "Doublewrite Amplification",
+      "doc": "What the doublewrite buffer adds to page writes. 'share' is doublewrite pages per data page written: near 1 every page goes to storage twice, near 0 the buffer is off or bypassed. 'batch' is pages per doublewrite write: flush batches carry tens of pages, and about one page per write means pages are flushed one at a time, which is how a query thread frees a page for itself when the free list is empty.",
+      "tags": [
+        "innodb",
+        "io",
+        "doublewrite"
+      ],
+      "metric": "{mysql.innodb_io.dblwr_pages_per_page}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Innodb_pages_written.delta} >= 100",
+      "groups": [
+        {
+          "name": "share",
+          "modifiers": [
+            {
+              "name": "bypassed",
+              "doc": "Doublewrite off, detect-only, or atomic writes: pages are written once.",
+              "down": [
+                0.05,
+                0.2
+              ]
+            },
+            {
+              "name": "partial",
+              "band": [
+                0.05,
+                0.2,
+                0.7,
+                0.9
+              ]
+            },
+            {
+              "name": "every_page",
+              "doc": "Every flushed page is written twice: page write bandwidth is doubled.",
+              "up": [
+                0.7,
+                0.9
+              ]
+            }
+          ]
+        },
+        {
+          "name": "batch",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_page",
+              "doc": "About one page per doublewrite write: single-page flushing.",
+              "when": "min(ramp({mysql.status.Innodb_dblwr_writes.delta}, 10, 30), 1 - ramp({mysql.innodb_io.dblwr_pages_per_batch}, 1.5, 4))"
+            },
+            {
+              "name": "small_batches",
+              "when": "min(ramp({mysql.status.Innodb_dblwr_writes.delta}, 10, 30), ramp({mysql.innodb_io.dblwr_pages_per_batch}, 1.5, 4), 1 - ramp({mysql.innodb_io.dblwr_pages_per_batch}, 8, 16))"
+            },
+            {
+              "name": "full_batches",
+              "when": "min(ramp({mysql.status.Innodb_dblwr_writes.delta}, 10, 30), ramp({mysql.innodb_io.dblwr_pages_per_batch}, 8, 16))"
+            },
+            {
+              "name": "no_batch_evidence",
+              "complement": true,
+              "doc": "Too few doublewrite writes in the capture to judge, or none."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.redo_batching",
+      "title": "Redo Write Batching",
+      "doc": "Redo write requests per physical redo write (Innodb_log_write_requests over Innodb_log_writes): how many log records each write to the redo log carries. Near 1 every mini-transaction pays for its own log write, typically single-row autocommit writes from few clients; a high figure means the log writer is grouping work.",
+      "tags": [
+        "innodb",
+        "redo",
+        "efficiency"
+      ],
+      "metric": "{mysql.innodb_io.log_requests_per_write}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Innodb_log_writes.delta} >= 50",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "unbatched",
+              "down": [
+                1.5,
+                3
+              ]
+            },
+            {
+              "name": "modest",
+              "band": [
+                1.5,
+                3,
+                6,
+                10
+              ]
+            },
+            {
+              "name": "batched",
+              "up": [
+                6,
+                10
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.redo_fsync_load",
+      "title": "Redo Fsync Load",
+      "doc": "Redo fsyncs per second against what this storage can give the log. Redo fsyncs are serial, so by Little's law the rate times the device's flush latency is the share of the time the log is fsyncing (mysql.innodb_io.redo_fsync_busy_share); at 1 the log is at the device's fsync capacity and every durable commit waits one flush. It cross-checks innodb.redo_rate's 'path', which samples the pending-fsync gauges: this one needs no lucky sample, only the fsync count and a flush latency.",
+      "tags": [
+        "innodb",
+        "redo",
+        "io",
+        "saturation",
+        "cross_layer"
+      ],
+      "metric": "{mysql.innodb_io.redo_fsync_busy_share}",
+      "unit": "fraction",
+      "applies_when": "{mysql.status.Innodb_os_log_fsyncs.delta} >= 20",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "relaxed",
+              "down": [
+                0.1,
+                0.25
+              ]
+            },
+            {
+              "name": "busy",
+              "doc": "The log is fsyncing a quarter to half of the time: commits regularly queue behind a flush.",
+              "band": [
+                0.1,
+                0.25,
+                0.5,
+                0.75
+              ]
+            },
+            {
+              "name": "saturated",
+              "doc": "The log is fsyncing nearly all the time: commit throughput is capped by this storage's flush latency.",
+              "up": [
+                0.5,
+                0.8
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.write_combining",
+      "title": "Page Write Combining",
+      "doc": "Data pages written per buffer pool write request. The pool exists to absorb many changes to a page before writing it once, so this is normally far below 0.01. A high value means pages leave the pool after a few changes: a pool too small for the write working set, LRU eviction of dirty pages, or flushing pushed by checkpoint age. Each of those multiplies page writes for the same workload.",
+      "tags": [
+        "innodb",
+        "io",
+        "buffer_pool",
+        "efficiency"
+      ],
+      "metric": "{mysql.innodb_io.page_write_combining}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Innodb_buffer_pool_write_requests.delta} >= 1000 && {mysql.status.Innodb_pages_written.delta} >= 100",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "absorbed",
+              "down": [
+                0.01,
+                0.03
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                0.01,
+                0.03,
+                0.08,
+                0.2
+              ]
+            },
+            {
+              "name": "rewritten",
+              "doc": "A page is written for every few changes to it.",
+              "up": [
+                0.08,
+                0.2
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.write_driver",
+      "title": "InnoDB Write Driver",
+      "doc": "Redo log writes as a share of all InnoDB physical writes (Innodb_log_writes over Innodb_data_writes). Commit-driven: the write I/O is the log, and its cost is fsync latency per commit. Flush-driven: the write I/O is page flushing, and its cost is bandwidth and the checkpoint.",
+      "tags": [
+        "innodb",
+        "io",
+        "redo"
+      ],
+      "metric": "{mysql.innodb_io.redo_write_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Innodb_data_writes.delta} >= 100",
+      "groups": [
+        {
+          "name": "driver",
+          "modifiers": [
+            {
+              "name": "flush_driven",
+              "down": [
+                0.2,
+                0.35
+              ]
+            },
+            {
+              "name": "mixed",
+              "band": [
+                0.2,
+                0.35,
+                0.6,
+                0.8
+              ]
+            },
+            {
+              "name": "commit_driven",
+              "up": [
+                0.6,
+                0.8
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.random_read_ahead",
+      "title": "Random Read-Ahead",
+      "doc": "Pages brought in by random read-ahead (innodb_random_read_ahead) as a share of all pages read. Off by default since 5.5 because it rarely pays: it reads a whole extent when enough of its pages happen to be in the pool, whatever the access order. Applies when it is enabled or has fired.",
+      "tags": [
+        "innodb",
+        "io",
+        "read_ahead",
+        "config"
+      ],
+      "metric": "{mysql.innodb_io.random_read_ahead_share}",
+      "unit": "ratio",
+      "applies_when": "nz({mysql.var.innodb_random_read_ahead}) > 0 || nz({mysql.status.Innodb_buffer_pool_read_ahead_rnd.delta}) > 0",
+      "groups": [
+        {
+          "name": "share",
+          "modifiers": [
+            {
+              "name": "idle",
+              "down": [
+                0.001,
+                0.01
+              ]
+            },
+            {
+              "name": "some",
+              "band": [
+                0.001,
+                0.01,
+                0.05,
+                0.2
+              ]
+            },
+            {
+              "name": "heavy",
+              "up": [
+                0.05,
+                0.2
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.pool_fill",
+      "title": "Buffer Pool Fill Rate",
+      "doc": "How fast data is entering the buffer pool: the slope of Innodb_buffer_pool_bytes_data as a share of the pool size, in percent per second. A pool still filling is either warming after a restart (read I/O that resolves itself) or absorbing new pages from a load. innodb.buffer_pool_warmth says how full it is; this says whether it is still moving.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "trend"
+      ],
+      "metric": "{mysql.innodb_io.pool_data_pct}",
+      "unit": "percent",
+      "applies_when": "{mysql.innodb_io.pool_data_pct.count} >= 8",
+      "groups": [
+        {
+          "name": "rate",
+          "of": "slope",
+          "modifiers": [
+            {
+              "name": "settled",
+              "down": [
+                0.002,
+                0.005
+              ]
+            },
+            {
+              "name": "filling",
+              "doc": "Fills the pool within hours at this pace.",
+              "band": [
+                0.002,
+                0.005,
+                0.02,
+                0.05
+              ]
+            },
+            {
+              "name": "filling_fast",
+              "doc": "Several percent of the pool per minute.",
+              "up": [
+                0.02,
+                0.05
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.dirty_trend",
+      "title": "Dirty Pages Trend",
+      "doc": "Direction of the dirty share of the buffer pool (Innodb_buffer_pool_bytes_dirty over the pool size). innodb.dirty_pages reads the level against innodb_max_dirty_pages_pct; this asks whether it is growing, which means pages are dirtied faster than the page cleaner writes them, and the checkpoint age climbs with it.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "flushing",
+        "trend"
+      ],
+      "metric": "{mysql.innodb_io.pool_dirty_pct}",
+      "unit": "percent",
+      "applies_when": "{mysql.innodb_io.pool_dirty_pct.count} >= 8 && {mysql.innodb_io.pool_dirty_pct.max} >= 1",
+      "groups": [
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        },
+        {
+          "name": "change",
+          "algo": "changepoint",
+          "modifiers": [
+            {
+              "name": "stable"
+            },
+            {
+              "name": "shifted"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.pool_misc",
+      "title": "Buffer Pool Taken by Internals",
+      "doc": "Buffer pool pages used for the adaptive hash index, row locks and other internal structures (Innodb_buffer_pool_pages_misc), as a share of the pool. They are taken from data: a fifth of the pool in misc pages is a fifth smaller pool. Growth during the capture points at a large locking transaction or an adaptive hash index expanding.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "memory"
+      ],
+      "metric": "{mysql.innodb_io.pool_misc_pct}",
+      "unit": "percent",
+      "applies_when": "{mysql.status.Innodb_buffer_pool_pages_total.last} > 0",
+      "groups": [
+        {
+          "name": "level",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "small",
+              "down": [
+                3,
+                6
+              ]
+            },
+            {
+              "name": "noticeable",
+              "band": [
+                3,
+                6,
+                12,
+                20
+              ]
+            },
+            {
+              "name": "large",
+              "up": [
+                12,
+                25
+              ]
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.tablespace_opens",
+      "title": "Tablespace First-Page Reads",
+      "doc": "Page-0 reads (Innodb_pages0_read) as a share of all pages read. InnoDB reads a tablespace's first page when it opens the file, so on a warm server with enough innodb_open_files this is close to zero; a steady stream of them is tablespaces being closed and reopened, or a cold start. 'history' compares the rate with the server's lifetime rate: several times higher is new for this server.",
+      "tags": [
+        "innodb",
+        "io",
+        "metadata",
+        "baseline"
+      ],
+      "metric": "{mysql.innodb_io.pages0_read_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Innodb_pages_read.delta} >= 100 || {mysql.status.Innodb_pages0_read.delta} >= 3",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.001,
+                0.005
+              ]
+            },
+            {
+              "name": "some",
+              "band": [
+                0.001,
+                0.005,
+                0.02,
+                0.1
+              ]
+            },
+            {
+              "name": "heavy",
+              "up": [
+                0.02,
+                0.1
+              ]
+            }
+          ]
+        },
+        {
+          "name": "history",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "unusual_for_server",
+              "doc": "Several times the lifetime rate, on counters at least a hundred times older than the capture.",
+              "when": "min(ramp({mysql.status.Innodb_pages0_read.delta}, 3, 10), ramp({mysql.innodb_io.pages0_read_shift}, 3, 10), ramp({mysql.lifetime.span_s} / max(1, {mysql.status.Uptime.span_s}), 50, 100))"
+            },
+            {
+              "name": "usual_for_server",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.page_read_dynamics",
+      "title": "Page Read Dynamics",
+      "doc": "The shape of InnoDB's page read rate over the capture (Innodb_pages_read per second), and what moves with it. 'tracks' correlates it, with up to five samples of lead or lag, against running threads and the device's read latency: reads that lead a rise in Threads_running are the storage-bound pile-up, seen as it forms.",
+      "tags": [
+        "innodb",
+        "io",
+        "algorithm",
+        "correlation"
+      ],
+      "metric": "{mysql.status.Innodb_pages_read.per_s}",
+      "unit": "pages/s",
+      "applies_when": "{mysql.status.Innodb_pages_read.delta} >= 100",
+      "groups": [
+        {
+          "name": "shape",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            },
+            {
+              "name": "trending"
+            }
+          ]
+        },
+        {
+          "name": "burstiness",
+          "algo": "burstiness",
+          "modifiers": [
+            {
+              "name": "smooth"
+            },
+            {
+              "name": "bursty"
+            },
+            {
+              "name": "very_bursty"
+            }
+          ]
+        },
+        {
+          "name": "change",
+          "algo": "changepoint",
+          "modifiers": [
+            {
+              "name": "stable"
+            },
+            {
+              "name": "shifted"
+            }
+          ]
+        },
+        {
+          "name": "tracks",
+          "algo": "correlate",
+          "max_lag": 5,
+          "candidates": [
+            {
+              "name": "threads_running",
+              "feature": "mysql.status.Threads_running"
+            },
+            {
+              "name": "read_latency",
+              "feature": "os.storage.read_latency_ms"
+            }
+          ],
+          "modifiers": [
+            {
+              "name": "threads_running"
+            },
+            {
+              "name": "read_latency"
+            },
+            {
+              "name": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb_io.page_write_dynamics",
+      "title": "Page Write Dynamics",
+      "doc": "The shape of InnoDB's page write rate (Innodb_pages_written per second): steady background flushing, or bursts. 'cycle' finds a flush cycle; 'tracks' correlates the rate, with lead or lag, against running threads, the device's write latency and the checkpoint age. Flush bursts that move device latency are flushing competing with commits for the same device.",
+      "tags": [
+        "innodb",
+        "io",
+        "flushing",
+        "algorithm",
+        "correlation"
+      ],
+      "metric": "{mysql.status.Innodb_pages_written.per_s}",
+      "unit": "pages/s",
+      "applies_when": "{mysql.status.Innodb_pages_written.delta} >= 100",
+      "groups": [
+        {
+          "name": "shape",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            },
+            {
+              "name": "trending"
+            }
+          ]
+        },
+        {
+          "name": "burstiness",
+          "algo": "burstiness",
+          "modifiers": [
+            {
+              "name": "smooth"
+            },
+            {
+              "name": "bursty"
+            },
+            {
+              "name": "very_bursty"
+            }
+          ]
+        },
+        {
+          "name": "cycle",
+          "algo": "periodicity",
+          "modifiers": [
+            {
+              "name": "periodic"
+            },
+            {
+              "name": "aperiodic"
+            }
+          ]
+        },
+        {
+          "name": "tracks",
+          "algo": "correlate",
+          "max_lag": 5,
+          "candidates": [
+            {
+              "name": "threads_running",
+              "feature": "mysql.status.Threads_running"
+            },
+            {
+              "name": "write_latency",
+              "feature": "os.storage.write_latency_ms"
+            },
+            {
+              "name": "checkpoint_age",
+              "feature": "mysql.innodb_io.checkpoint_age_pct"
+            }
+          ],
+          "modifiers": [
+            {
+              "name": "threads_running"
+            },
+            {
+              "name": "write_latency"
+            },
+            {
+              "name": "checkpoint_age"
+            },
+            {
+              "name": "none"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

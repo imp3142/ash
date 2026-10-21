@@ -1,0 +1,142 @@
+{
+  "pack": "status-innodb-io",
+  "description": "InnoDB I/O read from the status variables: checkpoint age as a series against its maximum, doublewrite and redo batching, write combining in the pool, buffer pool overhead and tablespace first-page reads.",
+  "features": [
+    {
+      "name": "mysql.innodb_io.checkpoint_age_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Redo written since the last checkpoint, every sample: Innodb_checkpoint_age where the server publishes it, else the current LSN minus the last checkpoint LSN, else the STATUS text's 'Checkpoint age'. The STATUS text gives this twice per pt-stalk iteration; the status variables give it every second, which is what a sawtooth, a trend or a runway needs.",
+      "tags": ["mysql", "innodb", "redo", "checkpoint", "derived"],
+      "source": { "kind": "expr", "expr": "coalesce({mysql.status.Innodb_checkpoint_age}, {mysql.status.Innodb_lsn_current} - {mysql.status.Innodb_lsn_last_checkpoint}, {mysql.innodb.checkpoint_age})" }
+    },
+    {
+      "name": "mysql.innodb_io.checkpoint_max_age_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "The checkpoint age at which InnoDB must checkpoint before any more redo can be written: Innodb_checkpoint_max_age, else the STATUS text's 'Max checkpoint age', else nine tenths of the configured redo capacity (InnoDB keeps a tenth back as a safety margin).",
+      "tags": ["mysql", "innodb", "redo", "checkpoint", "derived"],
+      "source": { "kind": "expr", "expr": "coalesce({mysql.status.Innodb_checkpoint_max_age.last}, {mysql.innodb.max_checkpoint_age.last}, 0.9 * {mysql.innodb.redo_capacity_bytes})" }
+    },
+    {
+      "name": "mysql.innodb_io.checkpoint_age_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Checkpoint age as a share of its maximum, every sample. InnoDB's adaptive flushing starts at innodb_adaptive_flushing_lwm (10%), aggressive asynchronous flushing at about three quarters to seven eighths, and the synchronous flush that blocks every writer at about seven eighths and above.",
+      "tags": ["mysql", "innodb", "redo", "checkpoint", "derived"],
+      "source": { "kind": "expr", "expr": "100 * {mysql.innodb_io.checkpoint_age_bytes} / max(1, {mysql.innodb_io.checkpoint_max_age_bytes})" }
+    },
+    {
+      "name": "mysql.innodb_io.checkpoint_sync_eta_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "Seconds until the checkpoint age reaches the sync flush point (15/16, 93.75% of its maximum) at the slope seen in the capture, capped at a day. A day means it is not approaching. A sawtooth that resets every few seconds has no slope and reads as a day, correctly.",
+      "tags": ["mysql", "innodb", "redo", "checkpoint", "derived", "trend"],
+      "source": { "kind": "expr", "expr": "clamp(if({mysql.innodb_io.checkpoint_age_pct.slope} > 0, max(0, 93.75 - {mysql.innodb_io.checkpoint_age_pct.last}) / max(0.000001, {mysql.innodb_io.checkpoint_age_pct.slope}), 86400), 0, 86400)" }
+    },
+    {
+      "name": "mysql.innodb_io.checkpoint_follow_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "How far the checkpoint advanced per byte of redo written in the window. 1 is a checkpoint that keeps pace with the log; below 1 the page cleaner is not flushing the oldest pages fast enough, and the age grows by the difference.",
+      "tags": ["mysql", "innodb", "redo", "checkpoint", "derived"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_lsn_last_checkpoint.slope} / max(1, {mysql.status.Innodb_lsn_current.slope})" }
+    },
+    {
+      "name": "mysql.innodb_io.dblwr_pages_per_page",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Pages written through the doublewrite buffer per data page written. Near 1 every page is written twice; near 0 the doublewrite buffer is off or bypassed (atomic writes).",
+      "tags": ["mysql", "innodb", "io", "doublewrite", "derived"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_dblwr_pages_written.slope} / max(0.001, {mysql.status.Innodb_pages_written.slope})" }
+    },
+    {
+      "name": "mysql.innodb_io.dblwr_pages_per_batch",
+      "type": "numeric",
+      "unit": "pages per batch",
+      "doc": "Pages per doublewrite write. A flush-list or LRU batch fills the doublewrite buffer with tens of pages; about one page per write means pages are being flushed one at a time, which is what a query thread does when it cannot find a free page.",
+      "tags": ["mysql", "innodb", "io", "doublewrite", "derived"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_dblwr_pages_written.slope} / max(0.001, {mysql.status.Innodb_dblwr_writes.slope})" }
+    },
+    {
+      "name": "mysql.innodb_io.log_requests_per_write",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Redo write requests per physical redo write: how many log records each write to the redo log carries. Near 1 every mini-transaction commit pays its own log write.",
+      "tags": ["mysql", "innodb", "redo", "derived"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_log_write_requests.slope} / max(0.001, {mysql.status.Innodb_log_writes.slope})" }
+    },
+    {
+      "name": "mysql.innodb_io.redo_fsync_busy_share",
+      "type": "numeric",
+      "unit": "fraction",
+      "doc": "Share of the time the redo log is fsyncing, by Little's law: redo fsyncs per second times this storage's flush latency (the device's own, else InnoDB's observed data fsync latency). Redo fsyncs are serial, so 1 is the most fsyncs per second this storage can give the log; near it, commit latency is the device's flush time and throughput can only come from batching.",
+      "tags": ["mysql", "innodb", "redo", "io", "derived", "cross_layer"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_os_log_fsyncs.rate} * coalesce(avg({os.storage.flush_latency_ms}), {mysql.innodb.fsync_latency_ms_est}) / 1000" }
+    },
+    {
+      "name": "mysql.innodb_io.page_write_combining",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Data pages written per buffer pool write request. A pool absorbs many changes to a page before flushing it once, so this is normally well under 0.01; a high value means pages are flushed after a few changes: a pool too small for the write working set, or flushing driven too hard by checkpoint age.",
+      "tags": ["mysql", "innodb", "io", "buffer_pool", "derived"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_pages_written.slope} / max(0.001, {mysql.status.Innodb_buffer_pool_write_requests.slope})" }
+    },
+    {
+      "name": "mysql.innodb_io.redo_write_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Redo log writes as a share of all InnoDB physical writes (Innodb_data_writes). High: the write stream is commits. Low: it is page flushing.",
+      "tags": ["mysql", "innodb", "io", "redo", "derived"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_log_writes.slope} / max(0.001, {mysql.status.Innodb_data_writes.slope})" }
+    },
+    {
+      "name": "mysql.innodb_io.random_read_ahead_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Pages brought in by random read-ahead as a share of all pages read.",
+      "tags": ["mysql", "innodb", "io", "read_ahead", "derived"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_buffer_pool_read_ahead_rnd.slope} / max(0.001, {mysql.status.Innodb_pages_read.slope})" }
+    },
+    {
+      "name": "mysql.innodb_io.pool_data_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Bytes of data in the buffer pool as a share of its configured size, every sample. Its slope is how fast the pool is filling.",
+      "tags": ["mysql", "innodb", "buffer_pool", "derived"],
+      "source": { "kind": "expr", "expr": "100 * {mysql.status.Innodb_buffer_pool_bytes_data} / max(1, {mysql.var.innodb_buffer_pool_size})" }
+    },
+    {
+      "name": "mysql.innodb_io.pool_dirty_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Dirty bytes as a share of the buffer pool, every sample. Rising means pages are dirtied faster than the page cleaner writes them.",
+      "tags": ["mysql", "innodb", "buffer_pool", "derived"],
+      "source": { "kind": "expr", "expr": "100 * {mysql.status.Innodb_buffer_pool_bytes_dirty} / max(1, {mysql.var.innodb_buffer_pool_size})" }
+    },
+    {
+      "name": "mysql.innodb_io.pool_misc_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Buffer pool pages taken by the adaptive hash index, row locks and other internal structures, as a share of the pool. They are not available to data.",
+      "tags": ["mysql", "innodb", "buffer_pool", "derived"],
+      "source": { "kind": "expr", "expr": "100 * {mysql.status.Innodb_buffer_pool_pages_misc} / max(1, {mysql.status.Innodb_buffer_pool_pages_total})" }
+    },
+    {
+      "name": "mysql.innodb_io.pages0_read_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "First-page (page 0) reads as a share of all pages read. InnoDB reads page 0 when it opens a tablespace, so a steady stream of them is tablespaces being closed and reopened (innodb_open_files or table_open_cache below the number of tables in use) or a cold start.",
+      "tags": ["mysql", "innodb", "io", "derived"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_pages0_read.slope} / max(0.001, {mysql.status.Innodb_pages_read.slope})" }
+    },
+    {
+      "name": "mysql.innodb_io.pages0_read_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "Tablespace first-page reads per second in the capture against the server's lifetime rate. 1 is how this server always runs; well above it, tablespaces are being reopened now in a way they usually are not.",
+      "tags": ["mysql", "innodb", "io", "derived", "baseline"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_pages0_read.rate} / max(0.0001, {mysql.status.Innodb_pages0_read.first} / max(1, {mysql.lifetime.span_s}))" }
+    }
+  ]
+}

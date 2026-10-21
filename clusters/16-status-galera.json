@@ -1,0 +1,405 @@
+{
+  "pack": "status-galera",
+  "description": "Galera problem shapes built on the wsrep status counters: which node throttles, write bursts and large transactions, a stuck applier, membership churn, a node that does not serve, multi-writer contention, chronic apply or send delay.",
+  "clusters": [
+    {
+      "name": "cluster.wsrep_this_node_throttles",
+      "title": "This Galera node is the one pausing the cluster",
+      "doc": "The node sends FC_PAUSE: its receive queue crossed gcs.fc_limit and every node's commits stopped for it. The cause is on this host (apply too slow, I/O, CPU, a large write set), so the diagnosis continues here. Differs from cluster.galera_flow_control in naming the culprit, and from cluster.wsrep_throttled_by_peer, where this node is only the victim.",
+      "tags": [
+        "galera",
+        "saturation",
+        "replication"
+      ],
+      "members": [
+        {
+          "classifier": "wsrep.flow_control_origin",
+          "modifier": "this_node",
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "wsrep.flow_control_window",
+          "modifier": "occasional",
+          "or": [
+            "frequent",
+            "persistent"
+          ],
+          "weight": 0.8,
+          "doc": "The pauses cost real time in the capture."
+        },
+        {
+          "classifier": "galera.apply_lag",
+          "modifier": "large",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.wsrep_throttled_by_peer",
+      "title": "Galera cluster paused by another node",
+      "doc": "The cluster spends time flow-control paused, and this node receives the pauses without sending any. Its slow commits are real but the cause is on the peer that sends FC_PAUSE: the reply is to find it (wsrep_flow_control_sent on each node) and capture there. Decisive: pauses received, none sent, and time lost to them settle where the cause is not.",
+      "tags": [
+        "galera",
+        "saturation",
+        "replication"
+      ],
+      "members": [
+        {
+          "classifier": "wsrep.flow_control_origin",
+          "modifier": "peer_node",
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "wsrep.flow_control_window",
+          "modifier": "occasional",
+          "or": [
+            "frequent",
+            "persistent"
+          ],
+          "required": true,
+          "weight": 0.8
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "galera.apply_lag",
+          "modifier": "severe",
+          "weight": 0.6
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.wsrep_large_transactions",
+      "title": "Large Galera write sets",
+      "doc": "Transactions of megabytes are replicated or received. Each is certified and applied while the cluster's commit order waits, so they show as flow control, apply queues and commit stalls on every node. The remedy is in the application (split the batch) or, on Galera 4, streaming replication for the few that cannot be split.",
+      "tags": [
+        "galera",
+        "workload",
+        "replication"
+      ],
+      "aggregate": "weighted_mean",
+      "members": [
+        {
+          "classifier": "wsrep.writeset_size",
+          "modifier": "large",
+          "or": [
+            "huge",
+            "received_large"
+          ],
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "wsrep.writeset_size",
+          "modifier": "larger_than_usual",
+          "weight": 0.6
+        },
+        {
+          "classifier": "wsrep.flow_control_window",
+          "modifier": "occasional",
+          "or": [
+            "frequent",
+            "persistent"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "galera.apply_lag",
+          "modifier": "large",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.6
+        }
+      ]
+    },
+    {
+      "name": "cluster.wsrep_write_burst",
+      "title": "Galera write burst beyond the usual stream",
+      "doc": "The replication stream during the capture is several times this node's lifetime average, or fills a large share of the link. The cluster is carrying a load it does not normally carry (a batch, a migration, a bulk load), and the flow control and queues that follow are its consequence rather than a fault of one node.",
+      "tags": [
+        "galera",
+        "workload",
+        "incident"
+      ],
+      "aggregate": "weighted_mean",
+      "members": [
+        {
+          "classifier": "wsrep.replication_stream",
+          "modifier": "above_usual",
+          "or": [
+            "link_heavy"
+          ],
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "wsrep.replication_stream",
+          "modifier": "rising",
+          "or": [
+            "very_bursty"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "wsrep.flow_control_window",
+          "modifier": "occasional",
+          "or": [
+            "frequent",
+            "persistent"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "wsrep.queue_delay",
+          "modifier": "apply_worse_than_usual",
+          "weight": 0.6
+        }
+      ]
+    },
+    {
+      "name": "cluster.wsrep_node_stuck",
+      "title": "Galera node stuck with write sets queued",
+      "doc": "wsrep_last_committed stopped advancing while write sets waited in the receive or send queue. Something holds the apply or commit: a huge write set, a DDL under TOI, a metadata lock on the applier, a blocked disk, or the cluster paused by a peer. Distinct from a slow node: this one is not slow, it is not moving. Decisive: a seqno that stands still while write sets wait is the finding itself.",
+      "tags": [
+        "galera",
+        "incident",
+        "replication"
+      ],
+      "members": [
+        {
+          "classifier": "wsrep.seqno_progress",
+          "modifier": "stuck",
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "galera.apply_lag",
+          "modifier": "large",
+          "or": [
+            "severe",
+            "small"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "wsrep.flow_control_window",
+          "modifier": "frequent",
+          "or": [
+            "persistent",
+            "occasional"
+          ],
+          "weight": 0.3
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.wsrep_membership_churn",
+      "title": "Galera membership changed during the capture",
+      "doc": "wsrep_cluster_conf_id moved: nodes left or joined while the capture ran. Every view change pauses writes for the reconfiguration, and a node that leaves may come back by SST. Read from the status variable, so it is found without an error log; network delay and a shrinking cluster make it a network or node failure rather than planned maintenance.",
+      "tags": [
+        "galera",
+        "availability",
+        "incident"
+      ],
+      "aggregate": "weighted_mean",
+      "members": [
+        {
+          "classifier": "wsrep.membership_changes",
+          "modifier": "changed",
+          "or": [
+            "flapping"
+          ],
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "wsrep.membership_changes",
+          "modifier": "shrank",
+          "weight": 0.6
+        },
+        {
+          "classifier": "galera.network_health",
+          "modifier": "delayed_peers",
+          "or": [
+            "view_changes"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "wsrep.node_serving",
+          "modifier": "not_primary",
+          "or": [
+            "not_ready",
+            "not_connected"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.wsrep_node_not_serving",
+      "title": "Galera node not serving queries",
+      "doc": "The provider is loaded but the node is not connected, not in the primary component or not ready: applications see WSREP errors or refused writes from it. A node with no state UUID can only rejoin by SST. Covers what cluster.galera_not_primary does not: a node connected to a primary component that still refuses queries. Decisive: a node that refuses queries is the problem whatever else holds.",
+      "tags": [
+        "galera",
+        "availability"
+      ],
+      "aggregate": "weighted_mean",
+      "members": [
+        {
+          "classifier": "wsrep.node_serving",
+          "modifier": "not_ready",
+          "or": [
+            "not_connected",
+            "not_primary"
+          ],
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "wsrep.provider_identity",
+          "modifier": "no_state",
+          "weight": 0.4
+        },
+        {
+          "classifier": "wsrep.membership_changes",
+          "modifier": "changed",
+          "or": [
+            "flapping"
+          ],
+          "weight": 0.3
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.wsrep_multi_writer_contention",
+      "title": "Galera multi-writer contention",
+      "doc": "Several nodes write and their transactions collide: replays, BF aborts and certification failures. Each looks different to the application (slow commit, deadlock error at commit), but the remedy is the same: send the writes for the same rows to one node.",
+      "tags": [
+        "galera",
+        "contention"
+      ],
+      "aggregate": "weighted_mean",
+      "members": [
+        {
+          "classifier": "wsrep.write_origin",
+          "modifier": "multi_writer",
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "wsrep.replays",
+          "modifier": "low",
+          "or": [
+            "high"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "galera.brute_force_aborts",
+          "modifier": "low",
+          "or": [
+            "high"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "galera.certification_conflicts",
+          "modifier": "low",
+          "or": [
+            "high"
+          ],
+          "weight": 0.6
+        }
+      ]
+    },
+    {
+      "name": "cluster.wsrep_chronic_apply_delay",
+      "title": "Galera node chronically slow to apply",
+      "doc": "Since FLUSH STATUS write sets have waited a long time in this node's receive queue, and it is the node that has historically sent the flow-control pauses. A standing weakness of the node (hardware, configuration, apply parallelism) rather than today's incident; serial apply or commit-bound apply says which knob.",
+      "tags": [
+        "galera",
+        "saturation",
+        "baseline"
+      ],
+      "aggregate": "weighted_mean",
+      "members": [
+        {
+          "classifier": "wsrep.queue_delay",
+          "modifier": "apply_large",
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "wsrep.flow_control_origin",
+          "modifier": "usually_this_node",
+          "weight": 0.8
+        },
+        {
+          "classifier": "wsrep.apply_parallelism",
+          "modifier": "mostly_serial",
+          "or": [
+            "commit_bound"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "galera.apply_lag",
+          "modifier": "small",
+          "or": [
+            "large",
+            "severe"
+          ],
+          "weight": 0.5,
+          "doc": "A receive queue is visible in the capture too."
+        }
+      ]
+    },
+    {
+      "name": "cluster.wsrep_send_path_slow",
+      "title": "Galera write sets slow to leave this node",
+      "doc": "This node's own write sets have waited a long time in the send queue since FLUSH STATUS: the group communication cannot take them as fast as they are produced. Network latency or loss between the nodes, or a peer too slow to acknowledge. Delayed peers or a current send backlog confirm it.",
+      "tags": [
+        "galera",
+        "net"
+      ],
+      "aggregate": "weighted_mean",
+      "members": [
+        {
+          "classifier": "wsrep.queue_delay",
+          "modifier": "send_large",
+          "required": true,
+          "weight": 1.0
+        },
+        {
+          "classifier": "galera.network_health",
+          "modifier": "delayed_peers",
+          "weight": 0.7
+        },
+        {
+          "classifier": "galera.send_backlog",
+          "modifier": "large",
+          "or": [
+            "small"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "wsrep.replication_stream",
+          "modifier": "link_heavy",
+          "weight": 0.5,
+          "doc": "The stream itself fills the link."
+        }
+      ]
+    }
+  ]
+}

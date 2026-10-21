@@ -1,0 +1,450 @@
+{
+  "pack": "status-binlog-legacy",
+  "description": "Problems named from the binary log, two-phase commit, semi-sync and replica session counters, and from the legacy MyISAM key cache and query cache.",
+  "clusters": [
+    {
+      "name": "cluster.binlog_commit_serialised",
+      "title": "Every commit flushes the binary log alone",
+      "doc": "Group commit is not grouping: about one commit per binary log fsync, on a fully durable server with commit traffic and a flush path that is not fast. The commit rate is then capped by fsyncs per second, not by CPU or I/O bandwidth. Distinct from cluster.durability_cost (InnoDB fsyncs per commit) in that the binary log's own flush is the serialisation point; binlog_group_commit_sync_delay, faster flushes or relaxing sync_binlog are the levers.",
+      "tags": [
+        "durability",
+        "commit",
+        "binlog"
+      ],
+      "members": [
+        {
+          "classifier": "binlog.group_commit",
+          "modifier": "unbatched",
+          "weight": 1.0,
+          "or": [
+            "some_batching"
+          ],
+          "required": true,
+          "doc": "Few commits share each binary log flush."
+        },
+        {
+          "classifier": "innodb.durability",
+          "modifier": "fully_durable",
+          "weight": 0.7,
+          "doc": "sync_binlog=1 and innodb_flush_log_at_trx_commit=1: each group is a durable flush."
+        },
+        {
+          "classifier": "io.flush_latency",
+          "modifier": "slow",
+          "weight": 0.7,
+          "or": [
+            "very_slow",
+            "moderate"
+          ],
+          "doc": "The device's flushes are slower than its quiet floor."
+        },
+        {
+          "classifier": "mysql.transaction_rate",
+          "modifier": "moderate",
+          "weight": 0.6,
+          "or": [
+            "heavy"
+          ],
+          "doc": "Enough commits per CPU for the cap to matter."
+        },
+        {
+          "classifier": "binlog.two_phase_commit",
+          "modifier": "write_dominated",
+          "weight": 0.4,
+          "or": [
+            "mixed"
+          ],
+          "doc": "Commits carry the two-phase protocol."
+        }
+      ]
+    },
+    {
+      "name": "cluster.binlog_large_row_events",
+      "title": "Large row events inflate the binary log",
+      "doc": "Each binlogged transaction writes tens of KiB to megabytes: wide rows, BLOBs, binlog_row_image=FULL or multi-row transactions. The volume lands on the binlog cache (spilling to disk), the replicas' network and apply, backups and retention. Distinct from cluster.binlog_cache_spill, which starts from the cache, and from cluster.huge_transaction, which starts from InnoDB's view of one transaction.",
+      "tags": [
+        "binlog",
+        "replication",
+        "throughput"
+      ],
+      "members": [
+        {
+          "classifier": "binlog.write_stream",
+          "modifier": "large_events",
+          "weight": 1.0,
+          "or": [
+            "huge_events"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "config.binlog_row_image",
+          "modifier": "full",
+          "weight": 0.6,
+          "doc": "Full before and after images of every changed row."
+        },
+        {
+          "classifier": "replication.binlog_cache_spill",
+          "modifier": "frequent",
+          "weight": 0.7,
+          "or": [
+            "some"
+          ],
+          "doc": "Transactions overflow binlog_cache_size."
+        },
+        {
+          "classifier": "binlog.write_stream",
+          "modifier": "rotating_fast",
+          "weight": 0.3,
+          "doc": "Volume shows as frequent rotation."
+        },
+        {
+          "classifier": "replication.binlog_volume",
+          "modifier": "large",
+          "weight": 0.25,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "binlog.write_stream",
+          "modifier": "bursty",
+          "weight": 0.3,
+          "or": [
+            "very_bursty"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.binlog_failing_transactions",
+      "title": "Transactions are failing and being thrown away",
+      "doc": "A real share of engine work ends in rollback, mostly not requested by the application, or nested units are rolled back to their savepoints: deadlocks, lock-wait timeouts, duplicate keys, killed queries or disconnects aborting work, often with the application retrying. Read from Handler_rollback, which sees what Com_rollback (mysql.rollback_rate) does not. The change point says whether it began during the capture.",
+      "tags": [
+        "transactions",
+        "locking",
+        "application"
+      ],
+      "members": [
+        {
+          "classifier": "binlog.transaction_outcome",
+          "modifier": "rollbacks_high",
+          "weight": 1.0,
+          "or": [
+            "rollbacks_some",
+            "savepoint_rollbacks"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "binlog.transaction_outcome",
+          "modifier": "unrequested",
+          "weight": 0.7,
+          "doc": "The rollbacks are not the application's own ROLLBACK statements."
+        },
+        {
+          "classifier": "innodb.deadlocks",
+          "modifier": "counted",
+          "weight": 0.5,
+          "or": [
+            "reported_in_status"
+          ]
+        },
+        {
+          "classifier": "locking.wait_duration",
+          "modifier": "near_timeout",
+          "weight": 0.5,
+          "or": [
+            "long"
+          ]
+        },
+        {
+          "classifier": "binlog.transaction_outcome",
+          "modifier": "shifted",
+          "weight": 0.4,
+          "doc": "The failure rate changed during the capture."
+        }
+      ]
+    },
+    {
+      "name": "cluster.binlog_semisync_ack_bound",
+      "title": "Commits wait on the semi-sync replica",
+      "doc": "Semi-synchronous replication is adding milliseconds to every commit and a real share of running sessions sit waiting for the replica's acknowledgement. The source is fine; its commit latency is the replica's round trip plus relay-log fsync. Precedes cluster.semisync_degraded: near the timeout the source falls back to asynchronous.",
+      "tags": [
+        "replication",
+        "latency",
+        "commit"
+      ],
+      "members": [
+        {
+          "classifier": "binlog.semisync_wait",
+          "modifier": "ack_slow",
+          "weight": 1.0,
+          "or": [
+            "ack_moderate"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "binlog.semisync_wait",
+          "modifier": "stalling_commits",
+          "weight": 0.8
+        },
+        {
+          "classifier": "binlog.semisync_wait",
+          "modifier": "near_timeout",
+          "weight": 0.5
+        },
+        {
+          "classifier": "net.retransmission",
+          "modifier": "elevated",
+          "weight": 0.5,
+          "or": [
+            "high"
+          ]
+        },
+        {
+          "classifier": "innodb.statement_phase",
+          "modifier": "waiting_for_handler_commit",
+          "weight": 0.4,
+          "or": [
+            "committing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.binlog_replica_apply_conflicts",
+      "title": "Replica applier retries on lock conflicts",
+      "doc": "The replica's applier hits deadlocks or lock-wait timeouts and retries transactions: parallel workers whose dependency tracking let conflicting transactions through, or local sessions holding locks on the replica. Each retry delays the apply, so lag is the usual symptom.",
+      "tags": [
+        "replication",
+        "locking"
+      ],
+      "members": [
+        {
+          "classifier": "binlog.replica_retries",
+          "modifier": "frequent_retries",
+          "weight": 1.0,
+          "or": [
+            "occasional_retries",
+            "retried_during_capture"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "replication.lag",
+          "modifier": "moderate",
+          "weight": 0.7,
+          "or": [
+            "large",
+            "severe",
+            "small"
+          ]
+        },
+        {
+          "classifier": "replication.parallel_apply",
+          "modifier": "few",
+          "weight": 0.5,
+          "or": [
+            "many"
+          ],
+          "doc": "Parallel workers can conflict with each other."
+        },
+        {
+          "classifier": "innodb.lock_waits_live",
+          "modifier": "few",
+          "weight": 0.5,
+          "or": [
+            "many"
+          ]
+        },
+        {
+          "classifier": "innodb.deadlocks",
+          "modifier": "counted",
+          "weight": 0.4,
+          "or": [
+            "reported_in_status"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.legacy_myisam_in_production",
+      "title": "MyISAM tables in live use",
+      "doc": "The workload reads and writes MyISAM tables: key-cache traffic per statement, key blocks written, non-transactional changes in the binary log, table-level lock waits. MyISAM has no crash recovery, no transactions and locks whole tables, and on 8.0 nothing system-side uses it any more, so this is user tables left behind by a migration. Converting them to InnoDB is usually the answer.",
+      "tags": [
+        "myisam",
+        "locking",
+        "durability"
+      ],
+      "members": [
+        {
+          "classifier": "legacy.myisam_usage",
+          "modifier": "myisam_writes",
+          "weight": 1.0,
+          "or": [
+            "myisam_reads"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "mysql.table_lock_contention",
+          "modifier": "high",
+          "weight": 0.7,
+          "or": [
+            "low"
+          ],
+          "doc": "Statements wait for table locks."
+        },
+        {
+          "classifier": "binlog.stmt_cache",
+          "modifier": "some_nontransactional",
+          "weight": 0.6,
+          "or": [
+            "substantially_nontransactional"
+          ],
+          "doc": "Binlogged changes go to tables that cannot roll back."
+        },
+        {
+          "classifier": "legacy.key_cache_efficiency",
+          "modifier": "key_misses_some",
+          "weight": 0.4,
+          "or": [
+            "key_misses_heavy"
+          ]
+        },
+        {
+          "classifier": "binlog.stmt_cache",
+          "modifier": "spilling",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.legacy_key_cache_undersized",
+      "title": "MyISAM key cache too small for the hot indexes",
+      "doc": "MyISAM index reads miss the key cache while it is full: key_buffer_size is smaller than the indexes the workload uses, so every miss is a disk read under the table's lock. A miss share worse than the server's lifetime one says the working set has outgrown it recently. A miss with free blocks is a cold cache instead, and is excluded.",
+      "tags": [
+        "myisam",
+        "memory",
+        "io"
+      ],
+      "members": [
+        {
+          "classifier": "legacy.key_cache_efficiency",
+          "modifier": "key_misses_heavy",
+          "weight": 1.0,
+          "or": [
+            "key_misses_some"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "legacy.key_cache_efficiency",
+          "modifier": "key_cache_full",
+          "weight": 0.8
+        },
+        {
+          "classifier": "legacy.key_cache_efficiency",
+          "modifier": "worse_than_usual",
+          "weight": 0.5
+        },
+        {
+          "classifier": "io.mix",
+          "modifier": "read_dominated",
+          "weight": 0.3,
+          "or": [
+            "read_heavy"
+          ]
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "mysql.uptime",
+          "modifier": "just_started",
+          "weight": 0.7
+        }
+      ]
+    },
+    {
+      "name": "cluster.legacy_qcache_fragmented",
+      "title": "Query cache fragmented and pruning",
+      "doc": "The query cache's free memory is split into many small blocks, so it evicts entries for lack of room while reporting free memory, every eviction under the global mutex. Distinct from plain churn (cluster.query_cache_overhead): the cause is fragmentation, not size. FLUSH QUERY CACHE defragments it for a while; a smaller query_cache_min_res_unit or, usually, turning it off fixes it.",
+      "tags": [
+        "qcache",
+        "memory",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "legacy.qcache_memory",
+          "modifier": "severely_fragmented",
+          "weight": 1.0,
+          "or": [
+            "fragmented"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "legacy.qcache_memory",
+          "modifier": "pruning_despite_free_memory",
+          "weight": 0.8
+        },
+        {
+          "classifier": "qcache.state",
+          "modifier": "churning",
+          "weight": 0.6
+        },
+        {
+          "classifier": "legacy.qcache_memory",
+          "modifier": "rising",
+          "weight": 0.4,
+          "doc": "Fragmentation grows during the capture."
+        }
+      ]
+    },
+    {
+      "name": "cluster.legacy_qcache_uncacheable_workload",
+      "title": "Query cache on for a workload it cannot cache",
+      "doc": "Most SELECTs reaching the query cache cannot be cached -- non-deterministic functions, SQL_NO_CACHE, results above query_cache_limit, DEMAND mode without hints -- yet each still takes the cache mutex to look. The cache holds little and serves little. Distinct from cluster.query_cache_overhead's churn: nothing is being evicted, there is simply nothing to keep.",
+      "tags": [
+        "qcache",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "legacy.qcache_cacheability",
+          "modifier": "mostly_uncacheable",
+          "weight": 1.0,
+          "or": [
+            "partly_cacheable"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "qcache.state",
+          "modifier": "not_earning_its_keep",
+          "weight": 0.7
+        },
+        {
+          "classifier": "legacy.qcache_memory",
+          "modifier": "holding_nothing",
+          "weight": 0.5,
+          "or": [
+            "mostly_empty"
+          ]
+        },
+        {
+          "classifier": "mysql.throughput",
+          "modifier": "moderate",
+          "weight": 0.4,
+          "or": [
+            "heavy",
+            "very_heavy"
+          ]
+        }
+      ]
+    }
+  ]
+}

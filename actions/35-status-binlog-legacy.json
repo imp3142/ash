@@ -1,0 +1,101 @@
+{
+  "pack": "status-binlog-legacy",
+  "description": "Obvious remedies from the binary log, replica session, coordinator log, key cache and performance schema counters.",
+  "actions": [
+    {
+      "name": "action.binlog_replica_temp_tables_held",
+      "title": "Do not stop or restart this replica while it holds temporary tables",
+      "kind": "remedy",
+      "severity": "high",
+      "labels": [
+        "replication",
+        "consistency"
+      ],
+      "when": "{@binlog.replica_session_state.temp_tables_held}",
+      "do": "Before any STOP REPLICA, restart or failover: STOP REPLICA SQL_THREAD; check SHOW GLOBAL STATUS LIKE 'Replica_open_temp_tables'; if it is not 0, START REPLICA SQL_THREAD and try again a little later, until it is 0. Long term, set binlog_format=ROW on the source so temporary tables are never replicated.",
+      "why": "Temporary tables created by statement-based events live in the applier's session. Stopping the applier or the server drops them, and the next event that uses one fails, breaking replication.",
+      "cost": "online; changing binlog_format on the source needs its sessions to reconnect",
+      "evidence": [
+        "mysql.status.Replica_open_temp_tables.max",
+        "mysql.status.Slave_open_temp_tables.max",
+        "mysql.var.binlog_format"
+      ]
+    },
+    {
+      "name": "action.binlog_stmt_cache_spilling",
+      "title": "Non-transactional statements overflow the binlog statement cache",
+      "kind": "remedy",
+      "severity": "low",
+      "labels": [
+        "performance",
+        "storage"
+      ],
+      "when": "{@binlog.stmt_cache.spilling}",
+      "do": "Raise binlog_stmt_cache_size (SET GLOBAL, and in the option file) to cover the statements that spill; better, convert the non-transactional tables they write to InnoDB.",
+      "why": "A statement that does not fit binlog_stmt_cache_size is written to a temporary file before reaching the binary log: extra I/O on every such write.",
+      "cost": "online for the variable; table conversion needs a change window",
+      "evidence": [
+        "@binlog.stmt_cache",
+        "mysql.binlog.stmt_cache_disk_ratio",
+        "mysql.status.Binlog_stmt_cache_disk_use.delta"
+      ]
+    },
+    {
+      "name": "action.binlog_tc_log_undersized",
+      "title": "The transaction coordinator log is too small",
+      "kind": "remedy",
+      "severity": "medium",
+      "labels": [
+        "durability",
+        "performance"
+      ],
+      "when": "probor({@binlog.tc_log.frequent_page_waits}, min({@binlog.tc_log.some_page_waits}, {@binlog.tc_log.log_filled}))",
+      "do": "Raise --log-tc-size in the option file (it is a startup option) to several times its current size, or enable the binary log, which then coordinates two-phase commit instead.",
+      "why": "With the binary log off and two XA engines, every prepared transaction needs a page in the memory-mapped coordinator log. When none is free the commit waits for one, and Tc_log_page_waits counts those stalls.",
+      "cost": "restart",
+      "evidence": [
+        "@binlog.tc_log",
+        "mysql.status.Tc_log_page_waits.delta",
+        "mysql.binlog.tc_log_max_pages_used.max",
+        "mysql.binlog.log_tc_size"
+      ]
+    },
+    {
+      "name": "action.legacy_key_buffer_idle",
+      "title": "key_buffer_size holds memory nothing uses",
+      "kind": "remedy",
+      "severity": "low",
+      "labels": [
+        "memory"
+      ],
+      "when": "{@legacy.myisam_usage.sized_but_idle}",
+      "do": "Lower key_buffer_size to 8-32 MB (SET GLOBAL, and in the option file) and give the memory to innodb_buffer_pool_size.",
+      "why": "The key cache only serves MyISAM indexes. With no MyISAM traffic the memory reserved for it is RAM the buffer pool or the page cache could use.",
+      "cost": "online for the key buffer; resizing the buffer pool is online from 5.7",
+      "evidence": [
+        "@legacy.myisam_usage",
+        "mysql.var.key_buffer_size",
+        "mysql.legacy.key_buffer_ram_share",
+        "mysql.status.Key_blocks_used.last"
+      ]
+    },
+    {
+      "name": "action.legacy_pfs_thread_instances_lost",
+      "title": "The performance schema is losing threads",
+      "kind": "remedy",
+      "severity": "medium",
+      "labels": [
+        "observability"
+      ],
+      "when": "probor({@legacy.performance_schema_capacity.losing_threads_now}, {@legacy.performance_schema_capacity.lost_threads_earlier})",
+      "do": "Set performance_schema_max_thread_instances = -1 (autosized) or above the peak thread count (max_connections plus background threads) in the option file, and restart. Until then, treat performance_schema and sys figures as incomplete.",
+      "why": "Threads the performance schema could not instrument are missing from every statement, wait, lock and memory table, so a diagnosis built on them misses part of the load.",
+      "cost": "restart",
+      "evidence": [
+        "@legacy.performance_schema_capacity",
+        "mysql.status.Performance_schema_thread_instances_lost.last",
+        "mysql.status.Max_used_connections.last"
+      ]
+    }
+  ]
+}

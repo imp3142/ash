@@ -1,0 +1,18 @@
+{
+  "pack": "status-galera",
+  "description": "Obvious actions from the wsrep status counters.",
+  "actions": [
+    {
+      "name": "action.wsrep_gcache_too_small",
+      "title": "Galera gcache holds less than an hour of write sets",
+      "kind": "violation",
+      "severity": "medium",
+      "labels": ["galera", "availability"],
+      "when": "{@wsrep.ist_window.minutes}",
+      "do": "Raise gcache.size in wsrep_provider_options on every node so it holds the longest planned node outage (restart, upgrade, backup) at the busiest write rate, with headroom: stream bytes/s x outage seconds x 1.5. Check the disk under the datadir has the space for the gcache file.",
+      "why": "A node that rejoins within the gcache window gets an incremental state transfer of the missing write sets. Beyond it, it needs a full SST: the donor desyncs, both nodes take hours of heavy I/O, and the cluster runs a node short meanwhile. Any node can be the donor, so all of them need the window.",
+      "cost": "restart of each node (rolling); disk space for the gcache file",
+      "evidence": ["galera.ws.gcache_size_bytes", "galera.ws.ist_window_s", "galera.ws.stream_bytes_lifetime_per_s", "@wsrep.ist_window"]
+    }
+  ]
+}

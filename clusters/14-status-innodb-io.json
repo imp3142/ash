@@ -1,0 +1,501 @@
+{
+  "pack": "status-innodb-io",
+  "description": "InnoDB I/O problems read from the status variables: flush cycles at the checkpoint flush points, a checkpoint closing in, commit-bound redo, write amplification, single-page flushing, pool overhead, tablespace churn, warm-up reads, and reads or flushes that move with the symptoms.",
+  "clusters": [
+    {
+      "name": "cluster.innodb_io_furious_flushing",
+      "title": "Checkpoint Age Held at the Flush Points",
+      "doc": "The checkpoint age spends a real share of the capture past the async flush point, usually as a sawtooth: the age builds, InnoDB flushes in a burst, throughput dips, and it builds again. Unlike cluster.checkpoint_stall, which rests on two STATUS snapshots, this is read every second. The remedy is a flushing rate that keeps the age below the async point (innodb_io_capacity, innodb_io_capacity_max, page cleaners, adaptive flushing) or more redo capacity.",
+      "tags": [
+        "innodb",
+        "redo",
+        "checkpoint",
+        "saturation"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.checkpoint_age",
+          "modifier": "async",
+          "or": [
+            "sync"
+          ],
+          "weight": 1.0,
+          "required": true,
+          "doc": "The peak reaches the async or sync flush point."
+        },
+        {
+          "classifier": "innodb_io.checkpoint_age",
+          "modifier": "intermittently",
+          "or": [
+            "mostly",
+            "always"
+          ],
+          "weight": 0.8,
+          "doc": "And stays there for part of the capture, not one sample."
+        },
+        {
+          "classifier": "innodb_io.checkpoint_age",
+          "modifier": "periodic",
+          "weight": 0.4,
+          "doc": "A sawtooth of build-up and flush bursts."
+        },
+        {
+          "classifier": "innodb_io.page_write_dynamics",
+          "modifier": "bursty",
+          "or": [
+            "very_bursty"
+          ],
+          "weight": 0.4,
+          "doc": "Page writes arrive in bursts."
+        },
+        {
+          "classifier": "innodb_io.checkpoint_age",
+          "modifier": "threads_running",
+          "weight": 0.4,
+          "doc": "Running threads rise with the age."
+        }
+      ]
+    },
+    {
+      "name": "cluster.innodb_io_checkpoint_closing_in",
+      "title": "Checkpoint Age Climbing Towards the Sync Point",
+      "doc": "The checkpoint age is rising, the checkpoint advances slower than the redo is written, and at this slope the sync flush point is minutes away. Nothing is stalled yet, which is why the capture looks healthy; the stall that follows is cluster.innodb_io_furious_flushing. Read with the dirty-page trend: dirty pages growing with it means the page cleaner is behind.",
+      "tags": [
+        "innodb",
+        "redo",
+        "checkpoint",
+        "trend"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.checkpoint_runway",
+          "modifier": "imminent",
+          "or": [
+            "minutes"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb_io.checkpoint_age",
+          "modifier": "rising",
+          "weight": 0.8
+        },
+        {
+          "classifier": "innodb_io.checkpoint_pace",
+          "modifier": "falling_behind",
+          "weight": 0.6
+        },
+        {
+          "classifier": "innodb_io.dirty_trend",
+          "modifier": "rising",
+          "weight": 0.4
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "innodb_io.checkpoint_age",
+          "modifier": "sync",
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "name": "cluster.innodb_io_commit_bound_redo",
+      "title": "Commits Bound by Redo Fsync",
+      "doc": "The redo log is fsyncing most of the time at this storage's flush latency, and the write I/O is mostly the log, not page flushing. Commit throughput is set by the device's fsync time: more comes only from group commit (more concurrent committers, binlog_group_commit_sync_delay), a faster fsync path, or a relaxed innodb_flush_log_at_trx_commit where the durability trade is acceptable. Differs from cluster.durability_cost, which counts fsyncs per explicit COMMIT.",
+      "tags": [
+        "innodb",
+        "redo",
+        "io",
+        "durability"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.redo_fsync_load",
+          "modifier": "saturated",
+          "or": [
+            "busy"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb_io.write_driver",
+          "modifier": "commit_driven",
+          "or": [
+            "mixed"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb.durability",
+          "modifier": "fully_durable",
+          "or": [
+            "redo_durable_only"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "innodb_io.redo_batching",
+          "modifier": "unbatched",
+          "or": [
+            "modest"
+          ],
+          "weight": 0.3,
+          "doc": "Each log write carries few records."
+        },
+        {
+          "classifier": "mysql.concurrency",
+          "modifier": "high",
+          "or": [
+            "pile_up"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.innodb_io_write_amplification",
+      "title": "Pages Written Far More Often Than Needed",
+      "doc": "The buffer pool is not absorbing changes: pages are written after a few modifications instead of many, page flushing dominates the write I/O, and the doublewrite buffer doubles it again. For the same workload this multiplies write bandwidth. Usually a pool too small for the write working set, or flushing pushed too hard (low innodb_max_dirty_pages_pct, a small redo log forcing checkpoints).",
+      "tags": [
+        "innodb",
+        "io",
+        "buffer_pool",
+        "efficiency"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.write_combining",
+          "modifier": "rewritten",
+          "or": [
+            "moderate"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb_io.write_driver",
+          "modifier": "flush_driven",
+          "or": [
+            "mixed"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb_io.doublewrite",
+          "modifier": "every_page",
+          "or": [
+            "partial"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "io.utilization",
+          "modifier": "busy",
+          "or": [
+            "pegged"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "innodb.redo_sizing",
+          "modifier": "undersized",
+          "or": [
+            "tight"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.innodb_io_single_page_flushing",
+      "title": "Query Threads Flushing Pages One at a Time",
+      "doc": "Doublewrite writes carry about one page each: pages are being flushed singly, which is what a query thread does when the free list is empty and it must write a dirty page out before it can read. Every such read waits for a write. The fix is on the background side: more page cleaners, a higher innodb_lru_scan_depth or io capacity, so free pages are there before they are needed.",
+      "tags": [
+        "innodb",
+        "io",
+        "buffer_pool",
+        "flushing",
+        "saturation"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.doublewrite",
+          "modifier": "single_page",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.lru_flushing",
+          "modifier": "foreground_flushing",
+          "or": [
+            "some_foreground"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb.buffer_pool_pressure",
+          "modifier": "waiting",
+          "or": [
+            "heavily_waiting"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "innodb.buffer_pool_pressure",
+          "modifier": "exhausted",
+          "or": [
+            "scarce"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.innodb_io_pool_taken_by_internals",
+      "title": "Buffer Pool Taken by the Adaptive Hash Index or Locks",
+      "doc": "A noticeable share of the buffer pool holds internal structures, not data: the adaptive hash index or row-lock memory of large transactions. The data pool is smaller by that much, and the hit ratio pays. Which one it is follows from the other members: adaptive hash memory, or a transaction holding many locks.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "memory"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.pool_misc",
+          "modifier": "noticeable",
+          "or": [
+            "large"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb_io.pool_misc",
+          "modifier": "rising",
+          "weight": 0.4
+        },
+        {
+          "classifier": "innodb.adaptive_hash_cost",
+          "modifier": "noticeable",
+          "or": [
+            "large"
+          ],
+          "weight": 0.3
+        },
+        {
+          "classifier": "innodb.transaction_size",
+          "modifier": "large",
+          "or": [
+            "huge"
+          ],
+          "weight": 0.3
+        },
+        {
+          "classifier": "innodb.buffer_pool_hit",
+          "modifier": "marginal",
+          "or": [
+            "poor"
+          ],
+          "weight": 0.7
+        }
+      ]
+    },
+    {
+      "name": "cluster.innodb_io_tablespace_churn",
+      "title": "Tablespaces Closed and Reopened",
+      "doc": "InnoDB keeps reading tablespaces' first pages, which it does when it opens a file: more tables are in use than innodb_open_files or the table cache can hold, so files are closed and reopened. Each reopen is a read and a dictionary operation. Not a cold start (the server has been up), which is cluster.innodb_io_warmup_reads.",
+      "tags": [
+        "innodb",
+        "io",
+        "metadata"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.tablespace_opens",
+          "modifier": "some",
+          "or": [
+            "heavy"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb_io.tablespace_opens",
+          "modifier": "unusual_for_server",
+          "weight": 0.4
+        },
+        {
+          "classifier": "mysql.table_cache_pressure",
+          "modifier": "moderate",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "mysql.metadata_churn",
+          "modifier": "high_file_open_rate",
+          "weight": 0.4
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "mysql.uptime",
+          "modifier": "just_started",
+          "weight": 0.8
+        }
+      ]
+    },
+    {
+      "name": "cluster.innodb_io_warmup_reads",
+      "title": "Buffer Pool Filling From Storage",
+      "doc": "The buffer pool is filling during the capture and the fill is coming from storage reads: a warm-up after a restart, or a working set that just moved. The read I/O is the pool loading, and it ends when the pool is warm; sizing the pool or the device on it misleads. A pool filling from inserts, with no reads, does not match.",
+      "tags": [
+        "innodb",
+        "buffer_pool",
+        "io",
+        "trend"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.pool_fill",
+          "modifier": "filling",
+          "or": [
+            "filling_fast"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.physical_read_rate",
+          "modifier": "moderate",
+          "or": [
+            "high",
+            "very_high"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.buffer_pool_warmth",
+          "modifier": "cold",
+          "or": [
+            "warming"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "mysql.uptime",
+          "modifier": "just_started",
+          "or": [
+            "recent"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "innodb_io.tablespace_opens",
+          "modifier": "some",
+          "or": [
+            "heavy"
+          ],
+          "weight": 0.2
+        }
+      ]
+    },
+    {
+      "name": "cluster.innodb_io_reads_drive_pileup",
+      "title": "Page Reads Move With the Pile-Up",
+      "doc": "InnoDB's page read rate and Threads_running move together over the capture, possibly with a lead: threads pile up when the reads do. The pile-up is waiting on storage reads, so the questions are which statements read (a plan change, a scan) and whether the pool holds the working set. Attribution by correlation, so read it with storage dependence.",
+      "tags": [
+        "innodb",
+        "io",
+        "correlation",
+        "saturation"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.page_read_dynamics",
+          "modifier": "threads_running",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.storage_dependence",
+          "modifier": "heavy",
+          "or": [
+            "storage_bound"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "mysql.concurrency",
+          "modifier": "high",
+          "or": [
+            "pile_up"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "io.read_latency",
+          "modifier": "acceptable",
+          "or": [
+            "poor",
+            "severe"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.innodb_io_flush_bursts_slow_device",
+      "title": "Flush Bursts Move Device Write Latency",
+      "doc": "InnoDB writes pages in bursts and the device's write latency follows them: flushing competes with redo and reads for the same device. Smoothing the flush rate (adaptive flushing, innodb_io_capacity_max closer to what the device sustains, a larger redo log so the age does not force bursts) helps more than a faster device.",
+      "tags": [
+        "innodb",
+        "io",
+        "flushing",
+        "correlation"
+      ],
+      "members": [
+        {
+          "classifier": "innodb_io.page_write_dynamics",
+          "modifier": "write_latency",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb_io.page_write_dynamics",
+          "modifier": "bursty",
+          "or": [
+            "very_bursty"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "io.write_latency",
+          "modifier": "acceptable",
+          "or": [
+            "poor",
+            "severe"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "innodb_io.page_write_dynamics",
+          "modifier": "periodic",
+          "weight": 0.3
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "weight": 1.0
+        }
+      ]
+    }
+  ]
+}

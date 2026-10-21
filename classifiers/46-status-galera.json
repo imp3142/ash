@@ -1,0 +1,387 @@
+{
+  "pack": "status-galera",
+  "description": "Galera / PXC wsrep status beyond the headline gauges: who sends flow control, how long the cluster stood still during the capture (from paused_ns, not the since-FLUSH average), apply parallelism actually achieved, queue delays by Little's law, replays, write-set sizes, the replication stream, the IST window, seqno progress, membership views, node health and provider identity. Everything sits out unless wsrep_provider points at a real provider; the *_avg and *_window variables are averages since FLUSH STATUS and are read as the node's own baseline.",
+  "classifiers": [
+    {
+      "name": "wsrep.flow_control_origin",
+      "title": "Galera Flow Control Origin",
+      "doc": "Who throttles the cluster. FC_PAUSE sent by this node means this node's apply queue crossed gcs.fc_limit: it is the slow one, and the cause is here. Pauses received but not sent mean a peer is slow, and this capture only shows the victim: the next capture belongs on the node that sends. Read from the counters during the capture; the history group gives the same split since FLUSH STATUS.",
+      "tags": ["galera", "pxc", "saturation"],
+      "metric": "{galera.ws.fc_sent_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "origin",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "this_node", "doc": "This node sent flow-control pauses during the capture: it is the one holding the cluster back.", "when": "ramp({mysql.status.wsrep_flow_control_sent.delta}, 0, 2) * ramp({m}, 0.05, 0.3)" },
+            { "name": "peer_node", "doc": "Pauses arrived from another node and this one sent none: the slow node is elsewhere.", "when": "ramp({mysql.status.wsrep_flow_control_recv.delta} - {mysql.status.wsrep_flow_control_sent.delta}, 0, 2) * fnot(ramp({m}, 0.05, 0.3))" },
+            { "name": "no_pauses", "complement": true, "doc": "No flow-control message during the capture." }
+          ]
+        },
+        {
+          "name": "history",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "usually_this_node", "doc": "Since FLUSH STATUS this node has sent a real share of the cluster's pauses.", "when": "ramp({mysql.status.wsrep_flow_control_sent.first}, 0, 10) * ramp({galera.ws.fc_sent_lifetime_share}, 0.05, 0.3)" },
+            { "name": "usually_peer", "doc": "Pauses have historically come from other nodes.", "when": "ramp({mysql.status.wsrep_flow_control_recv.first} - {mysql.status.wsrep_flow_control_sent.first}, 0, 10) * fnot(ramp({galera.ws.fc_sent_lifetime_share}, 0.05, 0.3))" },
+            { "name": "never_paused", "complement": true, "doc": "No flow control recorded since FLUSH STATUS." }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.flow_control_window",
+      "title": "Galera Flow Control During the Capture",
+      "doc": "Share of each interval the cluster was flow-control paused, from wsrep_flow_control_paused_ns. wsrep_flow_control_paused is an average since FLUSH STATUS, so on a node up for weeks it cannot show an incident; this can, and it says when the pauses started (onset) and whether they are new for this cluster or its usual state (history).",
+      "tags": ["galera", "pxc", "saturation"],
+      "metric": "{galera.ws.fc_paused_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "none", "down": [0.001, 0.01] },
+            { "name": "occasional", "band": [0.001, 0.01, 0.1, 0.2] },
+            { "name": "frequent", "band": [0.1, 0.2, 0.4, 0.6] },
+            { "name": "persistent", "doc": "Paused more than running: every node's commits wait most of the time.", "up": [0.4, 0.7] }
+          ]
+        },
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 0.05,
+          "modifiers": [ { "name": "never" }, { "name": "rarely" }, { "name": "intermittently" }, { "name": "mostly" }, { "name": "always" } ]
+        },
+        {
+          "name": "onset",
+          "algo": "changepoint",
+          "modifiers": [ { "name": "stable" }, { "name": "shifted" } ]
+        },
+        {
+          "name": "history",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "new_for_cluster", "doc": "Several times the paused share this cluster has averaged since FLUSH STATUS: something changed.", "when": "ramp({x}, 0.005, 0.02) * ramp({x} / max(0.0005, {galera.ws.fc_paused_lifetime_share}), 2, 5)" },
+            { "name": "chronic", "doc": "Paused now about as much as it always is: a standing capacity or configuration problem, not an incident.", "when": "ramp({x}, 0.005, 0.02) * ramp({galera.ws.fc_paused_lifetime_share}, 0.005, 0.02) * fnot(ramp({x} / max(0.0005, {galera.ws.fc_paused_lifetime_share}), 2, 5))" },
+            { "name": "calm", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.apply_parallelism",
+      "title": "Galera Apply Parallelism Achieved",
+      "doc": "wsrep_apply_window (average since FLUSH STATUS) against what was available: the smaller of the applier threads and wsrep_cert_deps_distance. Mostly serial apply is normal on a node with little to apply; it matters together with an apply queue, where it says the threads are not being used. commit_bound: write sets apply in parallel but wsrep_commit_window stays near 1, so they wait in commit order -- the commit (binlog/redo fsync) is the serial section and more threads will not help.",
+      "tags": ["galera", "pxc", "tuning"],
+      "metric": "{galera.ws.apply_parallelism_used}",
+      "unit": "ratio",
+      "applies_when": "{mysql.var.wsrep_provider_loaded} && {galera.ws.applier_threads} >= 2 && ({mysql.status.wsrep_replicated.first} + {mysql.status.wsrep_received.first}) >= 1000",
+      "groups": [
+        {
+          "name": "use",
+          "modifiers": [
+            { "name": "mostly_serial", "down": [0.25, 0.4] },
+            { "name": "partly_parallel", "band": [0.25, 0.4, 0.6, 0.8] },
+            { "name": "parallel", "up": [0.6, 0.8] }
+          ]
+        },
+        {
+          "name": "commit",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "commit_bound", "when": "ramp({mysql.status.wsrep_apply_window.last}, 1.5, 3) * fnot(ramp({galera.ws.commit_to_apply_window}, 0.5, 0.8))" },
+            { "name": "commit_keeps_up", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.queue_delay",
+      "title": "Galera Queue Delay",
+      "doc": "How long write sets typically wait in this node's queues, by Little's law: wsrep_local_recv_queue_avg over the write-set rate (apply) and wsrep_local_send_queue_avg over the replicated rate (send), both since FLUSH STATUS. Seconds, because a wait is what commits feel whatever the host's size. A chronic apply delay is a node that keeps up only by triggering flow control; a chronic send delay is the network or the peers. The recent group sets the queue sampled during the capture against the lifetime figure.",
+      "tags": ["galera", "pxc", "lag", "baseline"],
+      "metric": "{galera.ws.recv_delay_lifetime_s}",
+      "unit": "s",
+      "applies_when": "{mysql.var.wsrep_provider_loaded} && ({mysql.status.wsrep_replicated.first} + {mysql.status.wsrep_received.first}) >= 1000 && {mysql.lifetime.span_s} >= 3600",
+      "groups": [
+        {
+          "name": "apply",
+          "modifiers": [
+            { "name": "apply_none", "down": [0.005, 0.02] },
+            { "name": "apply_small", "band": [0.005, 0.02, 0.2, 0.5] },
+            { "name": "apply_large", "doc": "Write sets have waited a large fraction of a second on average to be applied here.", "up": [0.2, 1] }
+          ]
+        },
+        {
+          "name": "send",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "send_large", "doc": "This node's own write sets have typically waited a tenth of a second or more to leave.", "when": "ramp({galera.ws.send_delay_lifetime_s}, 0.1, 0.5) * ramp({mysql.status.wsrep_replicated.first}, 100, 1000)" },
+            { "name": "send_small", "when": "ramp({galera.ws.send_delay_lifetime_s}, 0.005, 0.02) * fnot(ramp({galera.ws.send_delay_lifetime_s}, 0.1, 0.5)) * ramp({mysql.status.wsrep_replicated.first}, 100, 1000)" },
+            { "name": "send_none", "complement": true }
+          ]
+        },
+        {
+          "name": "recent",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "apply_worse_than_usual", "doc": "The capture's apply delay is several times the node's lifetime figure.", "when": "ramp({galera.ws.recv_delay_window_s}, 0.02, 0.1) * ramp({galera.ws.recv_delay_window_s} / max(0.001, {m}), 2, 5) * ramp({mysql.status.wsrep_replicated.delta} + {mysql.status.wsrep_received.delta}, 10, 50)" },
+            { "name": "apply_as_usual", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.replays",
+      "title": "Galera Transaction Replays",
+      "doc": "Local transactions replayed (wsrep_local_replays) as a share of the write sets this node replicated during the capture. A replay is a BF abort that hit a transaction after it had already certified: it is re-executed rather than failed, so the application sees a slow commit instead of a deadlock error. Like BF aborts, a high share means write hot spots are shared between nodes.",
+      "tags": ["galera", "pxc", "contention"],
+      "metric": "{galera.ws.replay_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.var.wsrep_provider_loaded} && {mysql.status.wsrep_replicated.delta} >= 100",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "none", "down": [0.0005, 0.002] },
+            { "name": "low", "band": [0.0005, 0.002, 0.01, 0.03] },
+            { "name": "high", "up": [0.01, 0.05] }
+          ]
+        },
+        {
+          "name": "history",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "replays_usual", "doc": "Replays have been a standing share of this node's commits since FLUSH STATUS.", "when": "ramp({galera.ws.replay_lifetime_share}, 0.0005, 0.005) * ramp({mysql.status.wsrep_replicated.first}, 1000, 10000)" },
+            { "name": "replays_rare", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.writeset_size",
+      "title": "Galera Write-Set Size",
+      "doc": "Average bytes per write set this node replicated during the capture (wsrep_replicated_bytes over wsrep_replicated). A per-transaction property, so the bands are absolute: a write set of megabytes is certified, shipped to every node and applied while the commit order waits behind it, whatever the host. Also against the node's lifetime average, and for the write sets received from peers.",
+      "tags": ["galera", "pxc", "workload"],
+      "metric": "{galera.ws.writeset_bytes}",
+      "unit": "bytes",
+      "applies_when": "{mysql.var.wsrep_provider_loaded} && {mysql.status.wsrep_replicated.delta} >= 20",
+      "groups": [
+        {
+          "name": "size",
+          "modifiers": [
+            { "name": "small", "down": [16384, 65536] },
+            { "name": "medium", "band": [16384, 65536, 524288, 2097152] },
+            { "name": "large", "band": [524288, 2097152, 33554432, 134217728] },
+            { "name": "huge", "doc": "Tens of megabytes or more per transaction: each one stalls the cluster while it certifies and applies.", "up": [33554432, 134217728] }
+          ]
+        },
+        {
+          "name": "vs_usual",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "larger_than_usual", "doc": "Several times this node's lifetime write-set size: a different kind of transaction (batch, bulk load) is running.", "when": "ramp({x} / max(1, {galera.ws.writeset_bytes_lifetime}), 2, 5) * ramp({x}, 65536, 262144)" },
+            { "name": "usual_size", "complement": true }
+          ]
+        },
+        {
+          "name": "received",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "received_large", "doc": "Peers send this node write sets of megabytes to apply.", "when": "ramp({galera.ws.received_writeset_bytes}, 524288, 2097152) * ramp({mysql.status.wsrep_received.delta}, 3, 10)" },
+            { "name": "received_small", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.write_origin",
+      "title": "Galera Write Origin",
+      "doc": "Which share of the cluster's write sets this node originates: wsrep_replicated against wsrep_replicated plus wsrep_received. A sole writer cannot have certification conflicts with itself; several writers can, and their hot rows decide how many. The history group gives the split since FLUSH STATUS.",
+      "tags": ["galera", "pxc", "workload"],
+      "metric": "{galera.ws.write_origin_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.var.wsrep_provider_loaded} && ({mysql.status.wsrep_replicated.delta} + {mysql.status.wsrep_received.delta}) >= 20",
+      "groups": [
+        {
+          "name": "role",
+          "modifiers": [
+            { "name": "applier_only", "doc": "This node only applies peers' writes.", "down": [0.02, 0.1] },
+            { "name": "multi_writer", "doc": "This node and its peers both write.", "band": [0.02, 0.1, 0.9, 0.98] },
+            { "name": "sole_writer", "up": [0.9, 0.98] }
+          ]
+        },
+        {
+          "name": "history",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "usually_multi_writer", "when": "ramp({galera.ws.write_origin_lifetime_share}, 0.02, 0.1) * fnot(ramp({galera.ws.write_origin_lifetime_share}, 0.9, 0.98))" },
+            { "name": "usually_single_origin", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.replication_stream",
+      "title": "Galera Replication Stream",
+      "doc": "Bytes of write sets through this node per second (replicated plus received), as a series: its trend and burstiness during the capture, its level against the node's lifetime average (a write burst the cluster does not usually carry) and, where the NIC reports a speed, against the link. A writer sends each write set to every peer, so the link check multiplies by the peers.",
+      "tags": ["galera", "pxc", "net", "workload"],
+      "metric": "{galera.ws.stream_bytes_per_s}",
+      "unit": "bytes/s",
+      "applies_when": "{mysql.var.wsrep_provider_loaded} && ({mysql.status.wsrep_replicated.delta} + {mysql.status.wsrep_received.delta}) >= 20",
+      "groups": [
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [ { "name": "rising" }, { "name": "flat" }, { "name": "falling" } ]
+        },
+        {
+          "name": "burstiness",
+          "algo": "burstiness",
+          "modifiers": [ { "name": "smooth" }, { "name": "bursty" }, { "name": "very_bursty" } ]
+        },
+        {
+          "name": "vs_usual",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "above_usual", "doc": "Several times the lifetime average stream.", "when": "ramp({galera.ws.stream_vs_lifetime}, 2, 5)" },
+            { "name": "below_usual", "when": "fnot(ramp({galera.ws.stream_vs_lifetime}, 0.2, 0.5))" },
+            { "name": "usual_volume", "complement": true }
+          ]
+        },
+        {
+          "name": "link",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "link_heavy", "doc": "At its p95 the stream to the peers uses a large share of the fastest NIC.", "when": "ramp({galera.ws.stream_bytes_per_s.p95} * max(1, {mysql.status.wsrep_cluster_size.last} - 1) / coalesce({os.net.fastest_link_bytes_per_s}, 1000000000000000), 0.3, 0.6)" },
+            { "name": "link_light", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.ist_window",
+      "title": "Galera IST Window",
+      "doc": "gcache.size over the replication stream (the higher of the capture's rate and the lifetime average): how long a peer can be away and still rejoin by incremental state transfer from this node. Seconds of outage are an operational quantity, the same on any host: a window of minutes turns every restart, kernel patch or network blip into a full SST, with its donor desync and hours of I/O.",
+      "tags": ["galera", "pxc", "sst", "sizing"],
+      "metric": "{galera.ws.ist_window_s}",
+      "unit": "s",
+      "applies_when": "{mysql.var.wsrep_provider_loaded} && ({mysql.status.wsrep_replicated.first} + {mysql.status.wsrep_received.first}) >= 1000",
+      "groups": [
+        {
+          "name": "window",
+          "modifiers": [
+            { "name": "minutes", "doc": "Under an hour of write sets: a routine restart likely needs a full SST.", "down": [900, 3600] },
+            { "name": "hours", "band": [900, 3600, 21600, 86400] },
+            { "name": "days", "up": [21600, 86400] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.seqno_progress",
+      "title": "Galera Seqno Progress",
+      "doc": "wsrep_last_committed per second: the commit rate of the whole cluster as this node applies it. Its trend and duty cycle describe the write load; stuck means intervals in which the seqno did not move although write sets waited in the receive or send queue -- the node has work and is not committing it (a long apply, a metadata lock, a blocked applier, a paused cluster).",
+      "tags": ["galera", "pxc", "anomaly"],
+      "metric": "{mysql.status.wsrep_last_committed.per_s}",
+      "unit": "write_sets/s",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "activity",
+          "algo": "duty_cycle",
+          "threshold": 0,
+          "modifiers": [ { "name": "never" }, { "name": "rarely" }, { "name": "intermittently" }, { "name": "mostly" }, { "name": "always" } ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [ { "name": "rising" }, { "name": "flat" }, { "name": "falling" } ]
+        },
+        {
+          "name": "stall",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "stuck", "doc": "The seqno stood still with write sets queued.", "when": "ramp({galera.ws.stalled_share}, 0.05, 0.3)" },
+            { "name": "progressing", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.membership_changes",
+      "title": "Galera Membership Changes",
+      "doc": "Membership views during the capture: how many times wsrep_cluster_conf_id changed. Read from the status variable itself, so it works without an error log. Absolute on purpose: the healthy count during a capture is zero on any cluster. Each view change stops writes for the reconfiguration; several in minutes is a flapping node or network.",
+      "tags": ["galera", "pxc", "availability"],
+      "metric": "{galera.ws.view_changes}",
+      "unit": "view_changes",
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "views",
+          "modifiers": [
+            { "name": "stable", "down": [0.5, 1] },
+            { "name": "changed", "band": [0.5, 1, 1, 2.5] },
+            { "name": "flapping", "doc": "Several membership changes within the capture.", "up": [1.5, 3] }
+          ]
+        },
+        {
+          "name": "size",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "shrank", "doc": "The cluster ended the capture with fewer nodes than it had.", "when": "ramp({mysql.status.wsrep_cluster_size.max} - {mysql.status.wsrep_cluster_size.last}, 0, 1)" },
+            { "name": "grew", "when": "ramp({mysql.status.wsrep_cluster_size.last} - {mysql.status.wsrep_cluster_size.min}, 0, 1) * fnot(ramp({mysql.status.wsrep_cluster_size.max} - {mysql.status.wsrep_cluster_size.last}, 0, 1))" },
+            { "name": "same_size", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.node_serving",
+      "title": "Galera Node Serving",
+      "doc": "Whether the node can serve: wsrep_connected (it has a group connection), wsrep_cluster_status Primary (it belongs to the quorum) and wsrep_ready (it accepts queries). Any of them false and the application gets 'WSREP has not yet prepared node for application use' or connection failures from this node, whatever else looks healthy.",
+      "tags": ["galera", "pxc", "availability"],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "state",
+          "type": "rules",
+          "modifiers": [
+            { "name": "not_connected", "doc": "No connection to the group at all.", "when": "fnot({mysql.status.wsrep_connected})" },
+            { "name": "not_primary", "doc": "Connected but outside the primary component.", "when": "fnot({mysql.status.wsrep_cluster_is_primary})" },
+            { "name": "not_ready", "doc": "The node refuses queries.", "when": "fnot({mysql.status.wsrep_ready})" },
+            { "name": "serving", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wsrep.provider_identity",
+      "title": "Galera Provider Identity",
+      "doc": "Which Galera generation runs (wsrep_provider_version: 3.x / 25.3 with PXC 5.6/5.7, 4.x / 26.4 with PXC 8, which adds streaming replication for large transactions) and whether the node holds a cluster state at all (wsrep_local_state_uuid all zeros means it has none and can only join by SST).",
+      "tags": ["galera", "pxc", "inventory"],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "generation",
+          "from": "mysql.status.wsrep_provider_version",
+          "modifiers": [
+            { "name": "galera3", "match": ["^(3\\.|25\\.3)"] },
+            { "name": "galera4", "match": ["^(4\\.|26\\.4)"] }
+          ]
+        },
+        {
+          "name": "state",
+          "from": "mysql.status.wsrep_local_state_uuid",
+          "modifiers": [
+            { "name": "no_state", "doc": "Undefined state UUID: the node has no data the cluster recognises.", "match": ["^0{8}-0{4}-0{4}-0{4}-0{12}$"] },
+            { "name": "has_state", "match": ["[1-9a-fA-F]"] }
+          ]
+        }
+      ]
+    }
+  ]
+}

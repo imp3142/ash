@@ -1,0 +1,610 @@
+{
+  "pack": "status-access",
+  "description": "Access paths, sorting, temporary files, row writes and the table definition, trigger and InnoDB file caches: each read per read, per sort, per statement or against the configured cache.",
+  "classifiers": [
+    {
+      "name": "access.read_paths",
+      "title": "Row Access Paths",
+      "doc": "How the storage engines found the rows they handed to the server, as shares of every handler read: index dives (point lookups), index walks (ranges and non-unique refs), reads by position and sequential table scans. mysql.scan_prevalence says whether the server scans; this says what the indexed part looks like. A server can be 'index driven' and still read hundreds of rows per dive, which is a selectivity problem rather than a missing index. Every figure is a share or a per-dive count, so it reads the same on any host.",
+      "tags": [
+        "mysql",
+        "query_plan",
+        "access"
+      ],
+      "metric": "{mysql.access.handler_reads_per_statement}",
+      "unit": "rows/statement",
+      "applies_when": "{mysql.access.handler_reads_per_s} > 0 && {mysql.status.Questions.delta} >= 100",
+      "groups": [
+        {
+          "name": "dominant",
+          "type": "fuzzy",
+          "doc": "Which access path supplies the rows.",
+          "modifiers": [
+            {
+              "name": "point_lookups",
+              "when": "ramp({mysql.access.point_share}, 0.4, 0.7)",
+              "doc": "Most rows come from index dives: an OLTP shape."
+            },
+            {
+              "name": "range_walks",
+              "when": "ramp({mysql.access.range_walk_share}, 0.4, 0.7)",
+              "doc": "Most rows come from walking an index after a dive: ranges, non-unique refs, index full scans."
+            },
+            {
+              "name": "table_scans",
+              "when": "ramp({mysql.full_scan_ratio}, 0.4, 0.7)",
+              "doc": "Most rows come from sequential table scans."
+            },
+            {
+              "name": "positional_reads",
+              "when": "ramp({mysql.access.positional_share}, 0.05, 0.2)",
+              "doc": "A noticeable share of rows is re-read by position: row-ID filesorts or temporary-table deduplication adding random reads."
+            }
+          ]
+        },
+        {
+          "name": "selectivity",
+          "type": "fuzzy",
+          "doc": "Index rows walked per index dive.",
+          "modifiers": [
+            {
+              "name": "wide_ranges",
+              "when": "min(ramp({mysql.status.Handler_read_key.delta}, 100, 1000), ramp({mysql.access.rows_per_index_dive}, 50, 500))",
+              "doc": "Each index dive is followed by hundreds of index rows: unselective indexes, a range predicate on a leading column with the filter on a later one, or index full scans."
+            },
+            {
+              "name": "selective",
+              "complement": true
+            }
+          ]
+        },
+        {
+          "name": "index_scans",
+          "type": "fuzzy",
+          "doc": "Index full scans started per statement (Handler_read_first).",
+          "modifiers": [
+            {
+              "name": "index_full_scans",
+              "when": "min(ramp({mysql.status.Handler_read_first.delta}, 10, 50), ramp({mysql.access.index_full_scans_per_statement}, 0.02, 0.2))",
+              "doc": "A noticeable share of statements reads a whole index: the plan shows type=index. Cheaper than a table scan per row, still proportional to the table."
+            },
+            {
+              "name": "few_index_scans",
+              "complement": true
+            }
+          ]
+        },
+        {
+          "name": "direction",
+          "type": "fuzzy",
+          "doc": "Share of index walks that go backwards (Handler_read_prev).",
+          "modifiers": [
+            {
+              "name": "backward_heavy",
+              "when": "min(ramp({mysql.status.Handler_read_prev.delta}, 100, 1000), ramp({mysql.access.backward_share}, 0.2, 0.5))",
+              "doc": "ORDER BY ... DESC served by walking an ascending index backwards. Before 8.0 no descending index could help; since 8.0 one can."
+            },
+            {
+              "name": "forward",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "access.sort_cost",
+      "title": "Sort Cost",
+      "doc": "What each sort costs, read per sort so a reporting server doing a few big sorts and an OLTP server doing thousands of small ones are each judged on their own sorts: rows per sort (Sort_rows), whether the sorted rows are fetched again by position (Handler_read_rnd against Sort_rows: the two-pass filesort), and whether sorts spill to temporary files (Created_tmp_files per sort). mysql.sort_pressure reads the merge passes. Sits out when the capture holds too few sorts for a share to mean anything.",
+      "tags": [
+        "mysql",
+        "sort",
+        "query_plan",
+        "access"
+      ],
+      "metric": "{mysql.access.rows_per_sort}",
+      "unit": "rows/sort",
+      "applies_when": "{mysql.access.sorts_in_window} >= 20",
+      "groups": [
+        {
+          "name": "size",
+          "modifiers": [
+            {
+              "name": "small",
+              "down": [
+                300,
+                1000
+              ]
+            },
+            {
+              "name": "large",
+              "band": [
+                300,
+                1000,
+                20000,
+                100000
+              ],
+              "doc": "Thousands of rows per sort: sort_buffer_size starts to matter."
+            },
+            {
+              "name": "huge",
+              "up": [
+                20000,
+                100000
+              ],
+              "doc": "Tens of thousands of rows per sort: reports, exports, or ORDER BY on a column no index serves with a LIMIT that cannot stop early."
+            }
+          ]
+        },
+        {
+          "name": "method",
+          "type": "fuzzy",
+          "doc": "Rows read by position per row sorted.",
+          "modifiers": [
+            {
+              "name": "two_pass",
+              "when": "min(ramp({mysql.status.Sort_rows.delta}, 100, 1000), ramp({mysql.access.sort_reread_share}, 0.3, 0.8), fnot(ramp({mysql.access.sort_reread_share}, 2, 5)))",
+              "doc": "Sorted row IDs are followed by a random read of every row: the select list holds BLOB/TEXT or is wider than max_length_for_sort_data. Every sorted row costs a second lookup."
+            },
+            {
+              "name": "positional_beyond_sorts",
+              "when": "min(ramp({mysql.status.Handler_read_rnd.delta}, 100, 1000), ramp({mysql.access.sort_reread_share}, 2, 10))",
+              "doc": "Far more rows are read by position than are sorted: the positional reads come from temporary-table deduplication (DISTINCT, UNION) or multi-table UPDATE/DELETE, not from filesort."
+            },
+            {
+              "name": "single_pass",
+              "complement": true
+            }
+          ]
+        },
+        {
+          "name": "spill",
+          "type": "fuzzy",
+          "doc": "Temporary files created per sort.",
+          "modifiers": [
+            {
+              "name": "spills_to_files",
+              "when": "min(ramp({mysql.status.Created_tmp_files.delta}, 3, 10), ramp({mysql.access.tmp_files_per_sort}, 0.01, 0.1))",
+              "doc": "A noticeable share of sorts write their runs to tmpdir: sort_buffer_size is smaller than the sorts, or the sorts are unbounded."
+            },
+            {
+              "name": "in_memory",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "access.row_writes",
+      "title": "Row Write Profile",
+      "doc": "Rows written and changed per statement. Handler_write counts inserts into user tables and into internal temporary tables alike, so rows written per statement is split by which kind of statement dominates: temporary tables created or INSERT/REPLACE statements. Handler_update and Handler_delete per UPDATE and DELETE statement name bulk DML: one statement touching thousands of rows is one long transaction, a burst of undo for purge and one huge event for every replica. Per-statement properties, the same on any host; each ratio needs a few statements in the window.",
+      "tags": [
+        "mysql",
+        "workload",
+        "access",
+        "dml"
+      ],
+      "metric": "{mysql.access.rows_written_per_statement}",
+      "unit": "rows/statement",
+      "applies_when": "{mysql.status.Questions.delta} >= 100",
+      "groups": [
+        {
+          "name": "writes",
+          "type": "fuzzy",
+          "doc": "How many rows each statement writes, and where they go.",
+          "modifiers": [
+            {
+              "name": "heavy_writes",
+              "when": "min(ramp({mysql.status.Handler_write.delta}, 1000, 10000), ramp({mysql.access.rows_written_per_statement}, 20, 200))",
+              "doc": "Tens to hundreds of rows written per statement, whatever their destination."
+            },
+            {
+              "name": "via_temp_tables",
+              "when": "min(ramp({mysql.status.Handler_write.delta}, 1000, 10000), ramp({mysql.access.rows_written_per_statement}, 20, 200), ramp({mysql.status.Created_tmp_tables.delta}, 10, 50), ramp({mysql.access.tmp_table_write_share}, 0.6, 0.9))",
+              "doc": "Tens to hundreds of rows written per statement, and temporary tables outnumber inserts: the server is materialising intermediate results (GROUP BY, DISTINCT, UNION, derived tables) row by row."
+            },
+            {
+              "name": "via_bulk_inserts",
+              "when": "min(ramp({mysql.status.Handler_write.delta}, 1000, 10000), ramp({mysql.access.rows_written_per_statement}, 20, 200), ramp({mysql.status.Com_insert.delta} + {mysql.status.Com_replace.delta} + {mysql.status.Com_insert_select.delta}, 3, 10), ramp(1 - {mysql.access.tmp_table_write_share}, 0.6, 0.9))",
+              "doc": "Many rows written per statement, and inserts outnumber temporary tables: multi-row inserts, INSERT ... SELECT or loads."
+            },
+            {
+              "name": "light_writes",
+              "complement": true
+            }
+          ]
+        },
+        {
+          "name": "dml",
+          "type": "fuzzy",
+          "doc": "Rows changed per UPDATE and DELETE statement.",
+          "modifiers": [
+            {
+              "name": "bulk_updates",
+              "when": "min(ramp({mysql.status.Com_update.delta}, 3, 10), ramp({mysql.access.rows_per_update}, 20, 1000))",
+              "doc": "UPDATE statements touch tens to thousands of rows each."
+            },
+            {
+              "name": "bulk_deletes",
+              "when": "min(ramp({mysql.status.Com_delete.delta}, 3, 10), ramp({mysql.access.rows_per_delete}, 20, 1000))",
+              "doc": "DELETE statements remove tens to thousands of rows each: purge jobs and unbounded deletes."
+            },
+            {
+              "name": "row_at_a_time",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "access.join_plans",
+      "title": "Join and First-Table Access",
+      "doc": "How SELECTs reached their tables, as shares of Com_select: the first table scanned (Select_scan) or ranged (Select_range), and joined tables read by a range per outer row (Select_full_range_join) or re-planned per outer row ('Range checked for each record', Select_range_check). mysql.join_quality reads the joins with no index at all. Applies only when the application's SELECTs outnumber the capture tool's own SHOW STATUS by ten to one: pt-stalk's and exporters' queries scan information_schema and would otherwise decide it on a quiet server.",
+      "tags": [
+        "mysql",
+        "query_plan",
+        "access",
+        "join"
+      ],
+      "metric": "{mysql.select_scan_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Com_select.delta} >= 100 && {mysql.status.Com_select.slope} > 10 * (nz({mysql.status.Com_show_status.slope}) + nz({mysql.status.Com_show_variables.slope}))",
+      "groups": [
+        {
+          "name": "first_table",
+          "doc": "Share of SELECTs whose first table was read by a full scan.",
+          "modifiers": [
+            {
+              "name": "indexed_first",
+              "down": [
+                0.05,
+                0.15
+              ]
+            },
+            {
+              "name": "some_scanned",
+              "band": [
+                0.05,
+                0.15,
+                0.3,
+                0.5
+              ]
+            },
+            {
+              "name": "mostly_scanned",
+              "up": [
+                0.3,
+                0.5
+              ],
+              "doc": "A third or more of SELECTs start with a table scan: small lookup tables are fine; large ones are a missing index."
+            }
+          ]
+        },
+        {
+          "name": "joins",
+          "type": "fuzzy",
+          "doc": "Joined tables that were not reached by a key lookup.",
+          "modifiers": [
+            {
+              "name": "range_checked",
+              "when": "min(ramp({mysql.status.Select_range_check.delta}, 3, 10), ramp({mysql.access.range_check_share}, 0.0005, 0.01))",
+              "doc": "'Range checked for each record': no usable index on the join, so the optimizer re-plans the inner lookup for every outer row. Zero on a healthy server of any size."
+            },
+            {
+              "name": "range_joined",
+              "when": "min(ramp({mysql.status.Select_full_range_join.delta}, 3, 10), ramp({mysql.access.full_range_join_share}, 0.001, 0.02))",
+              "doc": "Each outer row starts a range scan of the joined table instead of a key lookup."
+            },
+            {
+              "name": "key_joined",
+              "complement": true
+            }
+          ]
+        },
+        {
+          "name": "ranges",
+          "type": "fuzzy",
+          "doc": "Share of SELECTs that start with an index range.",
+          "modifiers": [
+            {
+              "name": "range_driven",
+              "when": "ramp({mysql.access.range_select_share}, 0.2, 0.5)",
+              "doc": "Range predicates drive a large share of SELECTs: the cost of each depends on how wide the ranges are (access.read_paths.wide_ranges)."
+            },
+            {
+              "name": "few_ranges",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "access.table_definitions",
+      "title": "Table Definition Cache",
+      "doc": "The table definition cache, against table_definition_cache: how full it got (Open_table_definitions), how often definitions are reloaded (Opened_table_definitions per second as a fraction of the cache), and how many table opens (Opened_tables) also had to reload the definition. A table-cache miss with a cached definition is a cheap handler build; a miss without one reads the data dictionary under its lock, multiplied by partitions. Opened_tables per statement says how often statements pay for opens at all.",
+      "tags": [
+        "mysql",
+        "table_cache",
+        "schema",
+        "access"
+      ],
+      "metric": "{mysql.access.definition_fill}",
+      "unit": "ratio",
+      "applies_when": "nz({mysql.var.table_definition_cache}) > 0",
+      "groups": [
+        {
+          "name": "fit",
+          "modifiers": [
+            {
+              "name": "definitions_spacious",
+              "down": [
+                0.5,
+                0.7
+              ]
+            },
+            {
+              "name": "definitions_adequate",
+              "band": [
+                0.5,
+                0.7,
+                0.85,
+                0.95
+              ]
+            },
+            {
+              "name": "definitions_full",
+              "up": [
+                0.85,
+                0.97
+              ],
+              "doc": "The cache holds as many definitions as it may: every further table evicts one."
+            }
+          ]
+        },
+        {
+          "name": "churn",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "definitions_reloading",
+              "when": "min(ramp({mysql.status.Opened_table_definitions.delta}, 10, 50), probor(ramp({mysql.access.definition_turnover_per_s}, 0.0005, 0.01), ramp({mysql.access.definition_miss_share}, 0.1, 0.5)))",
+              "doc": "Definitions are being re-read from the dictionary: the cache's worth every few minutes or faster, or for a large share of table opens."
+            },
+            {
+              "name": "definitions_stable",
+              "complement": true
+            }
+          ]
+        },
+        {
+          "name": "opens",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "frequent_table_opens",
+              "when": "min(ramp({mysql.status.Opened_tables.delta}, 20, 100), ramp({mysql.access.table_opens_per_statement}, 0.005, 0.05))",
+              "doc": "One statement in two hundred to one in twenty opens a table the open-table cache did not hold."
+            },
+            {
+              "name": "opens_rare",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "access.innodb_file_handles",
+      "title": "InnoDB Open Tablespace Files",
+      "doc": "InnoDB data files held open (Innodb_num_open_files) against innodb_open_files. At the limit InnoDB closes the least recently used tablespace to open the next, so a schema with more file-per-table tablespaces than the limit turns queries into file opens and closes, under the fil_system mutex. Read at its peak, with its trend: a count still climbing towards the limit will reach it.",
+      "tags": [
+        "innodb",
+        "limits",
+        "schema",
+        "access"
+      ],
+      "metric": "{mysql.access.innodb_file_fill}",
+      "unit": "ratio",
+      "applies_when": "nz({mysql.var.innodb_open_files}) > 0",
+      "groups": [
+        {
+          "name": "fit",
+          "of": "max",
+          "modifiers": [
+            {
+              "name": "files_spacious",
+              "down": [
+                0.5,
+                0.7
+              ]
+            },
+            {
+              "name": "files_adequate",
+              "band": [
+                0.5,
+                0.7,
+                0.85,
+                0.95
+              ]
+            },
+            {
+              "name": "files_at_limit",
+              "up": [
+                0.85,
+                0.97
+              ],
+              "doc": "InnoDB holds as many tablespaces open as it may and closes one for each it opens."
+            }
+          ]
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "access.trigger_cache",
+      "title": "Trigger Cache",
+      "doc": "Share of open-table lookups for tables with triggers that found no cached instance with its triggers already loaded (Table_open_cache_triggers_misses against the hits, 8.0 and later). Each miss parses the trigger bodies again; with many or large triggers, that is CPU spent on every table open. Only tables with triggers are counted, so the share is the triggers' own.",
+      "tags": [
+        "mysql",
+        "table_cache",
+        "triggers",
+        "access"
+      ],
+      "metric": "{mysql.access.trigger_miss_share}",
+      "unit": "ratio",
+      "applies_when": "defined({mysql.status.Table_open_cache_triggers_hits.delta}) && {mysql.status.Table_open_cache_triggers_hits.delta} + {mysql.status.Table_open_cache_triggers_misses.delta} >= 20",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "triggers_cached",
+              "down": [
+                0.02,
+                0.1
+              ]
+            },
+            {
+              "name": "triggers_reparsed",
+              "band": [
+                0.02,
+                0.1,
+                0.3,
+                0.5
+              ]
+            },
+            {
+              "name": "triggers_mostly_reparsed",
+              "up": [
+                0.3,
+                0.5
+              ],
+              "doc": "Most opens of tables with triggers reparse them: the table cache is too small for those tables, or they are evicted by a scan of many others."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "access.scan_dynamics",
+      "title": "Full-Scan Rate Over Time",
+      "doc": "The shape of the sequential-scan row rate (Handler_read_rnd_next per second) across the capture, and what it moves with. A scan rate that steps up or rises during the capture is something that started -- a report, a new query, a changed plan -- rather than how the server always runs; a periodic one is a scheduled job. The correlation is on changes, with a lead or lag of up to three samples, so shared drift does not count and a scan that drives CPU or reads shows up as moving first. Applies only when scans are a real share of the reads (a tenth or more), so the shape of a trickle is not read as a finding.",
+      "tags": [
+        "mysql",
+        "query_plan",
+        "trend",
+        "access"
+      ],
+      "metric": "{mysql.status.Handler_read_rnd_next.per_s}",
+      "unit": "rows/s",
+      "applies_when": "{mysql.full_scan_ratio} >= 0.1 && {mysql.status.Handler_read_rnd_next.delta} >= 1000",
+      "groups": [
+        {
+          "name": "shape",
+          "algo": "shape",
+          "modifiers": [
+            {
+              "name": "constant"
+            },
+            {
+              "name": "steady"
+            },
+            {
+              "name": "fluctuating"
+            },
+            {
+              "name": "spiky"
+            },
+            {
+              "name": "rising"
+            },
+            {
+              "name": "falling"
+            },
+            {
+              "name": "step"
+            }
+          ]
+        },
+        {
+          "name": "change",
+          "algo": "changepoint",
+          "modifiers": [
+            {
+              "name": "stable"
+            },
+            {
+              "name": "shifted"
+            }
+          ]
+        },
+        {
+          "name": "cycle",
+          "algo": "periodicity",
+          "modifiers": [
+            {
+              "name": "periodic"
+            },
+            {
+              "name": "aperiodic"
+            }
+          ]
+        },
+        {
+          "name": "drives",
+          "algo": "correlate",
+          "on": "changes",
+          "max_lag": 3,
+          "candidates": [
+            {
+              "name": "cpu_busy",
+              "feature": "os.cpu.usr_pct",
+              "doc": "User CPU moves with the scan rate: the scans are what the CPU is doing."
+            },
+            {
+              "name": "running_threads",
+              "feature": "mysql.status.Threads_running",
+              "doc": "Running threads move with the scan rate: scanning statements are what piles up."
+            },
+            {
+              "name": "disk_reads",
+              "feature": "mysql.status.Innodb_buffer_pool_reads.diff",
+              "doc": "Buffer pool misses move with the scan rate: the scans reach storage."
+            }
+          ],
+          "modifiers": [
+            {
+              "name": "cpu_busy"
+            },
+            {
+              "name": "running_threads"
+            },
+            {
+              "name": "disk_reads"
+            },
+            {
+              "name": "none"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

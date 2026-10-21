@@ -129,13 +129,13 @@
     {
       "name": "galera.flow_control",
       "title": "Galera Flow Control",
-      "doc": "Share of time the cluster spent flow-control paused. Flow control is how Galera protects the slowest node: while it is engaged, every node's writes stop. Any sustained value means the cluster runs at the pace of its worst member.",
+      "doc": "Share of time the cluster spent flow-control paused. Flow control is how Galera protects the slowest node: while it is engaged, every node's writes stop. Any sustained value means the cluster runs at the pace of its worst member. Read per interval from wsrep_flow_control_paused_ns where the provider has it: wsrep_flow_control_paused is an average since FLUSH STATUS, flat across a capture, and only the fallback.",
       "tags": [
         "galera",
         "pxc",
         "saturation"
       ],
-      "metric": "{mysql.status.wsrep_flow_control_paused}",
+      "metric": "coalesce({galera.ws.fc_paused_share}, {mysql.status.wsrep_flow_control_paused})",
       "unit": "ratio",
       "applies_when": "{mysql.var.wsrep_provider_loaded}",
       "groups": [

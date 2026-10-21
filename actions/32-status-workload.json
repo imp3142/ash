@@ -1,0 +1,18 @@
+{
+  "pack": "status-workload",
+  "description": "Obvious remedies from the statement mix: prepared statements at their limit.",
+  "actions": [
+    {
+      "name": "action.workload_prepared_statements_near_limit",
+      "title": "Open prepared statements are close to max_prepared_stmt_count",
+      "kind": "remedy",
+      "severity": "high",
+      "labels": ["application", "limits"],
+      "when": "{@workload.prepared_statements.near_limit+}",
+      "do": "Find the owners: SELECT OWNER_THREAD_ID, COUNT(*) FROM performance_schema.prepared_statements_instances GROUP BY OWNER_THREAD_ID ORDER BY 2 DESC LIMIT 10; map the threads to users and hosts through performance_schema.threads, and fix that application to close (DEALLOCATE) its statements or enable its driver's statement cache. Raising max_prepared_stmt_count online buys time, at the cost of the memory the leaked statements hold.",
+      "why": "max_prepared_stmt_count is server-wide. When it is reached, every PREPARE fails with ER_MAX_PREPARED_STMT_COUNT_REACHED, for every application on the server, not only the one holding the statements.",
+      "cost": "online; the real fix is an application change",
+      "evidence": ["mysql.status.Prepared_stmt_count.max", "mysql.var.max_prepared_stmt_count", "@workload.prepared_statements"]
+    }
+  ]
+}

@@ -1,0 +1,858 @@
+{
+  "pack": "status-workload",
+  "description": "The statement mix around the queries: monitoring and session chatter, prepared statements, transaction style, DDL and lock statements, kills, stored procedures, request size, connection-layer failures, thread supply, TLS and statement timeouts.",
+  "classifiers": [
+    {
+      "name": "workload.session_chatter",
+      "title": "Session and Monitoring Chatter",
+      "doc": "Share of every client command that does no application work: SHOW STATUS and SHOW VARIABLES beyond the collector's own poll, SET and USE, and pings (COM_PING is not in Questions, so the denominator adds it back). Each is a round trip and a parse, and SHOW GLOBAL STATUS also walks every connected session. A share of the server's own commands, so it means the same on any host. The source group says which kind dominates: monitoring polls, a driver resetting session state, or a pool validating connections. Sits out under 300 commands in the window, where a share is noise.",
+      "tags": [
+        "mysql",
+        "workload",
+        "observability"
+      ],
+      "metric": "{mysql.workload.chatter_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.workload.client_commands} >= 300",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "negligible",
+              "down": [
+                0.01,
+                0.03
+              ]
+            },
+            {
+              "name": "noticeable",
+              "band": [
+                0.01,
+                0.03,
+                0.08,
+                0.15
+              ]
+            },
+            {
+              "name": "heavy",
+              "band": [
+                0.08,
+                0.15,
+                0.3,
+                0.45
+              ],
+              "doc": "One command in seven to one in three is overhead."
+            },
+            {
+              "name": "dominant",
+              "up": [
+                0.3,
+                0.5
+              ],
+              "doc": "Overhead is a large part of what the server is asked to do."
+            }
+          ]
+        },
+        {
+          "name": "source",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "monitoring_polls",
+              "doc": "Monitoring SHOW statements are at least 0.5% of commands and the largest part of the chatter.",
+              "when": "min(ramp({mysql.workload.monitoring_statements} / max(1, {mysql.workload.client_commands}), 0.005, 0.03), ramp({mysql.workload.monitoring_statements} / max(1, ({mysql.workload.monitoring_statements} + {mysql.workload.session_setup_statements} + nz({mysql.status.Com_admin_commands.delta}))), 0.3, 0.6))"
+            },
+            {
+              "name": "session_resets",
+              "doc": "SET and USE dominate: a driver or ORM re-applies session state (character set, autocommit, isolation, sql_mode) around the queries.",
+              "when": "min(ramp({mysql.workload.session_setup_statements} / max(1, {mysql.workload.client_commands}), 0.01, 0.05), ramp({mysql.workload.session_setup_statements} / max(1, ({mysql.workload.monitoring_statements} + {mysql.workload.session_setup_statements} + nz({mysql.status.Com_admin_commands.delta}))), 0.3, 0.6))"
+            },
+            {
+              "name": "pool_pings",
+              "doc": "Pings dominate: a pool validates the connection before each borrow.",
+              "when": "min(ramp(nz({mysql.status.Com_admin_commands.delta}) / max(1, {mysql.workload.client_commands}), 0.01, 0.05), ramp(nz({mysql.status.Com_admin_commands.delta}) / max(1, ({mysql.workload.monitoring_statements} + {mysql.workload.session_setup_statements} + nz({mysql.status.Com_admin_commands.delta}))), 0.3, 0.6))"
+            },
+            {
+              "name": "no_dominant_source",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.chatter_dynamics",
+      "title": "Chatter Cadence",
+      "doc": "The shape over time of monitoring, SET and ping statements per second. Periodic chatter is a poll (a monitoring agent, a dashboard, a pool's keepalive) and its period names the culprit; a burst every few seconds that lines up with a latency spike is the agent, not the application. A shift is something starting or reconnecting during the capture. Sits out unless there are at least 20 such statements beyond the collector's own poll.",
+      "tags": [
+        "mysql",
+        "workload",
+        "observability",
+        "algorithm"
+      ],
+      "metric": "{mysql.workload.chatter_series}",
+      "unit": "statements/s",
+      "applies_when": "({mysql.workload.monitoring_statements} + {mysql.workload.session_setup_statements} + nz({mysql.status.Com_admin_commands.delta})) >= 20",
+      "groups": [
+        {
+          "name": "cadence",
+          "algo": "periodicity",
+          "modifiers": [
+            {
+              "name": "periodic"
+            },
+            {
+              "name": "aperiodic"
+            }
+          ]
+        },
+        {
+          "name": "burstiness",
+          "algo": "burstiness",
+          "modifiers": [
+            {
+              "name": "smooth"
+            },
+            {
+              "name": "bursty"
+            },
+            {
+              "name": "very_bursty"
+            }
+          ]
+        },
+        {
+          "name": "change",
+          "algo": "changepoint",
+          "modifiers": [
+            {
+              "name": "stable"
+            },
+            {
+              "name": "shifted"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.prepared_statements",
+      "title": "Prepared Statement Handling",
+      "doc": "Open server-side prepared statements as a percentage of max_prepared_stmt_count, how that count moves, and how the application uses them. Statements stay allocated until closed or until their session ends, so a pooled session that never closes them leaks memory and, at the limit, makes every PREPARE on the server fail. not_closed and accumulating are the two faces of a leak; prepare_per_execute is the opposite waste, a statement prepared for a single execution. Read relative to the limit and to the window's own prepares, executions and peak. Applies only where prepared statements are in use.",
+      "tags": [
+        "mysql",
+        "workload",
+        "limits",
+        "memory"
+      ],
+      "metric": "{mysql.workload.prepared_stmt_pct_of_limit}",
+      "unit": "percent",
+      "applies_when": "{mysql.status.Prepared_stmt_count.max} + {mysql.status.Com_stmt_prepare.delta} > 0",
+      "groups": [
+        {
+          "name": "occupancy",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                10,
+                25
+              ]
+            },
+            {
+              "name": "elevated",
+              "band": [
+                10,
+                25,
+                50,
+                70
+              ]
+            },
+            {
+              "name": "near_limit",
+              "band": [
+                50,
+                70,
+                90,
+                97
+              ]
+            },
+            {
+              "name": "at_limit",
+              "up": [
+                90,
+                98
+              ],
+              "doc": "New PREPAREs fail with ER_MAX_PREPARED_STMT_COUNT_REACHED."
+            }
+          ],
+          "of": "max"
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        },
+        {
+          "name": "handling",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "not_closed",
+              "doc": "Most of the window's prepares were never closed (at least 10 prepares).",
+              "when": "min(ramp({mysql.status.Com_stmt_prepare.delta}, 10, 50), ramp({mysql.workload.unclosed_prepare_share}, 0.2, 0.6))"
+            },
+            {
+              "name": "accumulating",
+              "doc": "The open count grew by at least 2-10% of its peak during the window.",
+              "when": "min(ramp({mysql.status.Prepared_stmt_count.last} - {mysql.status.Prepared_stmt_count.first}, 5, 50), ramp({mysql.workload.prepared_growth_share}, 0.02, 0.1))"
+            },
+            {
+              "name": "prepare_per_execute",
+              "doc": "Almost one prepare per execution: no plan reuse and two extra round trips per query.",
+              "when": "min(ramp({mysql.status.Com_stmt_execute.delta}, 20, 100), ramp({mysql.workload.prepares_per_execute}, 0.5, 0.9))"
+            },
+            {
+              "name": "tidy",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.transaction_style",
+      "title": "Transaction Style",
+      "doc": "How transactions are opened: BEGIN / START TRANSACTION per finished transaction. Explicit means the application brackets its work; implicit means commits close transactions that autocommit=0 opened silently, where a missing COMMIT keeps a read view and its locks until the session ends -- the usual source of an idle transaction blocking purge. left_open is BEGINs outrunning COMMIT and ROLLBACK in the same window. Relative to the window's own transactions; applies from 20 finished transactions.",
+      "tags": [
+        "mysql",
+        "workload",
+        "transactions"
+      ],
+      "metric": "{mysql.workload.explicit_begin_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Com_commit.delta} + {mysql.status.Com_rollback.delta} >= 20",
+      "groups": [
+        {
+          "name": "opening",
+          "modifiers": [
+            {
+              "name": "implicit",
+              "down": [
+                0.1,
+                0.3
+              ]
+            },
+            {
+              "name": "mixed",
+              "band": [
+                0.1,
+                0.3,
+                0.7,
+                0.9
+              ]
+            },
+            {
+              "name": "explicit",
+              "up": [
+                0.7,
+                0.9
+              ]
+            }
+          ]
+        },
+        {
+          "name": "balance",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "left_open",
+              "doc": "5-25% or more of the window's BEGINs did not finish in it.",
+              "when": "min(ramp({mysql.status.Com_begin.delta}, 20, 100), ramp({mysql.workload.unfinished_begin_share}, 0.05, 0.25))"
+            },
+            {
+              "name": "balanced",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.write_batching",
+      "title": "Writes per Commit",
+      "doc": "Explicit transactions (COMMIT plus ROLLBACK) per write statement. Under autocommit neither counter moves, so near zero means every write is its own transaction; near one means one write per explicit transaction. Either way each write pays a redo flush (and a binlog sync with sync_binlog=1), which is what turns a write-heavy workload into an fsync-bound one. Relative to the window's own writes; applies from 50 writes.",
+      "tags": [
+        "mysql",
+        "workload",
+        "transactions",
+        "durability"
+      ],
+      "metric": "{mysql.workload.transactions_per_write}",
+      "unit": "ratio",
+      "applies_when": "{mysql.workload.write_statements} >= 50",
+      "groups": [
+        {
+          "name": "batching",
+          "modifiers": [
+            {
+              "name": "autocommit",
+              "down": [
+                0.02,
+                0.1
+              ],
+              "doc": "Writes run under autocommit: one transaction and one flush each."
+            },
+            {
+              "name": "batched",
+              "band": [
+                0.02,
+                0.1,
+                0.4,
+                0.7
+              ],
+              "doc": "Several writes share a commit."
+            },
+            {
+              "name": "one_per_write",
+              "up": [
+                0.4,
+                0.8
+              ],
+              "doc": "Explicit transactions, but about one write each."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.ddl_activity",
+      "title": "Table Creation and Removal",
+      "doc": "CREATE TABLE and DROP TABLE, temporary tables included, during the window. As a share of statements it separates an application that uses tables as scratch space (every request creates and drops one: metadata locks, dictionary work and, for a permanent table, a tablespace file each time) from a one-off schema change. The evidence group keeps the one-off visible, because a single DROP or CREATE during an incident is worth knowing about on any host. Applies from 100 statements.",
+      "tags": [
+        "mysql",
+        "workload",
+        "ddl"
+      ],
+      "metric": "{mysql.workload.ddl_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Questions.delta} >= 100",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                5e-05,
+                0.0002
+              ]
+            },
+            {
+              "name": "occasional",
+              "band": [
+                5e-05,
+                0.0002,
+                0.002,
+                0.01
+              ]
+            },
+            {
+              "name": "constant",
+              "up": [
+                0.002,
+                0.01
+              ],
+              "doc": "One statement in a few hundred creates or drops a table."
+            }
+          ]
+        },
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "tables_created",
+              "when": "ramp({mysql.status.Com_create_table.delta}, 0, 2)"
+            },
+            {
+              "name": "tables_dropped",
+              "when": "ramp({mysql.status.Com_drop_table.delta}, 0, 2)"
+            },
+            {
+              "name": "create_drop_cycle",
+              "doc": "Creates and drops in matching numbers: scratch tables made and thrown away.",
+              "when": "min(ramp({mysql.status.Com_create_table.delta}, 2, 10), ramp({mysql.status.Com_drop_table.delta}, 2, 10), ramp(min({mysql.status.Com_create_table.delta}, {mysql.status.Com_drop_table.delta}) / max(1, max({mysql.status.Com_create_table.delta}, {mysql.status.Com_drop_table.delta})), 0.5, 0.8))"
+            },
+            {
+              "name": "no_ddl",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.lock_statements",
+      "title": "Explicit Lock Statements",
+      "doc": "Statements that take locks beyond the rows they change. LOCK TABLES serialises every other session on the table; LOCK INSTANCE FOR BACKUP is what Percona XtraBackup and MySQL Enterprise Backup 8.0 take when they start, so a backup began in the window and DDL is blocked until it ends; INSERT ... SELECT takes shared next-key locks on every source row it reads under REPEATABLE READ. The first two are read as presence, which means the same on any host; INSERT ... SELECT as a share of writes, from 3 of them. LOCK INSTANCE does not exist before 8.0 and reads as absent there.",
+      "tags": [
+        "mysql",
+        "workload",
+        "locking"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "lock_tables",
+              "when": "ramp({mysql.status.Com_lock_tables.delta}, 0, 1)"
+            },
+            {
+              "name": "backup_lock",
+              "when": "ramp(nz({mysql.status.Com_lock_instance.delta}), 0, 1)"
+            },
+            {
+              "name": "insert_select",
+              "doc": "INSERT ... SELECT is at least 5-30% of write statements.",
+              "when": "min(ramp({mysql.status.Com_insert_select.delta}, 3, 10), ramp({mysql.workload.insert_select_share}, 0.05, 0.3))"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.session_kills",
+      "title": "Session Kills",
+      "doc": "KILL statements: how often they happen across the window and how many sessions they reach. A watchdog (pt-kill, an application's query timeout) that kills in most seconds, or kills a noticeable share of the connected sessions, is treating a symptom: the queries it kills are the problem, and each killed writer rolls back. The scale is relative to Threads_connected.",
+      "tags": [
+        "mysql",
+        "workload",
+        "anomaly"
+      ],
+      "metric": "{mysql.status.Com_kill.per_s}",
+      "unit": "statements/s",
+      "groups": [
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "modifiers": [
+            {
+              "name": "never"
+            },
+            {
+              "name": "rarely"
+            },
+            {
+              "name": "intermittently"
+            },
+            {
+              "name": "mostly"
+            },
+            {
+              "name": "always"
+            }
+          ],
+          "threshold": 0.0
+        },
+        {
+          "name": "scale",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "storm",
+              "doc": "KILLs reached 5-30% or more of the connected sessions (at least 2 kills).",
+              "when": "min(ramp({mysql.status.Com_kill.delta}, 2, 5), ramp({mysql.workload.kills_per_session}, 0.05, 0.3))"
+            },
+            {
+              "name": "isolated",
+              "doc": "A kill or two: someone intervened by hand.",
+              "when": "min(ramp({mysql.status.Com_kill.delta}, 0, 1), fnot(ramp({mysql.workload.kills_per_session}, 0.05, 0.3)))"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.stored_programs",
+      "title": "Stored Procedure Work",
+      "doc": "CALL statements as a share of statements, and how much runs inside each. Questions counts a CALL once; Queries also counts the statements inside it, so their difference per CALL is the work the procedure hides. Where most work is inside procedures the slow log, digests and processlist show the CALL, not the statement that is slow. Relative to the window's statements; applies from 100.",
+      "tags": [
+        "mysql",
+        "workload"
+      ],
+      "metric": "{mysql.workload.call_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Questions.delta} >= 100",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.001,
+                0.005
+              ]
+            },
+            {
+              "name": "some",
+              "band": [
+                0.001,
+                0.005,
+                0.1,
+                0.3
+              ]
+            },
+            {
+              "name": "dominant",
+              "up": [
+                0.1,
+                0.3
+              ]
+            }
+          ]
+        },
+        {
+          "name": "depth",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "heavy_procedures",
+              "doc": "Each CALL runs from a few to dozens of statements (at least 5 CALLs).",
+              "when": "min(ramp({mysql.status.Com_call_procedure.delta}, 5, 20), ramp({mysql.workload.inner_statements_per_call}, 3, 20))"
+            },
+            {
+              "name": "light_procedures",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.request_size",
+      "title": "Request Size",
+      "doc": "Bytes received from clients per client command. Large requests are multi-row INSERTs, LOAD-style batches, BLOB writes or IN lists with thousands of values: each is parsed in one piece, held in memory and written as one large transaction. Kept absolute on purpose: it is already per statement, and it is a property of the application's statements, the same on any host; what the host changes is the network cost, which the net classifiers read against the interface. Applies from 100 commands.",
+      "tags": [
+        "mysql",
+        "workload",
+        "net"
+      ],
+      "metric": "{mysql.workload.bytes_received_per_command}",
+      "unit": "bytes",
+      "applies_when": "{mysql.workload.client_commands} >= 100",
+      "groups": [
+        {
+          "name": "size",
+          "modifiers": [
+            {
+              "name": "small",
+              "down": [
+                512,
+                4096
+              ]
+            },
+            {
+              "name": "moderate",
+              "band": [
+                512,
+                4096,
+                32768,
+                131072
+              ]
+            },
+            {
+              "name": "large",
+              "band": [
+                32768,
+                131072,
+                1048576,
+                4194304
+              ]
+            },
+            {
+              "name": "very_large",
+              "up": [
+                1048576,
+                8388608
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.connection_failures",
+      "title": "Connection-Layer Failures",
+      "doc": "Connections that failed before a session existed. accept() failing means the process is out of file descriptors or the kernel refused; internal errors are a thread or memory that could not be allocated; peer-address failures are getpeername() or a hostname lookup failing; tcpwrap is libwrap rejecting the client; locked-account logins are clients still using an account that was locked. Healthy is zero on any host, so each is read as presence: one is one client turned away. earlier_only is the same errors in the lifetime counters but none during the capture.",
+      "tags": [
+        "mysql",
+        "connections",
+        "errors",
+        "availability"
+      ],
+      "groups": [
+        {
+          "name": "evidence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "accept_failures",
+              "when": "ramp({mysql.status.Connection_errors_accept.delta}, 0, 1)"
+            },
+            {
+              "name": "internal_errors",
+              "when": "ramp({mysql.status.Connection_errors_internal.delta}, 0, 1)"
+            },
+            {
+              "name": "peer_address_failures",
+              "when": "ramp({mysql.status.Connection_errors_peer_address.delta}, 0, 1)"
+            },
+            {
+              "name": "tcpwrap_refusals",
+              "when": "ramp({mysql.status.Connection_errors_tcpwrap.delta}, 0, 1)"
+            },
+            {
+              "name": "locked_account_logins",
+              "when": "ramp({mysql.status.Locked_connects.delta}, 0, 1)"
+            },
+            {
+              "name": "earlier_only",
+              "doc": "Accept, internal or peer-address errors since startup, none in the window.",
+              "when": "min(ramp({mysql.workload.connection_layer_errors_lifetime}, 0, 1), fnot(ramp({mysql.workload.connection_layer_errors}, 0, 1)))"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.thread_supply",
+      "title": "Thread Supply",
+      "doc": "Whether new sessions get a thread promptly. The cache group reads idle cached threads as a share of thread_cache_size at the 10th percentile: drained means connections arrived faster than threads were returned for a tenth of the window or more. The launch group reads threads that took longer than slow_launch_time (2 s by default) to create, as presence: creating a thread is microseconds, so seconds means the host is short of memory, at a process limit or stalled in the kernel -- and that is never healthy, on any host.",
+      "tags": [
+        "mysql",
+        "connections"
+      ],
+      "metric": "{mysql.workload.thread_cache_fill}",
+      "unit": "ratio",
+      "applies_when": "{mysql.var.thread_cache_size} > 0",
+      "groups": [
+        {
+          "name": "cache",
+          "modifiers": [
+            {
+              "name": "drained",
+              "down": [
+                0.02,
+                0.1
+              ]
+            },
+            {
+              "name": "partial",
+              "band": [
+                0.02,
+                0.1,
+                0.8,
+                0.95
+              ]
+            },
+            {
+              "name": "full",
+              "up": [
+                0.8,
+                0.95
+              ]
+            }
+          ],
+          "of": "p10"
+        },
+        {
+          "name": "trend",
+          "algo": "trend",
+          "modifiers": [
+            {
+              "name": "rising"
+            },
+            {
+              "name": "flat"
+            },
+            {
+              "name": "falling"
+            }
+          ]
+        },
+        {
+          "name": "launch",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "slow_launches",
+              "doc": "One or two threads took longer than slow_launch_time to start. Each is a client that waited seconds to connect.",
+              "when": "ramp({mysql.status.Slow_launch_threads.delta}, 0, 2)"
+            },
+            {
+              "name": "prompt",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.tls_handshakes",
+      "title": "TLS Handshakes",
+      "doc": "Share of new connections that negotiated TLS, and what the handshakes cost. A full handshake is on the order of a millisecond of CPU, so handshake_heavy reads handshakes per second per CPU ({os.cpu.scale_count}): at tens per CPU per second the server spends real CPU on key exchange, and a pool or TLS session reuse removes it. Renegotiation should not happen with any current client; its presence points at an old client library or a probe. Applies from 10 new connections.",
+      "tags": [
+        "mysql",
+        "connections",
+        "security",
+        "cpu"
+      ],
+      "metric": "{mysql.workload.tls_connection_share}",
+      "unit": "ratio",
+      "applies_when": "{mysql.status.Connections.delta} >= 10",
+      "groups": [
+        {
+          "name": "share",
+          "modifiers": [
+            {
+              "name": "plain",
+              "down": [
+                0.05,
+                0.2
+              ]
+            },
+            {
+              "name": "mixed",
+              "band": [
+                0.05,
+                0.2,
+                0.8,
+                0.95
+              ]
+            },
+            {
+              "name": "encrypted",
+              "up": [
+                0.8,
+                0.95
+              ]
+            }
+          ]
+        },
+        {
+          "name": "cost",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "handshake_heavy",
+              "when": "min(ramp({mysql.workload.tls_connection_share}, 0.3, 0.7), ramp({mysql.workload.tls_handshakes_per_cpu_s}, 2, 20))"
+            },
+            {
+              "name": "renegotiation",
+              "when": "ramp({mysql.status.Ssl_accept_renegotiates.delta}, 0, 1)"
+            },
+            {
+              "name": "cheap",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workload.statement_timeouts",
+      "title": "Statement Timeouts",
+      "doc": "SELECTs aborted by max_execution_time, as a share of SELECTs. The timeout protects the server, but a share above a fraction of a percent means queries that used to finish no longer do -- usually a plan change or a table that outgrew its index -- and the application sees errors, not slowness. The limit group says whether a global limit is set or the timeouts come from hints and session settings. Relative to the window's SELECTs; applies from 50 SELECTs where the counter exists (MySQL 5.7 and later).",
+      "tags": [
+        "mysql",
+        "workload",
+        "errors"
+      ],
+      "metric": "{mysql.workload.timeout_share}",
+      "unit": "ratio",
+      "applies_when": "defined({mysql.status.Max_execution_time_exceeded}) * ({mysql.status.Com_select.delta} >= 50)",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "none",
+              "down": [
+                0.0001,
+                0.001
+              ]
+            },
+            {
+              "name": "some",
+              "band": [
+                0.0001,
+                0.001,
+                0.01,
+                0.05
+              ]
+            },
+            {
+              "name": "frequent",
+              "up": [
+                0.01,
+                0.05
+              ]
+            }
+          ]
+        },
+        {
+          "name": "limit",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "global_limit_set",
+              "when": "ramp(nz({mysql.var.max_execution_time}), 0, 1)"
+            },
+            {
+              "name": "no_global_limit",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

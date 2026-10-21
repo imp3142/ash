@@ -1,0 +1,522 @@
+{
+  "pack": "status-binlog-legacy",
+  "description": "Binary log, two-phase commit and replication session counters; and the legacy caches and instrumentation: MyISAM key cache, query cache memory, performance_schema thread instances. A few counters ASH did not extract yet are read here under these prefixes.",
+  "features": [
+    {
+      "name": "mysql.binlog.semisync_tx_waits",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "Commits that waited for a semi-sync acknowledgement. The denominator of the wait time: Rpl_semi_sync_master_tx_wait_time is the sum over these waits. Read under both the master and the 8.0.26+ source plugin names.",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "replication"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Rpl_semi_sync_master_tx_waits"
+      },
+      "sources": [
+        {
+          "kind": "boxtable",
+          "file": "*-mysqladmin",
+          "key": "Rpl_semi_sync_source_tx_waits"
+        },
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_rpl_semi_sync_master_tx_waits"
+        }
+      ]
+    },
+    {
+      "name": "mysql.binlog.semisync_source_tx_wait_time",
+      "type": "timeseries",
+      "unit": "us",
+      "doc": "Total time commits spent waiting for a semi-sync acknowledgement, under the rpl_semi_sync_source plugin's name (8.0.26+). The same quantity as Rpl_semi_sync_master_tx_wait_time.",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "replication",
+        "latency"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Rpl_semi_sync_source_tx_wait_time"
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_rpl_semi_sync_source_tx_wait_time"
+        }
+      ]
+    },
+    {
+      "name": "mysql.binlog.tc_log_max_pages_used",
+      "type": "timeseries",
+      "unit": "pages",
+      "doc": "High-water mark of pages used in the memory-mapped transaction coordinator log (binlog off, two or more XA engines). Close to the log's size means it has been full.",
+      "tags": [
+        "mysql",
+        "status",
+        "binlog",
+        "durability"
+      ],
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Tc_log_max_pages_used"
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_tc_log_max_pages_used"
+        }
+      ]
+    },
+    {
+      "name": "mysql.binlog.log_tc_size",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Size of the memory-mapped transaction coordinator log, a startup option. Each page holds the XIDs of transactions in prepare.",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_tc_size"
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_log_tc_size"
+        }
+      ]
+    },
+    {
+      "name": "mysql.legacy.key_write_requests",
+      "type": "timeseries",
+      "unit": "requests",
+      "doc": "Requests to write a MyISAM key block into the key cache. Key_writes against it is the share that went to disk.",
+      "tags": [
+        "mysql",
+        "status",
+        "myisam"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "boxtable",
+        "file": "*-mysqladmin",
+        "key": "Key_write_requests"
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_status_key_write_requests"
+        }
+      ]
+    },
+    {
+      "name": "mysql.binlog.transactions_per_s",
+      "type": "numeric",
+      "unit": "transactions/s",
+      "doc": "Transactions written to the binary log per second: those through the transactional cache plus statements through the non-transactional one.",
+      "tags": [
+        "mysql",
+        "derived",
+        "binlog",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Binlog_cache_use.slope} + {mysql.status.Binlog_stmt_cache_use.slope}"
+      }
+    },
+    {
+      "name": "mysql.binlog.write_rate",
+      "type": "numeric",
+      "unit": "bytes/s",
+      "doc": "Binary log bytes written per second, from the slope of Binlog_snapshot_position. The position falls back to the header size at every rotation; the counter is rebuilt across the drop, so the rate spans rotations.",
+      "tags": [
+        "mysql",
+        "derived",
+        "binlog",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Binlog_snapshot_position.slope}"
+      }
+    },
+    {
+      "name": "mysql.binlog.bytes_per_trx",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Binary log bytes per binlogged transaction. A per-transaction property, so its bands are absolute: with ROW format it is the size of the row images, and a large value means wide rows, BLOBs, binlog_row_image=FULL or multi-row transactions.",
+      "tags": [
+        "mysql",
+        "derived",
+        "binlog"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.binlog.write_rate} / max(0.001, {mysql.binlog.transactions_per_s})"
+      }
+    },
+    {
+      "name": "mysql.binlog.rotation_interval_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "Seconds between binary log rotations at the capture's write rate: max_binlog_size divided by bytes per second. Each rotation takes the log lock and flushes, and a short interval multiplies the files purge and replicas have to walk.",
+      "tags": [
+        "mysql",
+        "derived",
+        "binlog",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.var.max_binlog_size} / max(1, {mysql.binlog.write_rate})"
+      }
+    },
+    {
+      "name": "mysql.binlog.stmt_cache_disk_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of non-transactional binlog statements whose statement cache spilled to a temporary file: binlog_stmt_cache_size is too small for them.",
+      "tags": [
+        "mysql",
+        "derived",
+        "binlog"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Binlog_stmt_cache_disk_use.slope} / max(0.001, {mysql.status.Binlog_stmt_cache_use.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.nontransactional_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of binlogged units of work that changed non-transactional tables (MyISAM, MEMORY): statement-cache uses against all cache uses. Such changes cannot be rolled back and replicate unsafely.",
+      "tags": [
+        "mysql",
+        "derived",
+        "binlog",
+        "myisam"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Binlog_stmt_cache_use.slope} / max(0.001, {mysql.status.Binlog_stmt_cache_use.slope} + {mysql.status.Binlog_cache_use.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.rollback_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Engine-level rollbacks as a share of engine commits plus rollbacks. Unlike Com_rollback it counts rollbacks nobody asked for: failed statements, deadlock victims, timeouts, killed queries, clients disconnecting mid-transaction.",
+      "tags": [
+        "mysql",
+        "derived",
+        "transactions"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_rollback.slope} / max(0.001, {mysql.status.Handler_commit.slope} + {mysql.status.Handler_rollback.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.unrequested_rollback_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of engine rollbacks no ROLLBACK statement asked for: Handler_rollback minus Com_rollback, over Handler_rollback. High means transactions are being aborted by errors, deadlocks, lock-wait timeouts or disconnects rather than by the application's own logic. Approximate: an engine rollback may count once per engine taking part.",
+      "tags": [
+        "mysql",
+        "derived",
+        "transactions"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max(0, {mysql.status.Handler_rollback.slope} - {mysql.status.Com_rollback.slope}) / max(0.001, {mysql.status.Handler_rollback.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.savepoint_rollback_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of savepoints that were rolled back to. ORMs open a savepoint per nested block (Django atomic, Hibernate, Rails requires_new) and roll back to it on an error, so a high share is an application retrying failed sub-units, usually on deadlocks or duplicate keys.",
+      "tags": [
+        "mysql",
+        "derived",
+        "transactions"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_savepoint_rollback.slope} / max(0.001, {mysql.status.Handler_savepoint.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.prepare_per_commit",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Two-phase-commit prepares per engine commit. A prepare is paid only by a transaction that changed data while a coordinator (the binary log, Galera, or a second XA engine) is present, and with full durability it is an extra redo flush before the binlog write. Near 0 the commits are mostly read-only; near 1 every commit pays the two-phase protocol.",
+      "tags": [
+        "mysql",
+        "derived",
+        "transactions",
+        "durability"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_prepare.slope} / max(0.001, {mysql.status.Handler_commit.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.semisync_wait_ms_per_tx",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "Average time a commit waited for a replica's semi-sync acknowledgement: the slope of the total wait time over the slope of waits (falling back to binlogged transactions when the wait count is not reported). It is network round trip plus the replica's relay-log write and fsync, added to every commit.",
+      "tags": [
+        "mysql",
+        "derived",
+        "replication",
+        "latency"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "coalesce({mysql.status.Rpl_semi_sync_master_tx_wait_time.slope}, {mysql.binlog.semisync_source_tx_wait_time.slope}) / 1000 / max(0.001, coalesce({mysql.binlog.semisync_tx_waits.slope}, {mysql.binlog.transactions_per_s}))"
+      }
+    },
+    {
+      "name": "mysql.binlog.semisync_wait_vs_timeout",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Average semi-sync acknowledgement wait as a share of rpl_semi_sync_master_timeout. Approaching 1 the source is about to give up on the replica and fall back to asynchronous replication.",
+      "tags": [
+        "mysql",
+        "derived",
+        "replication",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.binlog.semisync_wait_ms_per_tx} / max(1, {mysql.var.rpl_semi_sync_master_timeout})"
+      }
+    },
+    {
+      "name": "mysql.binlog.semisync_waiting_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Sessions waiting for a semi-sync acknowledgement at any moment (wait seconds per second, by Little's law) as a share of the average Threads_running. The fraction of the server's active work that is parked on the replica's round trip.",
+      "tags": [
+        "mysql",
+        "derived",
+        "replication",
+        "relative",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "coalesce({mysql.status.Rpl_semi_sync_master_tx_wait_time.slope}, {mysql.binlog.semisync_source_tx_wait_time.slope}) / 1000000 / max(1, {mysql.status.Threads_running.avg})"
+      }
+    },
+    {
+      "name": "mysql.binlog.replica_retry_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Transactions the replica's applier had to retry (deadlock or lock-wait timeout against another applier worker or a local session) per engine commit on the replica.",
+      "tags": [
+        "mysql",
+        "derived",
+        "replication",
+        "locking"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Slave_retried_transactions.slope} / max(0.001, {mysql.status.Handler_commit.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.tc_log_wait_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Waits for a free page in the memory-mapped transaction coordinator log per two-phase prepare. Each wait stalls a commit until another transaction's page is released; the log is sized by the log-tc-size startup option.",
+      "tags": [
+        "mysql",
+        "derived",
+        "durability"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Tc_log_page_waits.slope} / max(0.001, {mysql.status.Handler_prepare.slope})"
+      }
+    },
+    {
+      "name": "mysql.binlog.tc_log_fill",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "High-water mark of coordinator-log pages used against the pages log_tc_size provides (taking 4 KiB pages).",
+      "tags": [
+        "mysql",
+        "derived",
+        "durability",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.binlog.tc_log_max_pages_used} / max(1, {mysql.binlog.log_tc_size} / 4096)"
+      }
+    },
+    {
+      "name": "mysql.legacy.key_miss_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of MyISAM key-block read requests that missed the key cache and read from disk (Key_reads over Key_read_requests) during the capture.",
+      "tags": [
+        "mysql",
+        "derived",
+        "myisam"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Key_reads.slope} / max(0.001, {mysql.status.Key_read_requests.slope})"
+      }
+    },
+    {
+      "name": "mysql.legacy.lifetime_key_miss_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "The same miss share since the counters started: this server's own normal.",
+      "tags": [
+        "mysql",
+        "derived",
+        "myisam",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Key_reads.first} / max(1, {mysql.status.Key_read_requests.first})"
+      }
+    },
+    {
+      "name": "mysql.legacy.key_cache_fill",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the key cache holding blocks: Key_blocks_used over used plus unused. Key_blocks_used is a high-water mark, so after blocks are freed this reads high; near 1 the cache has been full.",
+      "tags": [
+        "mysql",
+        "derived",
+        "myisam",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Key_blocks_used.last} / max(1, {mysql.status.Key_blocks_used.last} + {mysql.status.Key_blocks_unused.last})"
+      }
+    },
+    {
+      "name": "mysql.legacy.key_requests_per_query",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "MyISAM key-cache requests (reads and writes) per statement. How much of the workload touches MyISAM indexes at all.",
+      "tags": [
+        "mysql",
+        "derived",
+        "myisam",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Key_read_requests.slope} + nz({mysql.legacy.key_write_requests.slope})) / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.legacy.key_writes_per_query",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "MyISAM key blocks written to disk per statement: live writes to MyISAM tables, each under a table lock and none crash-safe.",
+      "tags": [
+        "mysql",
+        "derived",
+        "myisam",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Key_writes.slope} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.legacy.key_buffer_ram_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "key_buffer_size as a share of RAM.",
+      "tags": [
+        "mysql",
+        "derived",
+        "myisam",
+        "memory",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.var.key_buffer_size} / max(1, {os.mem.total_bytes.last})"
+      }
+    },
+    {
+      "name": "mysql.legacy.qcache_free_block_share",
+      "type": "timeseries",
+      "unit": "ratio",
+      "doc": "Free blocks as a share of all query cache blocks, per sample. Free memory split into many small blocks cannot hold a result, so the cache prunes while reporting free memory: fragmentation.",
+      "tags": [
+        "mysql",
+        "derived",
+        "qcache"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Qcache_free_blocks} / max(1, {mysql.status.Qcache_total_blocks})"
+      }
+    },
+    {
+      "name": "mysql.legacy.qcache_fill",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of query_cache_size in use (1 - Qcache_free_memory / query_cache_size), averaged over the capture.",
+      "tags": [
+        "mysql",
+        "derived",
+        "qcache",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "1 - {mysql.status.Qcache_free_memory.avg} / max(1, {mysql.var.query_cache_size})"
+      }
+    },
+    {
+      "name": "mysql.legacy.qcache_uncacheable_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of SELECTs reaching the query cache that could not be cached: Qcache_not_cached over not-cached plus inserts plus hits. Non-deterministic functions, SQL_NO_CACHE, results above query_cache_limit, and in DEMAND mode everything without SQL_CACHE. Each still pays the cache lookup under the global mutex.",
+      "tags": [
+        "mysql",
+        "derived",
+        "qcache"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Qcache_not_cached.slope} / max(0.001, {mysql.status.Qcache_not_cached.slope} + {mysql.status.Qcache_inserts.slope} + {mysql.status.Qcache_hits.slope})"
+      }
+    }
+  ]
+}

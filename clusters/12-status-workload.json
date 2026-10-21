@@ -1,0 +1,936 @@
+{
+  "pack": "status-workload",
+  "description": "Problems recognised from the statement mix around the queries: chatter, prepared statements, transaction style, DDL and lock statements, kills, stored procedures, request size, connection-layer failures, thread creation, TLS and timeouts.",
+  "clusters": [
+    {
+      "name": "cluster.workload_monitoring_overhead",
+      "title": "Monitoring polls competing with the workload",
+      "doc": "A noticeable share of what the server runs is monitoring asking about itself -- SHOW GLOBAL STATUS, SHOW VARIABLES -- while the server is busy. SHOW GLOBAL STATUS aggregates over every session, so its cost grows with the connection count, and a poll that is cheap on a quiet server stalls a loaded one. Distinguished from pool chatter by its source, and from a harmless agent on an idle server by the load requirement.",
+      "tags": [
+        "workload",
+        "observability",
+        "cpu"
+      ],
+      "members": [
+        {
+          "classifier": "workload.session_chatter",
+          "modifier": "heavy",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "dominant",
+            "noticeable"
+          ]
+        },
+        {
+          "classifier": "workload.session_chatter",
+          "modifier": "monitoring_polls",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "cpu.usage",
+          "modifier": "high",
+          "weight": 0.7,
+          "or": [
+            "saturated",
+            "moderate"
+          ],
+          "doc": "The polls matter when they compete for CPU."
+        },
+        {
+          "classifier": "mysql.connection_load",
+          "modifier": "high",
+          "weight": 0.4,
+          "or": [
+            "at_limit",
+            "moderate"
+          ],
+          "doc": "Each SHOW GLOBAL STATUS walks every session."
+        },
+        {
+          "classifier": "workload.chatter_dynamics",
+          "modifier": "periodic",
+          "weight": 0.4,
+          "or": [
+            "very_bursty"
+          ],
+          "doc": "A poll has a cadence."
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "mysql.throughput",
+          "modifier": "idle",
+          "weight": 0.8
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_pool_round_trips",
+      "title": "Pool and driver round trips around every query",
+      "doc": "The application's driver or pool sends extra commands around the queries: SETs re-applying session state on every borrow, a ping before each use. Each is a network round trip and a parse, so per-query latency carries several round trips and throughput is capped by them, while no single query looks slow. Fixed in the pool configuration (validate on idle, not on borrow; set session state once at connect), not in MySQL.",
+      "tags": [
+        "workload",
+        "application",
+        "connections"
+      ],
+      "members": [
+        {
+          "classifier": "workload.session_chatter",
+          "modifier": "heavy",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "dominant",
+            "noticeable"
+          ]
+        },
+        {
+          "classifier": "workload.session_chatter",
+          "modifier": "session_resets",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "pool_pings"
+          ]
+        },
+        {
+          "classifier": "mysql.throughput",
+          "modifier": "moderate",
+          "weight": 0.7,
+          "or": [
+            "heavy",
+            "very_heavy"
+          ],
+          "doc": "Round trips matter at load."
+        },
+        {
+          "classifier": "mysql.connection_churn",
+          "modifier": "negligible",
+          "weight": 0.3,
+          "or": [
+            "low"
+          ],
+          "doc": "A pool keeps connections; the waste is per borrow, not per connect."
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "mysql.throughput",
+          "modifier": "idle",
+          "weight": 0.8
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_prepare_per_execute",
+      "title": "Prepared statements used once",
+      "doc": "Server-side prepared statements prepared, executed once and closed: three round trips per query and a parse every time, without the plan reuse they exist for. Typical of Connector/J with useServerPrepStmts and no statement cache, or an ORM that prepares per call. It shows as CPU on parsing and a low query rate per connection.",
+      "tags": [
+        "workload",
+        "application",
+        "cpu"
+      ],
+      "members": [
+        {
+          "classifier": "workload.prepared_statements",
+          "modifier": "prepare_per_execute",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "cpu.usage",
+          "modifier": "high",
+          "weight": 0.7,
+          "or": [
+            "saturated",
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "mysql.throughput",
+          "modifier": "moderate",
+          "weight": 0.5,
+          "or": [
+            "heavy",
+            "very_heavy"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_prepared_statement_leak",
+      "title": "Prepared statement leak",
+      "doc": "Prepared statements are opened and not closed, and the count held by the server grows toward max_prepared_stmt_count. Pooled sessions never end, so nothing frees them; memory grows with them, and at the limit every PREPARE on the server fails -- for every application, not only the leaking one. performance_schema.prepared_statements_instances names the owning threads.",
+      "tags": [
+        "workload",
+        "application",
+        "limits",
+        "memory"
+      ],
+      "members": [
+        {
+          "classifier": "workload.prepared_statements",
+          "modifier": "not_closed",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "accumulating"
+          ]
+        },
+        {
+          "classifier": "workload.prepared_statements",
+          "modifier": "near_limit",
+          "weight": 0.8,
+          "or": [
+            "at_limit",
+            "elevated"
+          ]
+        },
+        {
+          "classifier": "workload.prepared_statements",
+          "modifier": "accumulating",
+          "weight": 0.6,
+          "doc": "The open count grew during the window."
+        },
+        {
+          "classifier": "workload.prepared_statements",
+          "modifier": "rising",
+          "weight": 0.4,
+          "doc": "A tested upward trend over the window."
+        },
+        {
+          "classifier": "memory.mysqld_overhead",
+          "modifier": "high",
+          "weight": 0.3,
+          "or": [
+            "dominant"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_scratch_tables",
+      "title": "Tables created and dropped as scratch space",
+      "doc": "The application creates and drops tables (often temporary tables) as part of ordinary requests. Each one takes exclusive metadata locks, works the data dictionary and, for a permanent InnoDB table, creates and unlinks a tablespace file -- serialised work that shows up as sessions in Opening tables or waiting for metadata locks, and as dictionary mutex contention, while no statement is slow. Distinguished from a one-off schema change by the steady create/drop cycle.",
+      "tags": [
+        "workload",
+        "ddl",
+        "application",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "workload.ddl_activity",
+          "modifier": "constant",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "occasional"
+          ]
+        },
+        {
+          "classifier": "workload.ddl_activity",
+          "modifier": "create_drop_cycle",
+          "weight": 0.8
+        },
+        {
+          "classifier": "mysql.state_profile",
+          "modifier": "opening_tables",
+          "weight": 0.6,
+          "or": [
+            "waiting_on_metadata_lock"
+          ]
+        },
+        {
+          "classifier": "innodb.mutex_hotspot",
+          "modifier": "data_dictionary",
+          "weight": 0.5
+        },
+        {
+          "classifier": "mysql.metadata_churn",
+          "modifier": "high_file_open_rate",
+          "weight": 0.4,
+          "or": [
+            "constant"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_ddl_during_incident",
+      "title": "Schema change during the incident",
+      "doc": "A table was created or dropped during the capture and sessions queued behind metadata locks. A one-off DDL on a busy table waits for every open transaction on it and blocks every new statement behind itself, so the pile-up starts at the DDL, not at the load. Distinguished from scratch-table churn, which is routine and steady.",
+      "tags": [
+        "workload",
+        "ddl",
+        "incident",
+        "locking"
+      ],
+      "members": [
+        {
+          "classifier": "workload.ddl_activity",
+          "modifier": "tables_created",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "tables_dropped"
+          ]
+        },
+        {
+          "classifier": "incident.lock_pileup",
+          "modifier": "metadata_lock_queue",
+          "weight": 0.8
+        },
+        {
+          "classifier": "mysql.state_profile",
+          "modifier": "waiting_on_metadata_lock",
+          "weight": 0.7
+        },
+        {
+          "classifier": "mysql.query_pileup",
+          "modifier": "many",
+          "weight": 0.4,
+          "or": [
+            "severe",
+            "few"
+          ]
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "workload.ddl_activity",
+          "modifier": "create_drop_cycle",
+          "weight": 0.7
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_backup_started",
+      "title": "A backup started during the capture",
+      "doc": "LOCK INSTANCE FOR BACKUP ran in the window: Percona XtraBackup or MySQL Enterprise Backup 8.0 started. From then until it ends, DDL is blocked, storage is shared with a sequential copy of the datadir, and at the end it briefly takes a global or commit lock. Backups are routinely missing from the ticket description.",
+      "tags": [
+        "workload",
+        "backup",
+        "incident",
+        "io"
+      ],
+      "members": [
+        {
+          "classifier": "workload.lock_statements",
+          "modifier": "backup_lock",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "io.throughput",
+          "modifier": "heavy",
+          "weight": 0.7,
+          "or": [
+            "very_heavy",
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "saturation.storage",
+          "modifier": "severe",
+          "weight": 0.5,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "incident.backup_activity",
+          "modifier": "flush_statements",
+          "weight": 0.4,
+          "or": [
+            "global_read_lock_held",
+            "commit_lock_held"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_lock_tables_serialisation",
+      "title": "LOCK TABLES serialising sessions",
+      "doc": "Sessions use LOCK TABLES, and others wait for table locks. A table lock covers the whole table for the whole bracket, so it serialises every other reader or writer of it however fast the storage is -- an application or a mysqldump-style tool written for MyISAM. InnoDB transactions with row locks remove it.",
+      "tags": [
+        "workload",
+        "locking",
+        "application"
+      ],
+      "members": [
+        {
+          "classifier": "workload.lock_statements",
+          "modifier": "lock_tables",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.table_lock_contention",
+          "modifier": "high",
+          "weight": 0.8,
+          "or": [
+            "low"
+          ]
+        },
+        {
+          "classifier": "mysql.state_profile",
+          "modifier": "waiting_on_table_lock",
+          "weight": 0.7,
+          "or": [
+            "locked"
+          ]
+        },
+        {
+          "classifier": "mysql.query_pileup",
+          "modifier": "many",
+          "weight": 0.4,
+          "or": [
+            "severe",
+            "few"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_insert_select_locking",
+      "title": "INSERT ... SELECT holding source-row locks",
+      "doc": "INSERT ... SELECT is a real part of the writes, and transactions wait for row locks. Under REPEATABLE READ the SELECT side takes shared next-key locks on every row and gap it reads, so writers to the source table wait for the whole copy. READ COMMITTED with row-based binlogging, or batching the copy by primary key, removes most of it.",
+      "tags": [
+        "workload",
+        "locking",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "workload.lock_statements",
+          "modifier": "insert_select",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.row_lock_contention",
+          "modifier": "frequent",
+          "weight": 0.8,
+          "or": [
+            "pervasive",
+            "occasional"
+          ]
+        },
+        {
+          "classifier": "locking.blocking_threads",
+          "modifier": "few",
+          "weight": 0.5,
+          "or": [
+            "many",
+            "severe"
+          ]
+        },
+        {
+          "classifier": "innodb.lock_wait_queue",
+          "modifier": "few",
+          "weight": 0.4,
+          "or": [
+            "many",
+            "severe"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_kill_loop",
+      "title": "A watchdog killing queries",
+      "doc": "KILL statements reach a noticeable share of the sessions, and long-running queries are there to kill. Something (pt-kill, an application timeout handler) is treating the symptom: the queries it kills are the problem, killed writers roll back, and the application retries them. The question is why those queries run long, not how fast to kill them.",
+      "tags": [
+        "workload",
+        "application",
+        "anomaly"
+      ],
+      "members": [
+        {
+          "classifier": "workload.session_kills",
+          "modifier": "storm",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "workload.session_kills",
+          "modifier": "intermittently",
+          "weight": 0.5,
+          "or": [
+            "mostly",
+            "always"
+          ]
+        },
+        {
+          "classifier": "mysql.long_running_queries",
+          "modifier": "long",
+          "weight": 0.7,
+          "or": [
+            "very_long"
+          ]
+        },
+        {
+          "classifier": "mysql.query_pileup",
+          "modifier": "many",
+          "weight": 0.5,
+          "or": [
+            "severe"
+          ]
+        },
+        {
+          "classifier": "mysql.state_profile",
+          "modifier": "killed",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_per_write_flush",
+      "title": "Every write its own transaction, flush-bound",
+      "doc": "Writes run under autocommit, or in one-write transactions, so every row change pays a redo log flush (and a binlog sync with sync_binlog=1). Throughput is then the storage's fsync rate, whatever its bandwidth. Grouping writes into transactions, or relaxing durability where the data allows it, multiplies throughput without touching hardware.",
+      "tags": [
+        "workload",
+        "durability",
+        "io",
+        "application"
+      ],
+      "members": [
+        {
+          "classifier": "workload.write_batching",
+          "modifier": "autocommit",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "one_per_write"
+          ]
+        },
+        {
+          "classifier": "innodb.redo_rate",
+          "modifier": "fsync_bound",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "path_busy"
+          ],
+          "doc": "The log flusher is busy: the per-write flushes are the redo path's load."
+        },
+        {
+          "classifier": "innodb.fsync_amplification",
+          "modifier": "high",
+          "weight": 0.8,
+          "or": [
+            "extreme",
+            "expected"
+          ]
+        },
+        {
+          "classifier": "mysql.workload_mix",
+          "modifier": "write_heavy",
+          "weight": 0.7,
+          "or": [
+            "write_only",
+            "balanced"
+          ],
+          "doc": "Writes are a real part of the work; on a read-mostly server a busy log path is a storage question, not a batching one."
+        },
+        {
+          "classifier": "io.flush_latency",
+          "modifier": "slow",
+          "weight": 0.5,
+          "or": [
+            "very_slow",
+            "moderate"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_transactions_left_open",
+      "title": "Transactions opened and not finished",
+      "doc": "Sessions begin transactions faster than they finish them, or rely on autocommit=0 where a missing COMMIT leaves the transaction open, and old transactions are present. An open transaction holds its read view and locks: purge stalls and the undo history grows, and writers to the rows it touched wait. Usually an application path that returns without COMMIT, or a pool that hands out sessions mid-transaction.",
+      "tags": [
+        "workload",
+        "transactions",
+        "locking",
+        "application"
+      ],
+      "members": [
+        {
+          "classifier": "workload.transaction_style",
+          "modifier": "left_open",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "implicit"
+          ]
+        },
+        {
+          "classifier": "innodb.transaction_age",
+          "modifier": "long",
+          "weight": 0.8,
+          "or": [
+            "abandoned",
+            "minutes"
+          ]
+        },
+        {
+          "classifier": "locking.idle_in_transaction",
+          "modifier": "idle_blocker",
+          "weight": 0.6,
+          "or": [
+            "abandoned_blocker",
+            "brief"
+          ]
+        },
+        {
+          "classifier": "innodb.purge_lag",
+          "modifier": "elevated",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_procedure_bound",
+      "title": "Load hidden inside stored procedures",
+      "doc": "A large part of the work runs inside stored procedures, and the server is busy. The slow log, digests and the processlist show the CALL, not the statement inside it that does the work, so the usual query analysis comes up empty. performance_schema statement events with nesting (events_statements_history with NESTING_EVENT_ID), or the slow log with log_slow_extra, find the inner statement.",
+      "tags": [
+        "workload",
+        "application",
+        "cpu"
+      ],
+      "members": [
+        {
+          "classifier": "workload.stored_programs",
+          "modifier": "heavy_procedures",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "workload.stored_programs",
+          "modifier": "dominant",
+          "weight": 0.7,
+          "or": [
+            "some"
+          ]
+        },
+        {
+          "classifier": "saturation.cpu",
+          "modifier": "severe",
+          "weight": 0.7,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "mysql.slow_query_prevalence",
+          "modifier": "high",
+          "weight": 0.4,
+          "or": [
+            "dominant"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_bulk_payloads",
+      "title": "Large requests: bulk loads and BLOBs",
+      "doc": "Clients send large statements -- multi-row INSERT batches, BLOBs, huge IN lists -- and the server writes heavily. Each request is parsed and held in memory in one piece and becomes one large transaction: big redo and binlog bursts, binlog cache spills to disk, and replicas applying it in one go. Batch size, not query plans, is the lever.",
+      "tags": [
+        "workload",
+        "net",
+        "io",
+        "application"
+      ],
+      "members": [
+        {
+          "classifier": "workload.request_size",
+          "modifier": "large",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "very_large"
+          ]
+        },
+        {
+          "classifier": "innodb.redo_rate",
+          "modifier": "heavy",
+          "weight": 0.7,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "net.throughput",
+          "modifier": "heavy",
+          "weight": 0.5,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "replication.binlog_cache_spill",
+          "modifier": "frequent",
+          "weight": 0.4,
+          "or": [
+            "some"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_thread_creation_stalls",
+      "title": "New threads slow to create",
+      "doc": "Creating a connection thread took seconds rather than microseconds, while the thread cache is empty and connections keep arriving. Thread creation stalls when the host is short of memory, at its process or thread limit, or stuck in the kernel, and every new connection waits for it -- the application sees connect timeouts. A larger thread_cache_size hides it; the host's memory and limits are the cause.",
+      "tags": [
+        "workload",
+        "connections",
+        "memory",
+        "kernel"
+      ],
+      "members": [
+        {
+          "classifier": "workload.thread_supply",
+          "modifier": "slow_launches",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "workload.thread_supply",
+          "modifier": "drained",
+          "weight": 0.6
+        },
+        {
+          "classifier": "mysql.thread_cache_efficiency",
+          "modifier": "poor",
+          "weight": 0.7,
+          "or": [
+            "acceptable"
+          ]
+        },
+        {
+          "classifier": "memory.pressure",
+          "modifier": "severe",
+          "weight": 0.6,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "mysql.connection_churn",
+          "modifier": "high",
+          "weight": 0.4,
+          "or": [
+            "extreme"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_accept_failures",
+      "title": "Connections failing before a session exists",
+      "doc": "accept() or thread and memory allocation failed for incoming connections. The server is at a resource limit -- file descriptors, threads, memory -- and clients are turned away with errors that never reach the error log as a query problem. Distinguished from max_connections refusals: these happen below the connection limit.",
+      "tags": [
+        "workload",
+        "connections",
+        "availability",
+        "limits"
+      ],
+      "members": [
+        {
+          "classifier": "workload.connection_failures",
+          "modifier": "accept_failures",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "internal_errors"
+          ]
+        },
+        {
+          "classifier": "mysql.file_descriptor_headroom",
+          "modifier": "tight",
+          "weight": 0.7,
+          "or": [
+            "at_limit"
+          ]
+        },
+        {
+          "classifier": "config.limits_headroom",
+          "modifier": "file_limit_tight",
+          "weight": 0.5
+        },
+        {
+          "classifier": "memory.pressure",
+          "modifier": "severe",
+          "weight": 0.5,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "workload.thread_supply",
+          "modifier": "slow_launches",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_client_name_resolution",
+      "title": "Client address or name lookup failing",
+      "doc": "Connections fail on the peer address: getpeername() failed or the client's hostname could not be resolved, while the server resolves names for every connection. Each lookup can block for the resolver's timeout, and a DNS outage becomes a MySQL outage. skip_name_resolve with IP-based grants removes the dependency.",
+      "tags": [
+        "workload",
+        "connections",
+        "network"
+      ],
+      "members": [
+        {
+          "classifier": "workload.connection_failures",
+          "modifier": "peer_address_failures",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "config.dns_dependency",
+          "modifier": "reverse_dns_per_connection",
+          "weight": 0.8
+        },
+        {
+          "classifier": "mysql.connection_churn",
+          "modifier": "high",
+          "weight": 0.4,
+          "or": [
+            "extreme",
+            "low"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_rejected_accounts",
+      "title": "Clients using locked or disallowed accounts",
+      "doc": "Logins arrive for accounts that are locked, or from hosts that tcp_wrappers rejects, and connection errors are a real share of connections. Usually a decommissioned account still configured in an application or a job, retrying in a loop: harmless to the server, an outage to that client.",
+      "tags": [
+        "workload",
+        "connections",
+        "security"
+      ],
+      "members": [
+        {
+          "classifier": "workload.connection_failures",
+          "modifier": "locked_account_logins",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "tcpwrap_refusals"
+          ]
+        },
+        {
+          "classifier": "mysql.connection_errors",
+          "modifier": "high",
+          "weight": 0.7,
+          "or": [
+            "low"
+          ]
+        },
+        {
+          "classifier": "incident.connection_rejection",
+          "modifier": "aborted_connects",
+          "weight": 0.5,
+          "or": [
+            "access_denied"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_tls_handshake_cost",
+      "title": "TLS handshakes on every connection",
+      "doc": "Most new connections negotiate TLS, and connections arrive fast enough that handshakes are a real share of CPU. A full handshake is a key exchange and a signature: tens per CPU per second is measurable load that no query explains. A connection pool, or TLS session reuse in the client, removes it; turning TLS off is not the fix.",
+      "tags": [
+        "workload",
+        "connections",
+        "security",
+        "cpu"
+      ],
+      "members": [
+        {
+          "classifier": "workload.tls_handshakes",
+          "modifier": "handshake_heavy",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.connection_churn",
+          "modifier": "high",
+          "weight": 0.8,
+          "or": [
+            "extreme"
+          ]
+        },
+        {
+          "classifier": "saturation.cpu",
+          "modifier": "severe",
+          "weight": 0.6,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "mysql.thread_cache_efficiency",
+          "modifier": "poor",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.workload_statement_timeouts",
+      "title": "Queries reaching max_execution_time",
+      "doc": "A real share of SELECTs is aborted by max_execution_time, and the workload reads many rows. The timeout keeps the server alive but converts slowness into application errors: the queries that hit it usually lost an index or a plan. The fix is the plan; raising the timeout moves the problem back onto the server.",
+      "tags": [
+        "workload",
+        "errors",
+        "optimizer"
+      ],
+      "members": [
+        {
+          "classifier": "workload.statement_timeouts",
+          "modifier": "frequent",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "some"
+          ]
+        },
+        {
+          "classifier": "mysql.scan_prevalence",
+          "modifier": "scan_driven",
+          "weight": 0.7,
+          "or": [
+            "mixed"
+          ]
+        },
+        {
+          "classifier": "mysql.slow_query_prevalence",
+          "modifier": "high",
+          "weight": 0.5,
+          "or": [
+            "dominant",
+            "low"
+          ]
+        },
+        {
+          "classifier": "mysql.long_running_queries",
+          "modifier": "long",
+          "weight": 0.4,
+          "or": [
+            "very_long",
+            "short"
+          ]
+        }
+      ]
+    }
+  ]
+}

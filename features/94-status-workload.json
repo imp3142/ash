@@ -1,0 +1,396 @@
+{
+  "pack": "status-workload",
+  "description": "The statement mix around the queries: monitoring and session chatter, prepared statements, transaction style, DDL and lock statements, request size, connection-layer failures, thread supply and TLS. Every ratio is read against the server's own statements, transactions or connections in the same window.",
+  "features": [
+    {
+      "name": "mysql.workload.client_commands",
+      "type": "numeric",
+      "unit": "statements",
+      "doc": "Every client command in the window: Questions plus the protocol commands Questions leaves out (COM_PING and the other admin commands, COM_STMT_PREPARE, COM_STMT_CLOSE). The denominator for shares of the client's traffic.",
+      "tags": [
+        "mysql",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Questions.delta} + nz({mysql.status.Com_admin_commands.delta}) + nz({mysql.status.Com_stmt_prepare.delta}) + nz({mysql.status.Com_stmt_close.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.monitoring_statements",
+      "type": "numeric",
+      "unit": "statements",
+      "doc": "SHOW STATUS and SHOW VARIABLES in the window, less the collector's own poll: pt-stalk's mysqladmin (or a PMM scrape) issues one SHOW GLOBAL STATUS per sample, so one per sample is taken out. What remains is other monitoring, dashboards and drivers asking the server about itself.",
+      "tags": [
+        "mysql",
+        "workload",
+        "observability",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max(0, {mysql.status.Com_show_status.delta} - {mysql.status.Questions.count}) + nz({mysql.status.Com_show_variables.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.session_setup_statements",
+      "type": "numeric",
+      "unit": "statements",
+      "doc": "SET (SET NAMES, SET autocommit, SET SESSION ...) and USE in the window: the statements a driver or ORM sends to put a session into the state it expects, before or between the real queries.",
+      "tags": [
+        "mysql",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_set_option.delta} + nz({mysql.status.Com_change_db.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.chatter_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of every client command that does no application work: monitoring SHOW statements (beyond the collector's own), session SETs and USE, and pings. A pool that validates each borrow with a ping and resets the session with three SETs turns one query into five round trips.",
+      "tags": [
+        "mysql",
+        "workload",
+        "observability",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.workload.monitoring_statements} + {mysql.workload.session_setup_statements} + nz({mysql.status.Com_admin_commands.delta})) / max(1, {mysql.workload.client_commands})"
+      }
+    },
+    {
+      "name": "mysql.workload.chatter_series",
+      "type": "timeseries",
+      "unit": "statements/s",
+      "doc": "Monitoring, session-setup and ping statements per second, as a series. Its periodicity is a polling cadence; a step is a pool reconnecting or a new agent starting.",
+      "tags": [
+        "mysql",
+        "workload",
+        "observability",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_show_status.per_s} + {mysql.status.Com_show_variables.per_s} + {mysql.status.Com_set_option.per_s} + {mysql.status.Com_admin_commands.per_s}"
+      }
+    },
+    {
+      "name": "mysql.workload.prepared_stmt_pct_of_limit",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Prepared statements held open by all sessions, as a percentage of max_prepared_stmt_count. At 100% every new PREPARE fails with ER_MAX_PREPARED_STMT_COUNT_REACHED, for every application on the server.",
+      "tags": [
+        "mysql",
+        "workload",
+        "limits",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.status.Prepared_stmt_count} / max(1, {mysql.var.max_prepared_stmt_count})"
+      }
+    },
+    {
+      "name": "mysql.workload.unclosed_prepare_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the window's prepares that were not matched by a close. A driver that prepares per call and closes per call sits near 0; one that prepares and relies on the session ending to free the statement sits near 1. With long-lived pooled sessions the second is a leak.",
+      "tags": [
+        "mysql",
+        "workload",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max(0, {mysql.status.Com_stmt_prepare.delta} - {mysql.status.Com_stmt_close.delta}) / max(1, {mysql.status.Com_stmt_prepare.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.prepared_growth_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "How much the open prepared-statement count grew during the window, as a share of its peak. A pool that leaks grows steadily; a healthy one is flat.",
+      "tags": [
+        "mysql",
+        "workload",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Prepared_stmt_count.last} - {mysql.status.Prepared_stmt_count.first}) / max(1, {mysql.status.Prepared_stmt_count.max})"
+      }
+    },
+    {
+      "name": "mysql.workload.prepares_per_execute",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Prepares per prepared-statement execution. Near 1 the application prepares, executes once and closes: three round trips for one query and none of the plan reuse prepared statements exist for (Connector/J useServerPrepStmts without cachePrepStmts, for example).",
+      "tags": [
+        "mysql",
+        "workload",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_stmt_prepare.delta} / max(1, {mysql.status.Com_stmt_execute.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.ddl_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "CREATE TABLE and DROP TABLE (temporary tables included) per statement. Each one takes metadata locks, touches the data dictionary and, for a permanent InnoDB table, creates or removes a tablespace file. An application that uses tables as scratch space pays that on every request.",
+      "tags": [
+        "mysql",
+        "workload",
+        "ddl",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Com_create_table.delta} + {mysql.status.Com_drop_table.delta}) / max(1, {mysql.status.Questions.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.insert_select_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "INSERT ... SELECT as a share of write statements. Under REPEATABLE READ each one takes shared next-key locks on every source row it reads, so a busy table used as a source blocks its own writers.",
+      "tags": [
+        "mysql",
+        "workload",
+        "locking",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_insert_select.delta} / max(1, {mysql.status.Com_insert_select.delta} + {mysql.status.Com_insert.delta} + {mysql.status.Com_update.delta} + {mysql.status.Com_delete.delta} + nz({mysql.status.Com_replace.delta}))"
+      }
+    },
+    {
+      "name": "mysql.workload.kills_per_session",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "KILL statements in the window per connected session. A watchdog (pt-kill, an application timeout handler) killing a noticeable share of the sessions is treating a symptom, and every kill of a writer is a rollback.",
+      "tags": [
+        "mysql",
+        "workload",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_kill.delta} / max(1, {mysql.status.Threads_connected.avg})"
+      }
+    },
+    {
+      "name": "mysql.workload.explicit_begin_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "BEGIN / START TRANSACTION per finished transaction (COMMIT plus ROLLBACK). Near 1 the application opens transactions explicitly; near 0 its commits end transactions that autocommit=0 opened implicitly, where a forgotten COMMIT keeps a read view and locks open until the session ends.",
+      "tags": [
+        "mysql",
+        "workload",
+        "transactions",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_begin.delta} / max(1, {mysql.status.Com_commit.delta} + {mysql.status.Com_rollback.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.unfinished_begin_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the window's BEGINs not matched by a COMMIT or ROLLBACK in the same window. Transactions are being opened faster than they finish: they are long, idle, or abandoned by clients that disconnect mid-transaction.",
+      "tags": [
+        "mysql",
+        "workload",
+        "transactions",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max(0, {mysql.status.Com_begin.delta} - {mysql.status.Com_commit.delta} - {mysql.status.Com_rollback.delta}) / max(1, {mysql.status.Com_begin.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.write_statements",
+      "type": "numeric",
+      "unit": "statements",
+      "doc": "INSERT, UPDATE, DELETE, REPLACE and INSERT ... SELECT in the window.",
+      "tags": [
+        "mysql",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_insert.delta} + {mysql.status.Com_update.delta} + {mysql.status.Com_delete.delta} + nz({mysql.status.Com_replace.delta}) + {mysql.status.Com_insert_select.delta}"
+      }
+    },
+    {
+      "name": "mysql.workload.transactions_per_write",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Explicit transactions (COMMIT plus ROLLBACK) per write statement. Under autocommit neither is counted, so near 0 every write is its own transaction with its own redo (and binlog) flush; 0.1 means ten writes share one commit.",
+      "tags": [
+        "mysql",
+        "workload",
+        "transactions",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Com_commit.delta} + {mysql.status.Com_rollback.delta}) / max(1, {mysql.workload.write_statements})"
+      }
+    },
+    {
+      "name": "mysql.workload.inner_statements_per_call",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Statements run inside stored programs per CALL: Queries counts them, Questions does not (nor pings, which are taken out). A high value means the work is inside procedures, where the slow log and most digests show only the CALL. Read only where CALLs happened: events and protocol commands also separate the two counters.",
+      "tags": [
+        "mysql",
+        "workload",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max(0, {mysql.status.Queries.delta} - {mysql.status.Questions.delta} - nz({mysql.status.Com_admin_commands.delta})) / max(1, {mysql.status.Com_call_procedure.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.call_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "CALL statements as a share of client statements.",
+      "tags": [
+        "mysql",
+        "workload",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_call_procedure.delta} / max(1, {mysql.status.Questions.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.bytes_received_per_command",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Bytes received from clients per client command. Per statement on purpose: the size of a request is a property of the application's statements (bulk multi-row inserts, BLOBs, giant IN lists), the same on any host.",
+      "tags": [
+        "mysql",
+        "workload",
+        "net",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Bytes_received.delta} / max(1, {mysql.workload.client_commands})"
+      }
+    },
+    {
+      "name": "mysql.workload.connection_layer_errors",
+      "type": "numeric",
+      "unit": "errors",
+      "doc": "accept() failures, internal errors (thread or memory allocation) and peer-address failures in the window. Healthy is zero on any host.",
+      "tags": [
+        "mysql",
+        "connections",
+        "errors",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Connection_errors_accept.delta} + {mysql.status.Connection_errors_internal.delta} + {mysql.status.Connection_errors_peer_address.delta}"
+      }
+    },
+    {
+      "name": "mysql.workload.connection_layer_errors_lifetime",
+      "type": "numeric",
+      "unit": "errors",
+      "doc": "The same errors since the server started, from the first sample.",
+      "tags": [
+        "mysql",
+        "connections",
+        "errors",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Connection_errors_accept.first} + {mysql.status.Connection_errors_internal.first} + {mysql.status.Connection_errors_peer_address.first}"
+      }
+    },
+    {
+      "name": "mysql.workload.thread_cache_fill",
+      "type": "timeseries",
+      "unit": "ratio",
+      "doc": "Idle threads parked in the thread cache, as a share of thread_cache_size. Empty means connections take threads faster than they come back; full means the cache has spare.",
+      "tags": [
+        "mysql",
+        "connections",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Threads_cached} / max(1, {mysql.var.thread_cache_size})"
+      }
+    },
+    {
+      "name": "mysql.workload.tls_connection_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "TLS handshakes per new connection.",
+      "tags": [
+        "mysql",
+        "connections",
+        "security",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Ssl_accepts.delta} / max(1, {mysql.status.Connections.delta})"
+      }
+    },
+    {
+      "name": "mysql.workload.tls_handshakes_per_cpu_s",
+      "type": "numeric",
+      "unit": "handshakes/s per cpu",
+      "doc": "TLS handshakes per second per CPU. A full handshake costs on the order of a millisecond of CPU (key exchange and certificate signature), so at tens per CPU per second handshaking is a workload of its own.",
+      "tags": [
+        "mysql",
+        "connections",
+        "security",
+        "cpu",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Ssl_accepts.slope} / {os.cpu.scale_count}"
+      }
+    },
+    {
+      "name": "mysql.workload.timeout_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "SELECTs aborted by max_execution_time (global, session or the MAX_EXECUTION_TIME hint), as a share of SELECTs.",
+      "tags": [
+        "mysql",
+        "workload",
+        "relative"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Max_execution_time_exceeded.delta} / max(1, {mysql.status.Com_select.delta})"
+      }
+    }
+  ]
+}

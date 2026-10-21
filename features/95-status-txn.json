@@ -1,0 +1,520 @@
+{
+  "pack": "status-txn",
+  "description": "InnoDB transactions, purge, undo, row locks, the change buffer, the master thread and the dictionary, from the status counters: the transaction id counter as a write-transaction rate, the history list and oldest read view in the workload's own time, the DML mix, row lock hold time by Little's law, and the background threads' pace.",
+  "features": [
+    {
+      "name": "mysql.txn.trx_id_rate",
+      "type": "numeric",
+      "unit": "ids/s",
+      "doc": "How fast InnoDB hands out transaction ids. Since 5.6 a read-write transaction takes two -- its id and its serialisation number at commit -- and a read-only one takes none, so this is the write-transaction rate whatever the application's commit style: autocommit statements never reach Com_commit, but they do take ids.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_max_trx_id.slope}"
+      }
+    },
+    {
+      "name": "mysql.txn.write_trx_per_s",
+      "type": "numeric",
+      "unit": "transactions/s",
+      "doc": "Read-write transactions per second, from the transaction id counter (two ids per transaction).",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.txn.trx_id_rate} / 2"
+      }
+    },
+    {
+      "name": "mysql.txn.write_trx_per_s_series",
+      "type": "timeseries",
+      "unit": "transactions/s",
+      "doc": "Read-write transactions per second as a series, so its shape and trend can be judged.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_max_trx_id.per_s} / 2"
+      }
+    },
+    {
+      "name": "mysql.txn.autocommit_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of write transactions that never issued COMMIT or ROLLBACK: one minus explicit commits and rollbacks over write transactions. Near 1 the application runs every statement in its own autocommit transaction, which costs a redo fsync (and a binlog group commit) per statement. Explicit read-only commits make this an underestimate, never an overestimate.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "1 - clamp(({mysql.status.Com_commit.slope} + {mysql.status.Com_rollback.slope}) / max(0.001, {mysql.txn.write_trx_per_s}), 0, 1)"
+      }
+    },
+    {
+      "name": "mysql.txn.oldest_view_age_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "The oldest read view's age in seconds: its age in transaction ids (Innodb_purge_view_trx_id_age, Percona Server) divided by the rate ids are handed out. Ids are a unit only InnoDB understands; seconds are what the application can be asked about ('what has been open since 10:05?').",
+      "tags": [
+        "mysql",
+        "innodb",
+        "purge",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_purge_view_trx_id_age.max} / max(0.001, {mysql.txn.trx_id_rate})"
+      }
+    },
+    {
+      "name": "mysql.txn.view_pin_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "How fast the oldest read view ages, in ids per id handed out. Near 1 the view did not move at all during the capture: one transaction or snapshot held it from start to end, and every write since is history purge may not remove. Near 0 the oldest view keeps being replaced by younger ones.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "purge",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_purge_view_trx_id_age.slope} / max(0.001, {mysql.txn.trx_id_rate})"
+      }
+    },
+    {
+      "name": "mysql.txn.history_growth_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "History list growth per write transaction: the share of committed write transactions whose undo purge failed to remove during the capture. 0 means purge keeps up; near 1 it removed nothing. Insert-only transactions free their undo at commit and never join the history, so on an insert-heavy load this reads low.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "purge",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_history_list_length.slope} / max(0.001, {mysql.txn.write_trx_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.history_seconds_of_writes",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "The history list measured in this server's own write time: its length over write transactions per second. A million entries is a minute and a half of history at 10,000 writes/s and a day at 10/s; this is the comparable figure.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "purge",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_history_list_length.avg} / max(0.01, {mysql.txn.write_trx_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.history_doubling_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "At the capture's growth rate, how long until the history list is twice its current length. Relative to its own size, so a small list growing fast and a large one growing slowly read alike. Very large when it is not growing.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "purge",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_history_list_length.last} / max(0.000001, {mysql.status.Innodb_history_list_length.slope})"
+      }
+    },
+    {
+      "name": "mysql.txn.dml_rows_per_s",
+      "type": "numeric",
+      "unit": "rows/s",
+      "doc": "Rows inserted, updated and deleted by InnoDB per second.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_rows_inserted.slope} + {mysql.status.Innodb_rows_updated.slope} + {mysql.status.Innodb_rows_deleted.slope}"
+      }
+    },
+    {
+      "name": "mysql.txn.dml_rows_series",
+      "type": "timeseries",
+      "unit": "rows/s",
+      "doc": "Rows changed per second as a series: its shape tells a steady OLTP stream from a batch job.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_rows_inserted.per_s} + {mysql.status.Innodb_rows_updated.per_s} + {mysql.status.Innodb_rows_deleted.per_s}"
+      }
+    },
+    {
+      "name": "mysql.txn.dml_rows_delta",
+      "type": "numeric",
+      "unit": "rows",
+      "doc": "Rows changed during the capture: the evidence the DML shares rest on.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_rows_inserted.delta} + {mysql.status.Innodb_rows_updated.delta} + {mysql.status.Innodb_rows_deleted.delta}"
+      }
+    },
+    {
+      "name": "mysql.txn.redo_bytes_per_row",
+      "type": "numeric",
+      "unit": "bytes/row",
+      "doc": "Redo written per row changed. A persistent row change writes tens to hundreds of bytes of redo; InnoDB internal temporary-table rows, which Innodb_rows_* also count, write almost none. Below a few bytes per row the row counters are describing temporary tables, not data.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_os_log_written.slope} / max(0.001, {mysql.txn.dml_rows_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.insert_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of changed rows that were inserts.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_rows_inserted.slope} / max(0.001, {mysql.txn.dml_rows_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.update_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of changed rows that were updates. Every update leaves an old version for purge.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_rows_updated.slope} / max(0.001, {mysql.txn.dml_rows_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.delete_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of changed rows that were deletes. A delete only marks the row; purge removes it later, so a delete-heavy load is purge's heaviest.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "workload",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_rows_deleted.slope} / max(0.001, {mysql.txn.dml_rows_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.rows_per_write_trx",
+      "type": "numeric",
+      "unit": "rows per transaction",
+      "doc": "Rows changed per read-write transaction: 1 is single-row autocommit, thousands is a batch or a bulk load.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "transactions",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.txn.dml_rows_per_s} / max(0.001, {mysql.txn.write_trx_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.row_lock_hold_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "Little's law on row locks: locks held (Innodb_current_row_locks, Percona Server) over rows changed per second is how long a changed row stays locked, roughly the time from the change to the commit. Locking reads hold locks too, so this is an upper bound.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_current_row_locks.avg} / max(0.01, {mysql.txn.dml_rows_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.row_lock_hold_series",
+      "type": "timeseries",
+      "unit": "s",
+      "doc": "Row lock hold time as a series, for its trend: locks accumulating faster than rows change means transactions stay open longer.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_current_row_locks} / max(0.01, {mysql.txn.dml_rows_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.row_lock_max_share_of_timeout",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "The longest row lock wait since startup as a share of innodb_lock_wait_timeout. At 1 a wait ran to the timeout and some statement got ER_LOCK_WAIT_TIMEOUT.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_row_lock_time_max.last} / max(1000, 1000 * {mysql.var.innodb_lock_wait_timeout})"
+      }
+    },
+    {
+      "name": "mysql.txn.row_lock_avg_share_of_timeout",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "The lifetime average row lock wait as a share of innodb_lock_wait_timeout: how close a typical wait on this server comes to failing.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_row_lock_time_avg.last} / max(1000, 1000 * {mysql.var.innodb_lock_wait_timeout})"
+      }
+    },
+    {
+      "name": "mysql.txn.row_lock_wait_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "The capture's average row lock wait against the lifetime average (Innodb_row_lock_time_avg at the start). 1 is how this server always waits; several times that is new.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "locking",
+        "baseline",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.innodb.avg_row_lock_wait_ms} / max(1, {mysql.status.Innodb_row_lock_time_avg.first})"
+      }
+    },
+    {
+      "name": "mysql.txn.ibuf_pct_of_pool",
+      "type": "timeseries",
+      "unit": "percent of the buffer pool",
+      "doc": "Change buffer size (Innodb_ibuf_size, Percona Server) as a share of the buffer pool, per sample. The header page is subtracted.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "change_buffer",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * ({mysql.status.Innodb_ibuf_size} - 1) / max(1, {mysql.status.Innodb_buffer_pool_pages_total.last})"
+      }
+    },
+    {
+      "name": "mysql.txn.ibuf_cap_share",
+      "type": "timeseries",
+      "unit": "ratio",
+      "doc": "Change buffer size as a share of its cap, innodb_change_buffer_max_size percent of the pool. At 1 InnoDB stops buffering and secondary index changes go back to random reads.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "change_buffer",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.txn.ibuf_pct_of_pool} / max(1, {mysql.var.innodb_change_buffer_max_size})"
+      }
+    },
+    {
+      "name": "mysql.txn.ibuf_drain_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "Seconds to merge the change buffer at the capture's merge rate: its pages over merges per second. That is roughly what a slow shutdown, or the recovery after a crash, must still do.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "change_buffer",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_ibuf_size.last} / max(0.001, {mysql.status.Innodb_ibuf_merges.slope})"
+      }
+    },
+    {
+      "name": "mysql.txn.master_loops_per_s",
+      "type": "numeric",
+      "unit": "loops/s",
+      "doc": "InnoDB master thread loops per second, active plus idle. The thread sleeps a second between loops, so this is 1 / (1 + the seconds each loop's work takes).",
+      "tags": [
+        "mysql",
+        "innodb",
+        "background",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_master_thread_active_loops.slope} + {mysql.status.Innodb_master_thread_idle_loops.slope}"
+      }
+    },
+    {
+      "name": "mysql.txn.master_loop_overrun_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "Seconds of work in each master thread loop beyond its one-second sleep: 1 / loops per second - 1. Near 0 the background tasks (change buffer merge, dictionary eviction, log flush) finish at once; above a second they are falling behind.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "background",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max(0, 1 / max(0.01, {mysql.txn.master_loops_per_s}) - 1)"
+      }
+    },
+    {
+      "name": "mysql.txn.master_active_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of master thread loops that found user activity since the previous one: the share of seconds the server was doing work at all.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "background",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_master_thread_active_loops.slope} / max(0.001, {mysql.txn.master_loops_per_s})"
+      }
+    },
+    {
+      "name": "mysql.txn.dict_pct_of_pool",
+      "type": "timeseries",
+      "unit": "percent of the buffer pool",
+      "doc": "InnoDB dictionary cache (Innodb_mem_dictionary, Percona Server) as a share of the buffer pool, per sample.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "memory",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.status.Innodb_mem_dictionary} / max(1, {mysql.var.innodb_buffer_pool_size})"
+      }
+    },
+    {
+      "name": "mysql.txn.dict_ram_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "The dictionary cache at its largest, as a share of RAM. Memory outside the buffer pool is what OOMs a well-sized server.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "memory",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.status.Innodb_mem_dictionary.max} / max(1, {os.mem.total_bytes.last})"
+      }
+    },
+    {
+      "name": "mysql.txn.dict_growth_pct_per_hour",
+      "type": "numeric",
+      "unit": "percent/h",
+      "doc": "Dictionary cache growth per hour relative to its size at the start of the capture. A dictionary that keeps growing is a schema with more tables or partitions than the table caches hold, or a workload creating tables.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "memory",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * 3600 * {mysql.status.Innodb_mem_dictionary.slope} / max(1, {mysql.status.Innodb_mem_dictionary.first})"
+      }
+    },
+    {
+      "name": "mysql.txn.undo_slot_headroom",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Concurrent write transactions the rollback segments can hold, over max_connections. Each rollback segment has page_size/16 undo slots and a transaction may take two (insert and update undo). Below 1, enough concurrent writers fail with 'Too many active concurrent transactions'.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "undo",
+        "limits",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_available_undo_logs.min} * {mysql.var.innodb_page_size} / 16 / 2 / max(1, {mysql.var.max_connections})"
+      }
+    }
+  ]
+}

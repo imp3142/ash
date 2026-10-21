@@ -1,0 +1,420 @@
+{
+  "pack": "status-access",
+  "description": "Problems named by access paths, sorting, row writes and the table definition, trigger and InnoDB file caches.",
+  "clusters": [
+    {
+      "name": "cluster.access_two_pass_filesort",
+      "title": "Sorts re-reading every row",
+      "doc": "Filesort is sorting row IDs and then fetching every sorted row again by position: the select list carries BLOB/TEXT columns or is wider than max_length_for_sort_data. Each sorted row costs a second, random lookup, which matters once sorts are large. Different from cluster.access_sort_spill, where the sort itself outgrows its buffer; the fix here is the select list (or the column types), not sort_buffer_size.",
+      "tags": [
+        "query_plan",
+        "sort",
+        "workload"
+      ],
+      "members": [
+        {
+          "classifier": "access.sort_cost",
+          "modifier": "two_pass",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "access.sort_cost",
+          "modifier": "large",
+          "weight": 0.7,
+          "or": [
+            "huge"
+          ],
+          "doc": "Re-reading matters in proportion to the rows sorted."
+        },
+        {
+          "classifier": "access.read_paths",
+          "modifier": "positional_reads",
+          "weight": 0.4,
+          "doc": "The positional reads are a visible share of all reads."
+        },
+        {
+          "classifier": "mysql.state_profile",
+          "modifier": "creating_sort_index",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.access_sort_spill",
+      "title": "Sorts spilling to temporary files",
+      "doc": "Sorts are larger than sort_buffer_size and write their runs to files in tmpdir, then merge them. The cost lands on the tmpdir device and grows with the sort, so it shows up as I/O and latency on reporting or export queries. Raising sort_buffer_size globally is rarely the answer; an index that serves the ORDER BY, or a LIMIT that can stop early, usually is.",
+      "tags": [
+        "query_plan",
+        "sort",
+        "tmp",
+        "io"
+      ],
+      "members": [
+        {
+          "classifier": "access.sort_cost",
+          "modifier": "spills_to_files",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.sort_pressure",
+          "modifier": "heavy",
+          "weight": 0.8,
+          "or": [
+            "moderate"
+          ],
+          "doc": "Merge passes confirm the files are sort runs, not binary-log cache spills."
+        },
+        {
+          "classifier": "access.sort_cost",
+          "modifier": "large",
+          "weight": 0.5,
+          "or": [
+            "huge"
+          ]
+        },
+        {
+          "classifier": "config.tmpdir_placement",
+          "modifier": "alongside_data",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.access_temp_table_materialisation",
+      "title": "Writes dominated by temporary tables",
+      "doc": "Most rows the server writes go into internal temporary tables, not into the application's tables: GROUP BY, DISTINCT, UNION or derived tables materialising intermediate results row by row. Handler_write looks like a write-heavy workload, but the work is the queries' own; an index that delivers rows in GROUP BY order or a rewritten derived table removes it. Different from cluster.temp_table_pressure, which is about the tables going to disk.",
+      "tags": [
+        "workload",
+        "tmp",
+        "query_plan"
+      ],
+      "members": [
+        {
+          "classifier": "access.row_writes",
+          "modifier": "via_temp_tables",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.temp_table_pressure",
+          "modifier": "high",
+          "weight": 0.4,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "access.read_paths",
+          "modifier": "wide_ranges",
+          "weight": 0.7,
+          "or": [
+            "table_scans"
+          ],
+          "doc": "The rows feeding the temporary tables come from wide ranges or scans."
+        },
+        {
+          "classifier": "mysql.state_profile",
+          "modifier": "copying_to_tmp_table",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.access_bulk_dml",
+      "title": "Bulk DML statements",
+      "doc": "UPDATE or DELETE statements change tens to thousands of rows each. Every one is a long transaction holding its row locks to the end, a burst of undo that purge must clean and one large event every replica applies serially. The usual remedy is batching by primary-key range; the classifiers here say how big the statements are, the others whether purge and replicas are paying for it.",
+      "tags": [
+        "workload",
+        "dml",
+        "replication",
+        "purge"
+      ],
+      "members": [
+        {
+          "classifier": "access.row_writes",
+          "modifier": "bulk_deletes",
+          "weight": 1.0,
+          "or": [
+            "bulk_updates"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "innodb.purge_lag",
+          "modifier": "elevated",
+          "weight": 0.7,
+          "or": [
+            "severe"
+          ]
+        },
+        {
+          "classifier": "innodb.transaction_size",
+          "modifier": "large",
+          "weight": 0.4,
+          "or": [
+            "huge"
+          ]
+        },
+        {
+          "classifier": "replication.lag",
+          "modifier": "moderate",
+          "weight": 0.3,
+          "or": [
+            "large",
+            "severe"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.access_unindexed_join_rechecks",
+      "decisive": true,
+      "title": "Joins re-planned for every row",
+      "doc": "Joins are reaching their inner tables by a range scan per outer row, or with 'Range checked for each record', where the optimizer re-plans the lookup for every row because no index fits the join condition. Both multiply cost by the outer row count and burn CPU once the tables are cached. Different from cluster.join_without_index (no index at all, a full scan per row): here an index exists but not on the join columns.",
+      "tags": [
+        "query_plan",
+        "join",
+        "cpu"
+      ],
+      "members": [
+        {
+          "classifier": "access.join_plans",
+          "modifier": "range_checked",
+          "weight": 1.0,
+          "or": [
+            "range_joined"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "mysql.join_quality",
+          "modifier": "frequent",
+          "weight": 0.5,
+          "or": [
+            "occasional"
+          ]
+        },
+        {
+          "classifier": "cpu.usage",
+          "modifier": "high",
+          "weight": 0.4,
+          "or": [
+            "saturated"
+          ]
+        },
+        {
+          "classifier": "access.read_paths",
+          "modifier": "wide_ranges",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.access_unselective_indexes",
+      "title": "Indexes used, but not selective",
+      "doc": "The server is index driven, yet each index dive is followed by hundreds of index rows, or statements read whole indexes. mysql.scan_prevalence does not see it because no table is scanned; the rows examined per statement do. The cause is an index whose leading column does not filter -- a range on the first column with the selective predicate on a later one, a low-cardinality key -- and the fix is a better composite index rather than a new one.",
+      "tags": [
+        "query_plan",
+        "efficiency",
+        "schema"
+      ],
+      "members": [
+        {
+          "classifier": "access.read_paths",
+          "modifier": "wide_ranges",
+          "weight": 1.0,
+          "or": [
+            "index_full_scans"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "mysql.query_efficiency",
+          "modifier": "pathological",
+          "weight": 0.8,
+          "or": [
+            "inefficient"
+          ]
+        },
+        {
+          "classifier": "cpu.usage",
+          "modifier": "high",
+          "weight": 0.3,
+          "or": [
+            "saturated",
+            "moderate"
+          ]
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "access.read_paths",
+          "modifier": "table_scans",
+          "weight": 0.5,
+          "doc": "When table scans dominate, cluster.full_scan_workload names it better."
+        }
+      ]
+    },
+    {
+      "name": "cluster.access_definition_cache_thrash",
+      "decisive": true,
+      "title": "Table definitions reloaded",
+      "doc": "Table definitions are being evicted and re-read from the data dictionary: table_definition_cache is smaller than the set of tables (and partitions) the workload touches. Each reload is dictionary work under its lock, so it presents as CPU and dictionary mutex waits. Different from cluster.table_cache_thrash, where the open-table cache misses but the definitions stay cached and the reopen is cheap.",
+      "tags": [
+        "table_cache",
+        "schema",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "access.table_definitions",
+          "modifier": "definitions_reloading",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "access.table_definitions",
+          "modifier": "definitions_full",
+          "weight": 0.6,
+          "or": [
+            "definitions_adequate"
+          ]
+        },
+        {
+          "classifier": "access.table_definitions",
+          "modifier": "frequent_table_opens",
+          "weight": 0.5
+        },
+        {
+          "classifier": "innodb.mutex_hotspot",
+          "modifier": "data_dictionary",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.access_innodb_file_limit",
+      "decisive": true,
+      "title": "InnoDB cycling tablespace files",
+      "doc": "InnoDB holds as many tablespace files open as innodb_open_files allows and closes one for every one it opens. With file-per-table and more tables than the limit, queries pay for file opens and closes under the tablespace mutex. Different from cluster.file_descriptor_exhaustion: InnoDB caps itself well before the process runs out of descriptors, so nothing fails, it just slows down.",
+      "tags": [
+        "innodb",
+        "limits",
+        "schema"
+      ],
+      "members": [
+        {
+          "classifier": "access.innodb_file_handles",
+          "modifier": "files_at_limit",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.mutex_hotspot",
+          "modifier": "tablespace",
+          "weight": 0.5
+        },
+        {
+          "classifier": "access.innodb_file_handles",
+          "modifier": "flat",
+          "weight": 0.3,
+          "doc": "Pinned at the limit rather than passing through it."
+        },
+        {
+          "classifier": "access.table_definitions",
+          "modifier": "frequent_table_opens",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.access_trigger_reparse",
+      "decisive": true,
+      "title": "Triggers reparsed on table open",
+      "doc": "Tables with triggers are being opened without their triggers cached, so the trigger bodies are parsed again on each open. The cost is proportional to the triggers' size and number and appears as CPU with no slow statement to blame. The open-table cache is too small for the tables with triggers, or something keeps evicting them.",
+      "tags": [
+        "table_cache",
+        "triggers",
+        "cpu"
+      ],
+      "members": [
+        {
+          "classifier": "access.trigger_cache",
+          "modifier": "triggers_mostly_reparsed",
+          "weight": 1.0,
+          "or": [
+            "triggers_reparsed"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "mysql.table_cache_pressure",
+          "modifier": "severe",
+          "weight": 0.5,
+          "or": [
+            "moderate"
+          ]
+        },
+        {
+          "classifier": "access.table_definitions",
+          "modifier": "frequent_table_opens",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.access_scan_onset",
+      "title": "Table scans that started during the capture",
+      "doc": "The sequential-scan row rate shifted or climbed during the capture, and scans are a real share of the reads: a report, a new query or a changed plan began, rather than the server's usual shape. Ask what started at the change point; the correlation says whether the scans drive the CPU, the running threads or the disk reads. Different from cluster.full_scan_workload, which is chronic.",
+      "tags": [
+        "query_plan",
+        "incident",
+        "trend"
+      ],
+      "members": [
+        {
+          "classifier": "access.scan_dynamics",
+          "modifier": "shifted",
+          "weight": 1.0,
+          "or": [
+            "rising",
+            "step"
+          ],
+          "required": true
+        },
+        {
+          "classifier": "mysql.scan_prevalence",
+          "modifier": "scan_driven",
+          "weight": 0.7,
+          "or": [
+            "mixed"
+          ]
+        },
+        {
+          "classifier": "access.scan_dynamics",
+          "modifier": "cpu_busy",
+          "weight": 0.4,
+          "or": [
+            "running_threads",
+            "disk_reads"
+          ]
+        },
+        {
+          "classifier": "mysql.baseline_shift",
+          "modifier": "scans",
+          "weight": 0.4
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "access.scan_dynamics",
+          "modifier": "spiky",
+          "weight": 0.5,
+          "doc": "A split found next to a few outlying samples is a burst, not a new level."
+        }
+      ]
+    }
+  ]
+}

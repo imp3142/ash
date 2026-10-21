@@ -253,6 +253,61 @@ Each one's documentation says why it stays absolute. A test
 count (threads, processes, operations, waits, connections, IO/s, read views)
 without normalising it or listing the reason.
 
+### Reading status counters as time series
+
+Most of MySQL's status variables are cumulative counters, sampled every
+second or few. They are read the way time series should be.
+
+**A counter is a rate.** A feature marked `counter` is rebuilt across
+resets before any accessor sees it, so a `FLUSH STATUS` or a restart inside
+the capture is not read as a huge negative rate. `.resets` counts the
+restarts. Classifiers judge a counter by:
+- its rate, `{x.slope}` or `{x.rate}`;
+- its count over the capture, `{x.delta}`;
+- its rate as a series, `{x.per_s}`, for shape, trend and periodicity.
+
+They never use its raw value, which only says "how much since the server
+started". `TestEveryStatusVariableIsClassified` requires every status variable
+to reach a classifier.
+
+**A trend is tested.** `shape` and `trend` use Mann-Kendall with ties
+corrected, and with the variance inflated by the lag-1 autocorrelation of the
+detrended series (Matalas / Bayley-Hammersley). Consecutive samples of a
+counter are far from independent, and without the correction drift in noise
+reads as a significant trend. Rising and falling need p < 0.10, with full
+degree at p ≤ 0.01. The effective sample size is published with the p-value.
+
+**A cycle is detected.** `periodicity` finds the autocorrelation peak of the
+detrended series among lags that fit three times into the capture, and tests
+it against the white-noise band. Examples: a checkpoint sawtooth, a cron job,
+a monitoring poll.
+
+**Samples are dated by the server's clock.** `mysqladmin ext -i1` is asked
+for a sample every second, but on a struggling server one sample can take
+longer, and assuming the nominal step inflates every rate exactly when it
+matters. Each sample is therefore dated by the `Uptime` it reports: the
+iteration's start plus the uptime elapsed. PMM samples carry their own
+timestamps.
+
+**Every status variable reaches a verdict.** Six packs, one per family, judge
+the variables no classifier read before. Each takes ratios, rates, trends,
+change points, cycles and lagged correlations, normalised to the instance or
+to the server's own baseline:
+
+| family | packs | examples |
+|---|---|---|
+| access paths, sorting, table cache | `*-status-access` | access-path mix, two-pass filesort, definition-cache thrash, a scan rate that starts mid-capture |
+| statements, connections, TLS | `*-status-workload` | monitoring and ORM chatter, prepared-statement leak, DDL during the incident, kill loops |
+| InnoDB transactions | `*-status-txn` | pinned read view (oldest view age in seconds), purge outpaced, bulk load, lock-wait timeouts |
+| InnoDB I/O and redo | `*-status-innodb-io` | checkpoint age against InnoDB's 7/8 and 15/16 flush points, doublewrite and write amplification |
+| binary log, 2PC, replication; legacy caches | `*-status-binlog-legacy` | group commit, large row events, semi-sync stalls, key cache, query cache fragmentation |
+| Galera | `*-status-galera` | which node sends flow control, IST window, stuck seqno, membership churn |
+
+**A correlation is tested, and can lead.** `correlate` can work on first
+differences (`"on": "changes"`), which takes out shared drift. It can search
+leads and lags (`"max_lag"`), because a cause moves before its effect. A
+correlation votes only above the 95% chance level for its sample count.
+
 ### The server against its own history
 
 Status counters are cumulative. The first sample of a capture therefore holds
@@ -1261,16 +1316,29 @@ notek/               reference pt-stalk collection used by the tests
 
 ## Next steps
 
-1. **Real PMM data.** Verify the `vm` mappings against a pmm-dump that holds a
+1. **Show counters as rates.** A cumulative counter such as `Com_update` means
+   nothing as a raw line: a graph of it climbs forever, and its "value" is
+   whatever it reached since the last restart. Wherever a series is shown to a
+   person or a model, a feature marked `counter` should appear as its rate
+   (`per_s`, reset-aware), and the raw curve should not appear at all. That
+   covers:
+   - the web charts and the evidence plots;
+   - `extract` and `show`;
+   - the MCP `feature_series` tool;
+   - the brief.
+
+   Its value should be the rate over the capture, not the count since start,
+   except where the lifetime figure is the point (the baselines).
+2. **Real PMM data.** Verify the `vm` mappings against a pmm-dump that holds a
    MySQL service; the samples here hold none.
-2. **A time window for long captures.** `-from` and `-to`, or the window
+3. **A time window for long captures.** `-from` and `-to`, or the window
    around the incident, so that a dump covering days is not averaged flat.
-3. **QAN.** Read the ClickHouse part of a pmm-dump: query-level evidence for
+4. **QAN.** Read the ClickHouse part of a pmm-dump: query-level evidence for
    the slow-query and locking clusters.
-4. **Resolutions from the ticket system.** `ashx annotate -fetch` pulls closed
+5. **Resolutions from the ticket system.** `ashx annotate -fetch` pulls closed
    tickets' resolutions through the ticket tool, so precedents can say what
    worked.
-5. **Measure accuracy.** Replay resolved tickets with each held out, and turn
+6. **Measure accuracy.** Replay resolved tickets with each held out, and turn
    the cut-offs from judgement into measurement.
 
 ## Known limits

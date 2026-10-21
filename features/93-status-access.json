@@ -1,0 +1,396 @@
+{
+  "pack": "status-access",
+  "description": "Access paths, sorting, temporary files and the table caches, each read against the server's own statements, reads, sorts or configured cache sizes.",
+  "features": [
+    {
+      "name": "mysql.access.handler_reads_per_s",
+      "type": "numeric",
+      "unit": "rows/s",
+      "doc": "Every row the storage engines handed to the server per second, by any access path: index dives, index walks forwards and backwards, index full scans started, reads by position and sequential table scans. The denominator of the access-path mix.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_read_key.slope} + {mysql.status.Handler_read_next.slope} + {mysql.status.Handler_read_prev.slope} + {mysql.status.Handler_read_first.slope} + {mysql.status.Handler_read_rnd.slope} + {mysql.status.Handler_read_rnd_next.slope}"
+      }
+    },
+    {
+      "name": "mysql.access.point_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of handler reads that were index dives (Handler_read_key): point lookups, eq_ref joins and the first row of every range. An OLTP server lives here.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_read_key.slope} / max(0.001, {mysql.access.handler_reads_per_s})"
+      }
+    },
+    {
+      "name": "mysql.access.range_walk_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of handler reads that walked an index after a dive (Handler_read_next + Handler_read_prev): ranges, ref lookups on non-unique keys and index full scans. Indexes are used, but each dive returns many rows.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Handler_read_next.slope} + {mysql.status.Handler_read_prev.slope}) / max(0.001, {mysql.access.handler_reads_per_s})"
+      }
+    },
+    {
+      "name": "mysql.access.positional_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of handler reads that fetched a row by its position (Handler_read_rnd). They come from a filesort that sorted row IDs rather than whole rows, from deduplicating temporary tables and from multi-table UPDATE/DELETE: each one is a random read the plan added.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_read_rnd.slope} / max(0.001, {mysql.access.handler_reads_per_s})"
+      }
+    },
+    {
+      "name": "mysql.access.backward_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of index walks that went backwards (Handler_read_prev): ORDER BY ... DESC served from an ascending index, or MAX()-style lookups. Harmless in itself, but a backward walk cannot use read-ahead and, before 8.0, could not use a descending index.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_read_prev.slope} / max(0.001, {mysql.status.Handler_read_next.slope} + {mysql.status.Handler_read_prev.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.rows_per_index_dive",
+      "type": "numeric",
+      "unit": "rows/dive",
+      "doc": "Index rows walked per index dive. Near 1 the indexes are selective; in the hundreds every lookup reads a long range, which an index-driven server can do while looking healthy in the scan share. A per-lookup property, the same on any host.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Handler_read_next.slope} + {mysql.status.Handler_read_prev.slope}) / max(0.001, {mysql.status.Handler_read_key.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.handler_reads_per_statement",
+      "type": "numeric",
+      "unit": "rows/statement",
+      "doc": "Handler reads per statement, every access path included. A per-statement property: a point lookup reads about one row on any host.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.access.handler_reads_per_s} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.index_full_scans_per_statement",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Index full scans started per statement (Handler_read_first over Questions). Each one reads a whole index from its first entry: a covering-index scan instead of a table scan, cheaper per row but still proportional to the table.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_read_first.slope} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.rows_written_per_statement",
+      "type": "numeric",
+      "unit": "rows/statement",
+      "doc": "Rows written per statement (Handler_write over Questions). Handler_write counts inserts into user tables and into internal temporary tables alike, so a high figure is either bulk loading or materialisation; mysql.access.tmp_table_write_share says which.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_write.slope} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.insert_statements_per_s",
+      "type": "numeric",
+      "unit": "statements/s",
+      "doc": "INSERT, REPLACE and INSERT ... SELECT statements per second: the statements that write user-table rows through Handler_write.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Com_insert.slope} + {mysql.status.Com_replace.slope} + {mysql.status.Com_insert_select.slope}"
+      }
+    },
+    {
+      "name": "mysql.access.tmp_table_write_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Internal temporary tables as a share of the statements that write rows (temporary tables created plus INSERT/REPLACE statements). Near 1, Handler_write is mostly materialisation; near 0, it is the application's inserts. An attribution by statement count, not by rows: a few huge inserts and many small temporary tables can mislead it.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Created_tmp_tables.slope} / max(0.001, {mysql.status.Created_tmp_tables.slope} + {mysql.access.insert_statements_per_s})"
+      }
+    },
+    {
+      "name": "mysql.access.rows_per_update",
+      "type": "numeric",
+      "unit": "rows/statement",
+      "doc": "Rows changed per UPDATE statement. Handler_update also counts the rows a GROUP BY updates in its temporary table, so the smaller of it and Innodb_rows_updated is used: what reached the tables. Multi-table UPDATEs and stored routines count rows without counting a Com_update, so read it with that in mind.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "min({mysql.status.Handler_update.slope}, coalesce({mysql.status.Innodb_rows_updated.slope}, {mysql.status.Handler_update.slope})) / max(0.001, {mysql.status.Com_update.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.rows_per_delete",
+      "type": "numeric",
+      "unit": "rows/statement",
+      "doc": "Rows deleted per DELETE statement (the smaller of Handler_delete and Innodb_rows_deleted, over Com_delete). Thousands per statement is a purge job or an unbounded DELETE: one long transaction, a burst of undo, and replicas applying it as one event.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "min({mysql.status.Handler_delete.slope}, coalesce({mysql.status.Innodb_rows_deleted.slope}, {mysql.status.Handler_delete.slope})) / max(0.001, {mysql.status.Com_delete.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.sorts_in_window",
+      "type": "numeric",
+      "unit": "sorts",
+      "doc": "Sorts performed during the capture: the sample size behind every per-sort ratio.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Sort_scan.delta} + {mysql.status.Sort_range.delta}"
+      }
+    },
+    {
+      "name": "mysql.access.rows_per_sort",
+      "type": "numeric",
+      "unit": "rows/sort",
+      "doc": "Rows sorted per sort (Sort_rows over Sort_scan + Sort_range). Small sorts fit in sort_buffer_size; tens of thousands of rows per sort are reports, exports or a missing index for ORDER BY. A per-statement property, the same on any host.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Sort_rows.slope} / max(0.001, {mysql.sorts_per_s})"
+      }
+    },
+    {
+      "name": "mysql.access.sort_reread_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Rows read by position per row sorted (Handler_read_rnd over Sort_rows). Near 1, filesort sorts row IDs and then fetches every sorted row again with a random read (the two-pass algorithm, chosen when the select list holds BLOB/TEXT or exceeds max_length_for_sort_data). Near 0, it sorts whole rows. Well above 1, positional reads come from somewhere else: temporary-table deduplication or multi-table DML.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_read_rnd.slope} / max(0.001, {mysql.status.Sort_rows.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.tmp_files_per_sort",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Temporary files created per sort. A sort that outgrows sort_buffer_size writes its runs to a file in tmpdir, so this is roughly the share of sorts that spilled. Binary-log cache spills and LOAD DATA also create files, which is why it is read beside Sort_merge_passes rather than alone.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Created_tmp_files.slope} / max(0.001, {mysql.sorts_per_s})"
+      }
+    },
+    {
+      "name": "mysql.access.range_select_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of SELECTs whose first table was read by an index range (Select_range over Com_select).",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Select_range.slope} / max(0.001, {mysql.status.Com_select.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.range_check_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of SELECTs that joined with 'Range checked for each record' (Select_range_check over Com_select): no usable index on the joined table, so the optimizer re-plans the lookup for every outer row. The healthy value is zero on any host.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Select_range_check.slope} / max(0.001, {mysql.status.Com_select.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.full_range_join_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of SELECTs that joined by a range search on the referenced table (Select_full_range_join over Com_select): each outer row triggers a range scan of the inner table rather than a key lookup.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Select_full_range_join.slope} / max(0.001, {mysql.status.Com_select.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.definition_fill",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Cached table definitions at their peak as a share of table_definition_cache. At 1 the cache is full and every new table pushes an old definition out.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Open_table_definitions.max} / max(1, {mysql.var.table_definition_cache})"
+      }
+    },
+    {
+      "name": "mysql.access.definition_turnover_per_s",
+      "type": "numeric",
+      "unit": "1/s",
+      "doc": "Table definitions loaded per second as a fraction of table_definition_cache: how often the cache's worth of definitions is re-read from the data dictionary. Relative to the configured cache, so a large schema with a large cache and a small one with a small cache read the same.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Opened_table_definitions.slope} / max(1, {mysql.var.table_definition_cache})"
+      }
+    },
+    {
+      "name": "mysql.access.definition_miss_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of table opens that also had to load the table's definition (Opened_table_definitions over Opened_tables). A table-cache miss with a cached definition is cheap; one without reads the dictionary under its lock.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Opened_table_definitions.slope} / max(0.001, {mysql.status.Opened_tables.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.table_opens_per_statement",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Tables opened (table-cache misses that built a new handler) per statement. Near zero the open-table cache holds the working set; a large share means statements keep paying to open tables.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Opened_tables.slope} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.access.innodb_file_fill",
+      "type": "timeseries",
+      "unit": "ratio",
+      "doc": "InnoDB data files held open as a share of innodb_open_files, as a series. At the limit InnoDB closes the least recently used tablespace to open the next one, so file opens and closes join the query path.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_num_open_files} / max(1, {mysql.var.innodb_open_files})"
+      }
+    },
+    {
+      "name": "mysql.access.trigger_miss_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of open-table lookups for tables with triggers that found no instance with its triggers already loaded (8.0+), so the trigger bodies had to be parsed again.",
+      "tags": [
+        "mysql",
+        "access",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Table_open_cache_triggers_misses.slope} / max(0.001, {mysql.status.Table_open_cache_triggers_hits.slope} + {mysql.status.Table_open_cache_triggers_misses.slope})"
+      }
+    }
+  ]
+}

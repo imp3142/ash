@@ -1,0 +1,248 @@
+{
+  "pack": "status-galera",
+  "description": "Galera / PXC wsrep status read as rates, shares and delays. Galera's *_avg, *_window and flow_control_paused figures are averages since the last FLUSH STATUS, not of the capture, so the window is rebuilt from the counters (flow_control_paused_ns, replicated, received) and the lifetime figures are kept as the node's own baseline.",
+  "features": [
+    {
+      "name": "galera.ws.fc_paused_ns",
+      "type": "timeseries",
+      "unit": "ns",
+      "counter": true,
+      "doc": "Total time replication was flow-control paused, in nanoseconds. A counter: its per-second rate divided by 1e9 is the share of each interval the cluster stood still, which wsrep_flow_control_paused (an average since FLUSH STATUS) cannot give for the capture.",
+      "tags": ["mysql", "status", "galera", "pxc", "saturation"],
+      "source": { "kind": "boxtable", "file": "*-mysqladmin", "key": "wsrep_flow_control_paused_ns" },
+      "sources": [{ "kind": "vm", "metric": "mysql_global_status_wsrep_flow_control_paused_ns" }]
+    },
+    {
+      "name": "galera.ws.fc_paused_share",
+      "type": "timeseries",
+      "unit": "ratio",
+      "doc": "Share of each sampling interval that replication was flow-control paused, from wsrep_flow_control_paused_ns. 0 is free-running, 1 means nothing committed anywhere in the cluster during that interval.",
+      "tags": ["mysql", "derived", "galera", "pxc", "saturation"],
+      "source": { "kind": "expr", "expr": "{galera.ws.fc_paused_ns.per_s} / 1000000000" }
+    },
+    {
+      "name": "galera.ws.fc_paused_lifetime_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the time since FLUSH STATUS spent flow-control paused, as wsrep_flow_control_paused reports it at the start of the capture: this cluster's own normal, against which the capture's pauses are new or chronic.",
+      "tags": ["mysql", "derived", "galera", "pxc", "baseline"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_flow_control_paused.first}" }
+    },
+    {
+      "name": "galera.ws.fc_sent_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "FC_PAUSE messages this node sent during the capture as a share of those it received (wsrep_flow_control_recv counts the node's own pauses as well). Near 1 the node pausing the cluster is this one; near 0 with pauses received it is a peer.",
+      "tags": ["mysql", "derived", "galera", "pxc", "saturation"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_flow_control_sent.delta} / max(1, {mysql.status.wsrep_flow_control_recv.delta})" }
+    },
+    {
+      "name": "galera.ws.fc_sent_lifetime_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "The same share over the node's counted lifetime: who has historically throttled this cluster.",
+      "tags": ["mysql", "derived", "galera", "pxc", "baseline"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_flow_control_sent.first} / max(1, {mysql.status.wsrep_flow_control_recv.first})" }
+    },
+    {
+      "name": "galera.ws.applier_threads",
+      "type": "numeric",
+      "unit": "threads",
+      "doc": "Configured applier threads: wsrep_applier_threads (8.0 name) or wsrep_slave_threads.",
+      "tags": ["mysql", "derived", "galera", "pxc", "tuning"],
+      "source": { "kind": "expr", "expr": "coalesce({mysql.var.wsrep_applier_threads}, {mysql.var.wsrep_slave_threads})" }
+    },
+    {
+      "name": "galera.ws.apply_parallelism_used",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Apply window achieved (wsrep_apply_window, average since FLUSH STATUS) against the parallelism that was available: the smaller of the applier threads and the certification dependency distance. Low means write sets were applied essentially one at a time even though more could have run together.",
+      "tags": ["mysql", "derived", "galera", "pxc", "tuning"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_apply_window.last} / max(1, min({galera.ws.applier_threads}, {mysql.status.wsrep_cert_deps_distance.last}))" }
+    },
+    {
+      "name": "galera.ws.commit_to_apply_window",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "wsrep_commit_window over wsrep_apply_window. Near 1 commits proceed as parallel as applies; well below 1 write sets applied in parallel then queue one by one at the ordered commit, which points at commit cost (binlog/redo fsync) rather than applier threads.",
+      "tags": ["mysql", "derived", "galera", "pxc", "tuning"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_commit_window.last} / max(1, {mysql.status.wsrep_apply_window.last})" }
+    },
+    {
+      "name": "galera.ws.writesets_lifetime_per_s",
+      "type": "numeric",
+      "unit": "write_sets/s",
+      "doc": "Write sets this node handled per second since FLUSH STATUS (replicated plus received): the arrival rate behind the lifetime queue averages.",
+      "tags": ["mysql", "derived", "galera", "pxc", "baseline"],
+      "source": { "kind": "expr", "expr": "({mysql.status.wsrep_replicated.first} + {mysql.status.wsrep_received.first}) / max(1, {mysql.lifetime.span_s})" }
+    },
+    {
+      "name": "galera.ws.recv_delay_lifetime_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "wsrep_local_recv_queue_avg (since FLUSH STATUS) over the lifetime write-set rate, by Little's law: roughly how long a write set has typically waited in this node's receive queue before being applied. The node's chronic apply delay.",
+      "tags": ["mysql", "derived", "galera", "pxc", "lag", "baseline"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_local_recv_queue_avg.last} / max(0.001, {galera.ws.writesets_lifetime_per_s})" }
+    },
+    {
+      "name": "galera.ws.send_delay_lifetime_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "wsrep_local_send_queue_avg (since FLUSH STATUS) over the lifetime rate of write sets this node replicated: roughly how long its own write sets have typically waited to leave. Chronic network or peer slowness.",
+      "tags": ["mysql", "derived", "galera", "pxc", "net", "baseline"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_local_send_queue_avg.last} / max(0.001, {mysql.status.wsrep_replicated.first} / max(1, {mysql.lifetime.span_s}))" }
+    },
+    {
+      "name": "galera.ws.recv_delay_window_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "The receive queue sampled during the capture over the capture's write-set rate (Little's law): the apply delay now, to set against the lifetime figure.",
+      "tags": ["mysql", "derived", "galera", "pxc", "lag"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_local_recv_queue.avg} / max(0.001, {mysql.status.wsrep_replicated.slope} + {mysql.status.wsrep_received.slope})" }
+    },
+    {
+      "name": "galera.ws.replay_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Local transactions replayed (wsrep_local_replays) as a share of the write sets this node replicated during the capture. A replay is a local transaction brute-force aborted after it was already certified, then re-executed: the application sees a slow commit, not an error.",
+      "tags": ["mysql", "derived", "galera", "pxc", "contention"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_local_replays.slope} / max(0.001, {mysql.status.wsrep_replicated.slope})" }
+    },
+    {
+      "name": "galera.ws.replay_lifetime_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Replays as a share of replicated write sets since FLUSH STATUS: the node's own normal.",
+      "tags": ["mysql", "derived", "galera", "pxc", "contention", "baseline"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_local_replays.first} / max(1, {mysql.status.wsrep_replicated.first})" }
+    },
+    {
+      "name": "galera.ws.writeset_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Average size of the write sets this node replicated during the capture (replicated bytes over replicated write sets). The size of a transaction as the cluster sees it: large ones take long to certify, ship and apply, and hold every node's commit order while they do.",
+      "tags": ["mysql", "derived", "galera", "pxc", "workload"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_replicated_bytes.delta} / max(1, {mysql.status.wsrep_replicated.delta})" }
+    },
+    {
+      "name": "galera.ws.writeset_bytes_lifetime",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Average replicated write-set size since FLUSH STATUS: this node's usual transaction size.",
+      "tags": ["mysql", "derived", "galera", "pxc", "workload", "baseline"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_replicated_bytes.first} / max(1, {mysql.status.wsrep_replicated.first})" }
+    },
+    {
+      "name": "galera.ws.received_writeset_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Average size of the write sets received from other nodes during the capture: the transactions this node must apply for its peers.",
+      "tags": ["mysql", "derived", "galera", "pxc", "workload"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_received_bytes.delta} / max(1, {mysql.status.wsrep_received.delta})" }
+    },
+    {
+      "name": "galera.ws.write_origin_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Write sets this node originated as a share of all it handled during the capture (replicated over replicated plus received). 1 is the only writer, 0 a node that only applies, anything between means several nodes write -- where certification conflicts come from.",
+      "tags": ["mysql", "derived", "galera", "pxc", "workload"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_replicated.delta} / max(1, {mysql.status.wsrep_replicated.delta} + {mysql.status.wsrep_received.delta})" }
+    },
+    {
+      "name": "galera.ws.write_origin_lifetime_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "The same share since FLUSH STATUS: how writes have usually been spread over the cluster.",
+      "tags": ["mysql", "derived", "galera", "pxc", "workload", "baseline"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_replicated.first} / max(1, {mysql.status.wsrep_replicated.first} + {mysql.status.wsrep_received.first})" }
+    },
+    {
+      "name": "galera.ws.stream_bytes_per_s",
+      "type": "timeseries",
+      "unit": "bytes/s",
+      "doc": "The replication stream through this node, per interval: bytes replicated plus bytes received. Every node carries the whole cluster's write sets, so this is also what the gcache fills at.",
+      "tags": ["mysql", "derived", "galera", "pxc", "net"],
+      "source": { "kind": "expr", "expr": "{mysql.status.wsrep_replicated_bytes.per_s} + {mysql.status.wsrep_received_bytes.per_s}" }
+    },
+    {
+      "name": "galera.ws.stream_bytes_lifetime_per_s",
+      "type": "numeric",
+      "unit": "bytes/s",
+      "doc": "Average replication stream since FLUSH STATUS.",
+      "tags": ["mysql", "derived", "galera", "pxc", "baseline"],
+      "source": { "kind": "expr", "expr": "({mysql.status.wsrep_replicated_bytes.first} + {mysql.status.wsrep_received_bytes.first}) / max(1, {mysql.lifetime.span_s})" }
+    },
+    {
+      "name": "galera.ws.stream_vs_lifetime",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "The capture's replication stream against the lifetime average. 1 is usual; several times more is a write burst (a batch job, a bulk load) that the cluster does not normally carry.",
+      "tags": ["mysql", "derived", "galera", "pxc", "baseline"],
+      "source": { "kind": "expr", "expr": "({mysql.status.wsrep_replicated_bytes.slope} + {mysql.status.wsrep_received_bytes.slope}) / max(1, {galera.ws.stream_bytes_lifetime_per_s})" }
+    },
+    {
+      "name": "galera.ws.gcache_size_g",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": ["mysql", "galera", "pxc", "variable"],
+      "doc": "gcache.size when written in gigabytes.",
+      "source": { "kind": "kv", "file": "*-variables", "sep": "tab", "key": "wsrep_provider_options", "pattern": "(?:^|; )gcache\\.size = (\\d+(?:\\.\\d+)?)\\s*[Gg]", "group": 1, "scale": 1073741824 }
+    },
+    {
+      "name": "galera.ws.gcache_size_m",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": ["mysql", "galera", "pxc", "variable"],
+      "doc": "gcache.size when written in megabytes.",
+      "source": { "kind": "kv", "file": "*-variables", "sep": "tab", "key": "wsrep_provider_options", "pattern": "(?:^|; )gcache\\.size = (\\d+(?:\\.\\d+)?)\\s*[Mm]", "group": 1, "scale": 1048576 }
+    },
+    {
+      "name": "galera.ws.gcache_size_k",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": ["mysql", "galera", "pxc", "variable"],
+      "doc": "gcache.size when written in kilobytes.",
+      "source": { "kind": "kv", "file": "*-variables", "sep": "tab", "key": "wsrep_provider_options", "pattern": "(?:^|; )gcache\\.size = (\\d+(?:\\.\\d+)?)\\s*[Kk]", "group": 1, "scale": 1024 }
+    },
+    {
+      "name": "galera.ws.gcache_size_b",
+      "type": "numeric",
+      "unit": "bytes",
+      "tags": ["mysql", "galera", "pxc", "variable"],
+      "doc": "gcache.size when written as plain bytes.",
+      "source": { "kind": "kv", "file": "*-variables", "sep": "tab", "key": "wsrep_provider_options", "pattern": "(?:^|; )gcache\\.size = (\\d+)\\s*(?:;|$)", "group": 1 }
+    },
+    {
+      "name": "galera.ws.gcache_size_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "The ring-buffer gcache size from wsrep_provider_options: how much write-set history this node keeps for donating IST.",
+      "tags": ["mysql", "derived", "galera", "pxc", "sst"],
+      "source": { "kind": "expr", "expr": "coalesce({galera.ws.gcache_size_g}, {galera.ws.gcache_size_m}, {galera.ws.gcache_size_k}, {galera.ws.gcache_size_b})" }
+    },
+    {
+      "name": "galera.ws.ist_window_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "gcache.size divided by the replication stream: how long a peer can be away (restart, maintenance, network cut) and still rejoin by IST from this donor instead of a full SST. The stream is the higher of the capture's rate and the lifetime average, because the window has to hold at the busy times too.",
+      "tags": ["mysql", "derived", "galera", "pxc", "sst"],
+      "source": { "kind": "expr", "expr": "{galera.ws.gcache_size_bytes} / max(1, max({mysql.status.wsrep_replicated_bytes.slope} + {mysql.status.wsrep_received_bytes.slope}, {galera.ws.stream_bytes_lifetime_per_s}))" }
+    },
+    {
+      "name": "galera.ws.stalled_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of sampling intervals in which wsrep_last_committed did not advance although write sets were waiting in the receive or send queue. Idle intervals with empty queues do not count, so this is a node that has work and is not committing it.",
+      "tags": ["mysql", "derived", "galera", "pxc", "anomaly"],
+      "source": { "kind": "expr", "expr": "avg(({mysql.status.wsrep_last_committed.per_s} <= 0) * (({mysql.status.wsrep_local_recv_queue} + {mysql.status.wsrep_local_send_queue}) > 0))" }
+    },
+    {
+      "name": "galera.ws.view_changes",
+      "type": "numeric",
+      "unit": "view_changes",
+      "doc": "Membership views during the capture: the number of times wsrep_cluster_conf_id changed. Counted as changes rather than as a difference, because a node that leaves the primary component reports -1 and a re-bootstrap restarts the id.",
+      "tags": ["mysql", "derived", "galera", "pxc", "availability"],
+      "source": { "kind": "expr", "expr": "sum(diff({mysql.status.wsrep_cluster_conf_id}) != 0)" }
+    }
+  ]
+}
