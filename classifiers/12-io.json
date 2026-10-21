@@ -1,17 +1,17 @@
 {
   "pack": "io",
-  "description": "Block I/O: throughput, latency, queueing, layout and the composite saturation verdict. Latency bands are written for flash and are meant to be read next to io.storage_class.",
+  "description": "Block I/O: throughput, latency, queueing, layout and the composite saturation verdict. Throughput, IOPS and latency are read relative to the instance's own storage -- the throughput and request rate it demonstrably sustains per unit of busy time, and each device's own quiet latency -- so the same verdict means the same thing on a small volume and a large array. Queue depth and %util stay as they are, for the reasons given on each.",
   "classifiers": [
     {
       "name": "io.throughput",
       "title": "IO Throughput",
-      "doc": "Host read plus write throughput from /proc/diskstats, whole devices only. Absolute throughput says little about health on its own; it is here to give every latency and utilisation reading a scale.",
+      "doc": "Throughput of the busiest device as a share of what this storage demonstrably sustains. The reference is os.storage.throughput_capability_kb_per_s: the device's throughput per unit of busy time in its best sample, scaled to a fully busy device. 'Heavy' therefore means heavy for this instance -- a 40 MB/s volume moving 35 MB/s reads heavy, a 5 GB/s array moving 1 GB/s reads light -- where the old MB/s bands could only say how big the number was. The reference is a lower bound (the capture may never have pushed the device), so the verdict errs towards heavy, never towards light, and it inherits the %util caveat on NVMe, where busy time overstates how busy a multi-queue device is. The absolute rates stay in the features (os.disk.read_mb_per_s, os.disk.write_mb_per_s) to give the other readings a scale.",
       "tags": [
         "io",
         "throughput"
       ],
-      "metric": "{os.disk.read_mb_per_s} + {os.disk.write_mb_per_s}",
-      "unit": "MiB/s",
+      "metric": "{os.storage.throughput_share_of_capability}",
+      "unit": "share of demonstrated capability",
       "groups": [
         {
           "name": "level",
@@ -19,42 +19,42 @@
             {
               "name": "idle",
               "down": [
-                0.5,
-                3
+                0.02,
+                0.06
               ]
             },
             {
               "name": "light",
               "band": [
-                0.5,
-                3,
-                30,
-                80
+                0.02,
+                0.06,
+                0.25,
+                0.4
               ]
             },
             {
               "name": "moderate",
               "band": [
-                30,
-                80,
-                250,
-                500
+                0.25,
+                0.4,
+                0.6,
+                0.75
               ]
             },
             {
               "name": "heavy",
               "band": [
-                250,
-                500,
-                1000,
-                2000
+                0.6,
+                0.75,
+                0.9,
+                0.97
               ]
             },
             {
               "name": "very_heavy",
               "up": [
-                1000,
-                3000
+                0.9,
+                0.98
               ]
             }
           ]
@@ -124,58 +124,59 @@
     {
       "name": "io.read_latency",
       "title": "Read Latency",
-      "doc": "Worst per-device average read latency, queueing included (iostat r_await). Bands are set for flash; on rotational storage add roughly an order of magnitude before calling it a problem, which is what io.storage_class is for.",
+      "doc": "Worst-device read latency (iostat r_await, queueing included) as a multiple of that device's own quiet read latency, os.storage.read_latency_floor_ms -- the 10th percentile over the samples that saw reads. Latency above the floor is queueing, whatever the medium: for one service point await = service / (1 - utilisation), so 2x the floor is about 50% busy, 4x about 75%, 8x about 88% and 12x about 92%, and the bands follow that curve. 5 ms is excellent on a spinning disk and terrible on NVMe; this reads both correctly without knowing which it is. The floor is capped at 10 ms, or 1 ms when io.storage_class sees NVMe, so a device that is queued for the whole capture is not mistaken for a slow but healthy one: a floor above the cap reads as inflated from the first sample, which is what a saturated or failing device is. The cap is the one place a device class enters, and only as a ceiling on the reference. Not applicable under 5 reads a second: a device nobody asks to read has no read latency to judge. The milliseconds themselves are in os.storage.read_latency_ms. When no traffic figure can be measured at all (no OS side in the capture) the gate stays open and the verdict is unknown, not 'not applicable': missing data stays missing.",
       "tags": [
         "io",
         "latency"
       ],
-      "metric": "coalesce(emax({os.disk.read_await_ms}), {os.disk.block_read_await_ms})",
-      "unit": "ms",
+      "metric": "{os.storage.read_latency_ms} / max(0.05, min({os.storage.read_latency_floor_ms}, 10 - 9 * nz({@io.storage_class.nvme})))",
+      "unit": "multiple of the device's quiet latency",
+      "applies_when": "coalesce({os.storage.read_iops} >= 5, 1)",
       "groups": [
         {
           "name": "level",
           "modifiers": [
             {
               "name": "excellent",
-              "doc": "Flash, unqueued.",
+              "doc": "Unqueued: reads take what this device takes when it is quiet.",
               "down": [
-                0.5,
-                1.5
+                1.3,
+                2
               ]
             },
             {
               "name": "good",
               "band": [
-                0.5,
-                1.5,
-                5,
-                10
+                1.3,
+                2,
+                3,
+                4
               ]
             },
             {
               "name": "acceptable",
               "band": [
-                5,
-                10,
-                20,
-                40
+                3,
+                4,
+                6,
+                8
               ]
             },
             {
               "name": "poor",
               "band": [
-                20,
-                40,
-                80,
-                150
+                6,
+                8,
+                12,
+                20
               ]
             },
             {
               "name": "severe",
-              "doc": "Reads at this latency make any index dive expensive.",
+              "doc": "Reads take over twelve times this device's quiet latency: the queue, not the medium, sets the cost of every index dive.",
               "up": [
-                80,
-                200
+                12,
+                25
               ]
             }
           ],
@@ -213,13 +214,14 @@
     {
       "name": "io.write_latency",
       "title": "Write Latency",
-      "doc": "Worst per-device average write latency (iostat w_await). For a database this is the number behind commit latency, because a durable commit waits for it.",
+      "doc": "Worst-device write latency (iostat w_await) as a multiple of that device's own quiet write latency, os.storage.write_latency_floor_ms (10th percentile over samples that saw writes). For a database this is the number behind commit latency, because a durable commit waits for it; stated as a multiple of the floor it says whether commits are paying for the device or for the queue in front of it. Latency above the floor is queueing, whatever the medium: for one service point await = service / (1 - utilisation), so 2x the floor is about 50% busy, 4x about 75%, 8x about 88% and 12x about 92%, and the bands follow that curve. 5 ms is excellent on a spinning disk and terrible on NVMe; this reads both correctly without knowing which it is. The floor is capped at 10 ms, or 1 ms when io.storage_class sees NVMe, so a device that is queued for the whole capture is not mistaken for a slow but healthy one: a floor above the cap reads as inflated from the first sample, which is what a saturated or failing device is. The cap is the one place a device class enters, and only as a ceiling on the reference. Not applicable under 5 writes a second. The milliseconds are in os.storage.write_latency_ms. When no traffic figure can be measured at all (no OS side in the capture) the gate stays open and the verdict is unknown, not 'not applicable': missing data stays missing.",
       "tags": [
         "io",
         "latency"
       ],
-      "metric": "coalesce(emax({os.disk.write_await_ms}), {os.disk.block_write_await_ms})",
-      "unit": "ms",
+      "metric": "{os.storage.write_latency_ms} / max(0.05, min({os.storage.write_latency_floor_ms}, 10 - 9 * nz({@io.storage_class.nvme})))",
+      "unit": "multiple of the device's quiet latency",
+      "applies_when": "coalesce({os.storage.write_iops} >= 5, 1)",
       "groups": [
         {
           "name": "level",
@@ -227,42 +229,42 @@
             {
               "name": "excellent",
               "down": [
-                0.5,
+                1.3,
                 2
               ]
             },
             {
               "name": "good",
               "band": [
-                0.5,
+                1.3,
                 2,
-                8,
-                15
+                3,
+                4
               ]
             },
             {
               "name": "acceptable",
               "band": [
-                8,
-                15,
-                25,
-                50
+                3,
+                4,
+                6,
+                8
               ]
             },
             {
               "name": "poor",
               "band": [
-                25,
-                50,
-                100,
-                200
+                6,
+                8,
+                12,
+                20
               ]
             },
             {
               "name": "severe",
               "up": [
-                100,
-                250
+                12,
+                25
               ]
             }
           ],
@@ -300,14 +302,15 @@
     {
       "name": "io.flush_latency",
       "title": "Flush Latency",
-      "doc": "Worst per-device flush (barrier/fsync) latency from iostat f_await. This is what innodb_flush_log_at_trx_commit=1 and sync_binlog=1 actually pay, per commit. Zero here with heavy writes usually means a volatile write cache is absorbing the flushes.",
+      "doc": "Worst-device flush (barrier/fsync) latency from iostat f_await as a multiple of that device's own quiet flush latency, os.storage.flush_latency_floor_ms. The floor is what one unqueued fsync costs on this storage -- what innodb_flush_log_at_trx_commit=1 and sync_binlog=1 pay per commit at best -- and the multiple says how much other I/O the commits are queuing behind. Zero flush latency with heavy writes usually means a volatile write cache is absorbing the flushes. The floor is capped at 20 ms, or 3 ms when io.storage_class sees NVMe, so a device that is queued for the whole capture is not mistaken for a slow but healthy one: a floor above the cap reads as inflated from the first sample, which is what a saturated or failing device is. The cap is the one place a device class enters, and only as a ceiling on the reference. Not applicable under one flush a second. The milliseconds are in os.storage.flush_latency_ms. When no traffic figure can be measured at all (no OS side in the capture) the gate stays open and the verdict is unknown, not 'not applicable': missing data stays missing.",
       "tags": [
         "io",
         "latency",
         "durability"
       ],
-      "metric": "emax({os.disk.flush_await_ms})",
-      "unit": "ms",
+      "metric": "{os.storage.flush_latency_ms} / max(0.05, min({os.storage.flush_latency_floor_ms}, 20 - 17 * nz({@io.storage_class.nvme})))",
+      "unit": "multiple of the device's quiet latency",
+      "applies_when": "coalesce({os.storage.flush_rate} >= 1, 1)",
       "groups": [
         {
           "name": "level",
@@ -315,34 +318,34 @@
             {
               "name": "fast",
               "down": [
-                1,
-                3
+                1.3,
+                2
               ]
             },
             {
               "name": "moderate",
               "band": [
-                1,
-                3,
-                10,
-                25
+                1.3,
+                2,
+                4,
+                6
               ]
             },
             {
               "name": "slow",
               "band": [
+                4,
+                6,
                 10,
-                25,
-                50,
-                100
+                15
               ]
             },
             {
               "name": "very_slow",
-              "doc": "Durable commit throughput is capped at roughly 1000/this many ms.",
+              "doc": "Flushes take ten times or more what this device takes when quiet: durable commits are queuing behind other I/O, and commit throughput is capped at roughly 1000 / (flush latency in ms).",
               "up": [
-                50,
-                150
+                10,
+                20
               ]
             }
           ],
@@ -458,7 +461,7 @@
     {
       "name": "io.utilization",
       "title": "Device Utilization",
-      "doc": "Worst %util across devices. Honest only for single-queue devices: an NVMe drive with dozens of hardware queues reports 100% while barely working, so this is corroborating evidence, never a verdict on its own.",
+      "doc": "Worst %util across devices. Honest only for single-queue devices: an NVMe drive with dozens of hardware queues reports 100% while barely working, so this is corroborating evidence, never a verdict on its own. Already relative: a share of the device's own time, with nothing left to normalise. The multiple of quiet latency in io.read_latency and io.write_latency is the reading that survives NVMe.",
       "tags": [
         "io",
         "saturation"
@@ -536,13 +539,13 @@
     {
       "name": "io.iops",
       "title": "IOPS",
-      "doc": "Total read plus write operations per second across devices.",
+      "doc": "Read plus write requests per second of the busiest device as a share of the request rate this storage demonstrably sustains (os.storage.iops_capability: IOPS per unit of busy time in the best sample, scaled to a fully busy device). Heavy means heavy for this instance: 3,000 IOPS is heavy on a volume that saturates at 4,000 and idle on an array that does 400,000. Read on the average over the window; the peak moment is near 1 on any busy device by construction. Like the throughput capability the reference is a lower bound with the NVMe %util caveat. io.media used to read this classifier for 'real traffic' and now reads os.storage.read_iops directly, because whether there is traffic at all is an absolute question.",
       "tags": [
         "io",
         "throughput"
       ],
-      "metric": "coalesce(emax({os.disk.reads_per_s}) + emax({os.disk.writes_per_s}), {os.disk.block_iops})",
-      "unit": "IO/s",
+      "metric": "{os.storage.iops_share_of_capability}",
+      "unit": "share of demonstrated capability",
       "groups": [
         {
           "name": "level",
@@ -550,50 +553,49 @@
             {
               "name": "idle",
               "down": [
-                5,
-                50
+                0.02,
+                0.06
               ]
             },
             {
               "name": "light",
               "band": [
-                5,
-                50,
-                500,
-                2000
+                0.02,
+                0.06,
+                0.25,
+                0.4
               ]
             },
             {
               "name": "moderate",
               "band": [
-                500,
-                2000,
-                10000,
-                30000
+                0.25,
+                0.4,
+                0.6,
+                0.75
               ]
             },
             {
               "name": "heavy",
               "up": [
-                10000,
-                50000
+                0.6,
+                0.8
               ]
             }
-          ],
-          "of": "max"
+          ]
         }
       ]
     },
     {
       "name": "io.request_size",
       "title": "IO Request Size",
-      "doc": "Average request size across reads and writes. Small requests mean random access -- index dives, single-row lookups; large ones mean sequential work -- scans, backups, redo.",
+      "doc": "Average request size across reads and writes, in this instance's InnoDB pages (innodb_page_size; 16 KiB is assumed only when the variable is not in the capture, i.e. an OS-only capture). One to two pages is point access -- index dives, single-row lookups -- whatever the page size is; many pages per request means sequential work -- scans, backups, redo. The bands match the old KiB thresholds at the 16 KiB default.",
       "tags": [
         "io",
         "profile"
       ],
-      "metric": "emax({os.disk.read_req_kb}) + emax({os.disk.write_req_kb})",
-      "unit": "KiB",
+      "metric": "(emax({os.disk.read_req_kb}) + emax({os.disk.write_req_kb})) * 1024 / coalesce({mysql.var.innodb_page_size}, 16384)",
+      "unit": "InnoDB pages",
       "applies_when": "avg(emax({os.disk.reads_per_s}) + emax({os.disk.writes_per_s})) > 1",
       "groups": [
         {
@@ -601,27 +603,27 @@
           "modifiers": [
             {
               "name": "small_random",
-              "doc": "Around the InnoDB page size: point access.",
+              "doc": "One to two InnoDB pages per request: point access.",
               "down": [
-                24,
-                48
+                1.5,
+                3
               ]
             },
             {
               "name": "mixed",
               "band": [
-                24,
-                48,
-                128,
-                256
+                1.5,
+                3,
+                8,
+                16
               ]
             },
             {
               "name": "large_sequential",
               "doc": "Scans, backups or redo writes dominate.",
               "up": [
-                128,
-                512
+                8,
+                32
               ]
             }
           ]
@@ -728,7 +730,7 @@
     {
       "name": "io.latency_stability",
       "title": "IO Latency Stability",
-      "doc": "Shape of write latency over the window. Bimodal latency -- fast most of the time, very slow some of the time -- is the signature of a cache flush, a garbage-collecting SSD or a shared volume with a noisy neighbour, and an average hides it completely.",
+      "doc": "Shape of write latency over the window. Bimodal latency -- fast most of the time, very slow some of the time -- is the signature of a cache flush, a garbage-collecting SSD or a shared volume with a noisy neighbour, and an average hides it completely. Read on the raw milliseconds: the shape, modality and burstiness statistics are scale-free, so no normalisation is needed for them to mean the same on any device.",
       "tags": [
         "io",
         "latency",
@@ -844,7 +846,7 @@
     {
       "name": "io.media",
       "title": "Storage Media",
-      "doc": "Whether the storage behaves like flash or like spinning disks. No capture records the rotational flag, so this is evidence, not inventory: NVMe devices are flash by construction, and a host whose slowest device still answers real random-read traffic in well under a millisecond cannot be seeking. Latency that looks like seek time under load is rotational-like -- or a saturated network volume, which is why it is named for its behaviour. Several rules of thumb (innodb_flush_neighbors, the I/O scheduler) depend on this. Caveat: an NVMe system disk next to rotational data disks reads as flash.",
+      "doc": "Whether the storage behaves like flash or like spinning disks. No capture records the rotational flag, so this is evidence, not inventory: NVMe devices are flash by construction, and a host whose slowest device answers real random-read traffic in well under a millisecond when it is quiet cannot be seeking. It reads the quiet latency (os.storage.read_latency_floor_ms) rather than the worst moment, because the worst moment is queueing and says nothing about the medium; a quiet latency as long as a seek is rotational-like -- or a slow network volume, which is why it is named for its behaviour. Several rules of thumb (innodb_flush_neighbors, the I/O scheduler) depend on this. Caveat: an NVMe system disk next to rotational data disks reads as flash.",
       "tags": [
         "io",
         "inventory"
@@ -856,13 +858,13 @@
           "modifiers": [
             {
               "name": "flash",
-              "doc": "NVMe present, or the slowest device serves real read traffic in under about a millisecond.",
-              "when": "probor({@io.storage_class.nvme}, min({@io.read_latency.excellent}, {@io.iops.light+}))"
+              "doc": "NVMe present, or the slowest device's quiet read latency under real read traffic is under about a millisecond.",
+              "when": "probor({@io.storage_class.nvme}, min(ramp(1.5 - {os.storage.read_latency_floor_ms}, 0, 1), ramp({os.storage.read_iops}, 5, 50)))"
             },
             {
               "name": "rotational_like",
-              "doc": "No NVMe, and reads under real traffic take as long as a seek.",
-              "when": "min(fnot({@io.storage_class.nvme}), {@io.read_latency.acceptable+}, {@io.iops.light+})"
+              "doc": "No NVMe, and even quiet reads under real traffic take as long as a seek (4 to 8 ms or more).",
+              "when": "min(fnot({@io.storage_class.nvme}), ramp({os.storage.read_latency_floor_ms}, 4, 8), ramp(1000 - {os.storage.read_latency_floor_ms}, 0, 1), ramp({os.storage.read_iops}, 5, 50))"
             },
             {
               "name": "unknown",
@@ -1039,7 +1041,7 @@
     {
       "name": "io.saturation",
       "title": "IO Saturation",
-      "doc": "Composite: is storage the constraint? Latency is weighed with queueing and with blocked processes, because each alone is ambiguous -- %util lies on NVMe, latency alone cannot tell a slow device from a deep queue, and blocked processes can be caused by something other than the database's own volume. Not applicable when the database's I/O does not reach the block layer (io.storage_visibility): idle local disks then say nothing about the database's storage, and saturation.storage reads InnoDB's side instead. Every band it reads is written \"this band or worse\" ({@x.band+}): reading a single band let a worse value fall through, so pegged utilisation, a very deep queue or many blocked processes counted for less than their milder neighbours.",
+      "doc": "Composite: is storage the constraint? Latency is weighed with queueing and with blocked processes, because each alone is ambiguous -- %util lies on NVMe, latency alone cannot tell a slow device from a deep queue, and blocked processes can be caused by something other than the database's own volume. Not applicable when the database's I/O does not reach the block layer (io.storage_visibility): idle local disks then say nothing about the database's storage, and saturation.storage reads InnoDB's side instead. Every band it reads is written \"this band or worse\" ({@x.band+}): reading a single band let a worse value fall through, so pegged utilisation, a very deep queue or many blocked processes counted for less than their milder neighbours. Latency enters as a multiple of each device's own quiet latency (io.read_latency, io.write_latency), so a deep but fast queue on large storage is still not saturation, and a small volume whose latency has inflated eightfold at modest absolute numbers is.",
       "applies_when": "coalesce(({mysql.innodb.io_bytes_per_s} < 1048576) || ({os.storage.block_coverage} >= 0.2), 1)",
       "tags": [
         "io",

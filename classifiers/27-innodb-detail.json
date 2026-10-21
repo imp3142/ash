@@ -5,7 +5,7 @@
     {
       "name": "innodb.deadlock_recency",
       "title": "Deadlock Recency",
-      "doc": "How long before the end of the collection the retained deadlock happened. InnoDB keeps only its latest deadlock and keeps it indefinitely, so a deadlock report is almost always present and its mere existence is not a finding. This is the classifier that decides whether the report is evidence about now.",
+      "doc": "How long before the end of the collection the retained deadlock happened. InnoDB keeps only its latest deadlock and keeps it indefinitely, so a deadlock report is almost always present and its mere existence is not a finding. This is the classifier that decides whether the report is evidence about now. Absolute by nature: it is a time relative to the capture, the same on any host.",
       "tags": [
         "innodb",
         "locking",
@@ -116,7 +116,7 @@
     {
       "name": "innodb.live_lock_contention",
       "title": "Live Lock Contention",
-      "doc": "Record locks waiting in the *live* transaction list, as distinct from the retained deadlock report. Keeping the two apart matters: the deadlock section is printed on every capture regardless of age, so counting it as current contention inflates the evidence on almost every collection.",
+      "doc": "Record locks waiting in the *live* transaction list, as distinct from the retained deadlock report. Keeping the two apart matters: the deadlock section is printed on every capture regardless of age, so counting it as current contention inflates the evidence on almost every collection. Deliberately absolute: record locks waiting behind a holder are stalled whatever the host size, the same stance as locking.pileup_width.",
       "tags": [
         "innodb",
         "locking",
@@ -264,7 +264,7 @@
     {
       "name": "innodb.purge_lag_instrumented",
       "title": "Purge Lag (instrumented)",
-      "doc": "Purge lag as Percona Server states it directly, in transaction ids rather than history list length. The history list conflates how far behind purge is with how much undo each transaction produced; this does not.",
+      "doc": "Purge lag as Percona Server states it directly, in transaction ids rather than history list length. The history list conflates how far behind purge is with how much undo each transaction produced; this does not. Deliberately absolute, like innodb.purge_lag: the undo a reader walks and the undo space on disk scale with the count, not with the host.",
       "tags": [
         "innodb",
         "purge",
@@ -566,7 +566,7 @@
     {
       "name": "qcache.state",
       "title": "Query Cache",
-      "doc": "Whether the query cache is on, and whether it is earning its keep. Every insert and every invalidation is taken under one global mutex, so on a server with concurrent writes it usually costs more than it saves -- which is why it was removed in 8.0. Finding it enabled on a 5.6 or 5.7 server is a standard finding.",
+      "doc": "Whether the query cache is on, and whether it is earning its keep. Every insert and every invalidation is taken under one global mutex, so on a server with concurrent writes it usually costs more than it saves -- which is why it was removed in 8.0. Finding it enabled on a 5.6 or 5.7 server is a standard finding. 'churning' is relative: low-memory prunes per insert (mysql.qcache_prune_share), the fraction of what enters the cache that is thrown out again, so a given prune rate is judged against this server's own insert rate. The select-rate gate in 'not_earning_its_keep' stays absolute because it only asks whether there is select traffic at all.",
       "tags": [
         "qcache",
         "config",
@@ -610,8 +610,8 @@
             },
             {
               "name": "churning",
-              "doc": "Evicting as fast as it inserts, each eviction under the global mutex.",
-              "when": "ramp({mysql.qcache_prune_rate}, 0.1, 20)"
+              "doc": "Evicting a large share of what it inserts, each eviction under the global mutex.",
+              "when": "ramp({mysql.qcache_prune_share}, 0.1, 0.8)"
             },
             {
               "name": "earning_its_keep",
@@ -624,14 +624,14 @@
     {
       "name": "mysql.metadata_churn",
       "title": "Metadata Churn",
-      "doc": "Prepared statements being reprepared and files being reopened. Both mean the objects underneath the application keep changing or keep being evicted, and both cost work that never appears in a slow query log.",
+      "doc": "Prepared statements being reprepared and files being reopened. Both mean the objects underneath the application keep changing or keep being evicted, and both cost work that never appears in a slow query log. Both are relative to the instance: reprepares per prepared-statement execution (mysql.reprepare_share), and files opened per second as a fraction of table_open_cache (mysql.table_cache_turnover_per_s -- how often the configured cache's worth of files is reopened), so a given opens-per-second is churn on a 400-entry cache and noise on a 40,000-entry one. The old files-per-second edges are the new ones at the 4,000-entry default.",
       "tags": [
         "mysql",
         "workload",
         "anomaly"
       ],
-      "metric": "{mysql.reprepare_rate}",
-      "unit": "statements/s",
+      "metric": "{mysql.reprepare_share}",
+      "unit": "ratio",
       "groups": [
         {
           "name": "reprepare",
@@ -639,25 +639,25 @@
             {
               "name": "none",
               "down": [
-                0.01,
-                0.1
+                0.0005,
+                0.002
               ]
             },
             {
               "name": "occasional",
               "band": [
-                0.01,
-                0.1,
-                5,
-                20
+                0.0005,
+                0.002,
+                0.05,
+                0.2
               ]
             },
             {
               "name": "constant",
-              "doc": "Something is changing table metadata continually -- a DDL loop, or a table being rebuilt.",
+              "doc": "A large share of executions find their tables changed: a DDL loop, or a table being rebuilt.",
               "up": [
-                5,
-                50
+                0.05,
+                0.3
               ]
             }
           ]
@@ -668,7 +668,8 @@
           "modifiers": [
             {
               "name": "high_file_open_rate",
-              "when": "ramp({mysql.file_open_rate}, 5, 200)"
+              "when": "ramp({mysql.table_cache_turnover_per_s}, 0.00125, 0.05)",
+              "doc": "The table cache's worth of files is reopened every few seconds to every twenty seconds or faster."
             },
             {
               "name": "steady",
@@ -681,7 +682,7 @@
     {
       "name": "mysql.xa_transactions",
       "title": "XA Transactions",
-      "doc": "XA transactions, and whether any were left open during the window. A prepared XA transaction holds its locks and blocks purge across restarts, and nothing in the ordinary metrics points at it -- which makes it one of the more baffling causes of a growing undo log.",
+      "doc": "XA transactions, and whether any were left open during the window. A prepared XA transaction holds its locks and blocks purge across restarts, and nothing in the ordinary metrics points at it -- which makes it one of the more baffling causes of a growing undo log. The counts here are presence, not magnitude: one XA transaction left prepared blocks purge on any host, so there is nothing to normalise.",
       "tags": [
         "mysql",
         "transactions",
@@ -915,7 +916,7 @@
     {
       "name": "innodb.locking_reads",
       "title": "Locking Reads",
-      "doc": "Tables held locked by transactions, from the live transaction list. On a workload of plain SELECTs this should be nothing; non-zero means locking reads (SELECT ... FOR UPDATE or LOCK IN SHARE MODE), which take row locks that ordinary reads do not.",
+      "doc": "Tables held locked by transactions, from the live transaction list. On a workload of plain SELECTs this should be nothing; non-zero means locking reads (SELECT ... FOR UPDATE or LOCK IN SHARE MODE), which take row locks that ordinary reads do not. Deliberately absolute: 'none' against 'some' is the finding -- the workload takes locking reads or it does not -- and the count beyond that only describes how many tables they touched.",
       "tags": [
         "innodb",
         "locking",
@@ -958,7 +959,7 @@
     {
       "name": "io.service_vs_queueing",
       "title": "Device Service Time",
-      "doc": "Time the device spent per request, from /proc/diskstats, alongside the average queue depth. Unlike iostat's await this excludes queueing, so the two together separate a device that is slow from one that is merely busy -- which is the difference between replacing hardware and reducing concurrency.",
+      "doc": "Time the device spent per request, from /proc/diskstats, alongside the average queue depth. Unlike iostat's await this excludes queueing, so the two together separate a device that is slow from one that is merely busy -- which is the difference between replacing hardware and reducing concurrency. Deliberately absolute, unlike io.read_latency and io.write_latency: service time is the device's own cost per request with the queueing removed, so there is no instance-side reference left to divide it by -- the only comparison would be with the class of device, which no capture records beyond NVMe (io.storage_class) and io.media's behavioural guess. What MySQL pays per synchronous read is this many milliseconds whatever the device is. The queue depth stays absolute for the reason given on io.queue_depth.",
       "tags": [
         "io",
         "latency",
@@ -1202,7 +1203,7 @@
     {
       "name": "config.table_cache_sharding",
       "title": "Table Cache Sharding",
-      "doc": "Shards of the table open cache. A single instance serialises every table open across all connections, and on a schema with many tables that shows up as dictionary mutex contention rather than as anything named 'table cache'.",
+      "doc": "Shards of the table open cache. A single instance serialises every table open across all connections, and on a schema with many tables that shows up as dictionary mutex contention rather than as anything named 'table cache'. A count of shards is configuration, not load, and stays absolute: one shard serialises every table open on any host, and 8 to 16 is the usual recommendation regardless of core count.",
       "tags": [
         "config",
         "table_cache",

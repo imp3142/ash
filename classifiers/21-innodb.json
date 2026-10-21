@@ -100,7 +100,7 @@
     {
       "name": "innodb.buffer_pool_pressure",
       "title": "Buffer Pool Pressure",
-      "doc": "Free pages left, and how often a thread had to wait for one. Zero free pages is normal for a warm pool; zero free pages together with wait_free means the flush machinery cannot keep up with the rate at which pages are being dirtied, and query threads are paying for it directly.",
+      "doc": "Free pages left, and how often a thread had to wait for one. Zero free pages is normal for a warm pool; zero free pages together with wait_free means the flush machinery cannot keep up with the rate at which pages are being dirtied, and query threads are paying for it directly. 'heavily_waiting' is relative: the share of page allocations (physical reads plus pages created) that had to wait for a free frame (mysql.innodb.bp_wait_free_share), so twenty waits a second is heavy on a pool reading a hundred pages a second and noise on one reading fifty thousand. 'waiting' stays a rate, because the healthy number of waits is zero on any host and the first wait is the finding.",
       "tags": [
         "innodb",
         "buffer_pool",
@@ -147,7 +147,7 @@
             },
             {
               "name": "heavily_waiting",
-              "when": "ramp({mysql.innodb.bp_wait_free_per_s}, 1, 20)"
+              "when": "ramp({mysql.innodb.bp_wait_free_share}, 0.005, 0.1)"
             },
             {
               "name": "no_waits",
@@ -161,14 +161,14 @@
     {
       "name": "innodb.dirty_pages",
       "title": "Dirty Pages",
-      "doc": "Peak dirty pages as a share of the pool, next to innodb_max_dirty_pages_pct. At the limit InnoDB flushes aggressively regardless of what else it is doing.",
+      "doc": "Peak dirty pages as a share of the ceiling this instance is configured with (innodb_max_dirty_pages_pct: 90 by default on 8.0, 75 on 5.7, often lowered by hand). At the limit InnoDB flushes aggressively regardless of what else it is doing, and the limit is per instance, so the same share of the pool is 'at_limit' on one server and merely 'high' on another; the old pool share could not say how close to that point the server was. Adaptive flushing starts well before the limit (innodb_max_dirty_pages_pct_lwm), which is where 'moderate' ends.",
       "tags": [
         "innodb",
         "buffer_pool",
         "io"
       ],
-      "metric": "{mysql.innodb.bp_dirty_pct}",
-      "unit": "percent",
+      "metric": "{mysql.innodb.dirty_share_of_limit_pct}",
+      "unit": "percent of innodb_max_dirty_pages_pct",
       "groups": [
         {
           "name": "level",
@@ -176,33 +176,33 @@
             {
               "name": "low",
               "down": [
-                5,
-                15
+                7,
+                20
               ]
             },
             {
               "name": "moderate",
               "band": [
-                5,
-                15,
-                50,
-                70
+                7,
+                20,
+                65,
+                80
               ]
             },
             {
               "name": "high",
               "band": [
-                50,
-                70,
-                85,
-                92
+                65,
+                80,
+                90,
+                97
               ]
             },
             {
               "name": "at_limit",
               "up": [
-                85,
-                95
+                90,
+                100
               ]
             }
           ]
@@ -321,15 +321,15 @@
     },
     {
       "name": "innodb.redo_rate",
-      "title": "Redo Write Rate",
-      "doc": "Redo bytes generated per second. The number that decides both how large the redo log needs to be and how much the replicas and the binlog have to carry.",
+      "title": "Redo Write Pressure",
+      "doc": "The redo stream against the two capacities it has on this instance. 'level' is redo written per minute as a share of the redo log this instance has (mysql.innodb.redo_capacity_bytes: the max checkpoint age, or the configured capacity when only the variables are in the capture): the log is the one hard limit the stream must fit in, so heavy means the stream turns the whole log over in minutes and checkpointing, not the workload, sets the pace. It is innodb.redo_sizing's ratio read from the workload's side (60 / seconds, in percent) and is kept so a cluster can describe the stream's intensity and the log's fit as two statements. 'path' is the storage side, which the absolute MB/s could never express: the share of the time the redo write path had log I/O in flight (mysql.innodb.redo_path_busy_share, from the Innodb_os_log_pending_* gauges). By Little's law that is the log fsync rate times this storage's fsync latency, i.e. redo demand over the redo path's capability here -- 1 MB/s on a slow fsync path and 300 MB/s on a fast one can both be fsync-bound. When the path is fsync-bound every durable commit's latency is this storage's fsync time, and more commit throughput comes only from better group-commit batching or a faster fsync path. The MB/s themselves stay in the features (mysql.innodb.redo_write_mb_per_s).",
       "tags": [
         "innodb",
         "redo",
         "throughput"
       ],
-      "metric": "{mysql.innodb.redo_write_mb_per_s}",
-      "unit": "MiB/s",
+      "metric": "100 * 60 * {mysql.status.Innodb_os_log_written.slope} / max(1, {mysql.innodb.redo_capacity_bytes})",
+      "unit": "percent of the redo log per minute",
       "groups": [
         {
           "name": "level",
@@ -338,33 +338,55 @@
               "name": "idle",
               "down": [
                 0.05,
-                0.5
+                0.2
               ]
             },
             {
               "name": "light",
               "band": [
                 0.05,
-                0.5,
-                5,
-                20
+                0.2,
+                2,
+                5
               ]
             },
             {
               "name": "moderate",
               "band": [
+                2,
                 5,
                 20,
-                50,
-                150
+                50
               ]
             },
             {
               "name": "heavy",
               "up": [
-                50,
-                300
-              ]
+                20,
+                100
+              ],
+              "doc": "The stream fills the whole redo log in five minutes or less."
+            }
+          ]
+        },
+        {
+          "name": "path",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "path_busy",
+              "doc": "Log I/O is in flight a fifth of the time or more: commits regularly find the flusher working.",
+              "when": "ramp({mysql.innodb.redo_path_busy_share}, 0.2, 0.6)"
+            },
+            {
+              "name": "fsync_bound",
+              "doc": "Log I/O is in flight most of the time: the redo path is at this storage's fsync capacity, and commit latency is set by it.",
+              "when": "ramp({mysql.innodb.redo_path_busy_share}, 0.6, 0.9)"
+            },
+            {
+              "name": "path_relaxed",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
             }
           ]
         }
@@ -373,13 +395,13 @@
     {
       "name": "innodb.redo_sizing",
       "title": "Redo Log Sizing",
-      "doc": "How many seconds of redo the log can absorb at the observed write rate. Under a minute means checkpointing, not the workload, sets the pace; the usual target is comfortably over an hour.",
+      "doc": "How many seconds of redo the log can absorb at the observed write rate. Under a minute means checkpointing, not the workload, sets the pace; the usual target is comfortably over an hour. The capacity is InnoDB's max checkpoint age when the status text is in the capture and the configured log size otherwise (mysql.innodb.redo_capacity_bytes), so a PMM dump gets this verdict too.",
       "tags": [
         "innodb",
         "redo",
         "sizing"
       ],
-      "metric": "{mysql.innodb.redo_capacity_seconds}",
+      "metric": "{mysql.innodb.redo_capacity_seconds_any}",
       "unit": "s",
       "applies_when": "{mysql.innodb.redo_write_mb_per_s} > 0.01",
       "groups": [
@@ -426,7 +448,7 @@
     {
       "name": "innodb.log_buffer_pressure",
       "title": "Log Buffer Pressure",
-      "doc": "Waits for space in the redo log buffer. Any non-zero rate means innodb_log_buffer_size is too small for the transaction sizes in play; it is one of the cheapest things to fix.",
+      "doc": "Waits for space in the redo log buffer. Any non-zero rate means innodb_log_buffer_size is too small for the transaction sizes in play; it is one of the cheapest things to fix. Deliberately absolute: every log wait is one transaction stalled on a full log buffer and the healthy rate is zero on any host; the some/heavy split only says how often it happens.",
       "tags": [
         "innodb",
         "redo",
@@ -666,7 +688,7 @@
     {
       "name": "innodb.row_lock_contention",
       "title": "Row Lock Contention",
-      "doc": "Row lock waits per transaction and how long each one lasted. This is the contention that shows up as high Threads_running with idle CPU and idle disks -- the case where every resource looks healthy and the server is still slow.",
+      "doc": "Row lock waits per transaction and how long each one lasted. This is the contention that shows up as high Threads_running with idle CPU and idle disks -- the case where every resource looks healthy and the server is still slow. 'short_waits' and 'long_waits' stay in milliseconds, because a wait is latency the application sees whatever the host is; 'timeout_length_waits' is relative to this instance's innodb_lock_wait_timeout, since that is what turns a wait into an ER_LOCK_WAIT_TIMEOUT error (the old 1 to 10 s edge is the 2% to 20% edge at the 50 s default).",
       "tags": [
         "innodb",
         "locking",
@@ -729,7 +751,7 @@
             },
             {
               "name": "timeout_length_waits",
-              "when": "ramp({mysql.innodb.avg_row_lock_wait_ms}, 1000, 10000)"
+              "when": "ramp({mysql.innodb.row_lock_wait_share_of_timeout}, 0.02, 0.2)"
             }
           ]
         },
@@ -780,7 +802,7 @@
     {
       "name": "innodb.lock_waits_live",
       "title": "Live Lock Waits",
-      "doc": "Transactions found in LOCK WAIT while the collection ran, from the InnoDB status transaction list. Direct evidence rather than a counter.",
+      "doc": "Transactions found in LOCK WAIT while the collection ran, from the InnoDB status transaction list. Direct evidence rather than a counter. Deliberately absolute: waiters behind one blocker are stalled whatever the host size, the same stance as locking.pileup_width; the share of the running work they represent is innodb.lock_wait_cost.",
       "tags": [
         "innodb",
         "locking",
@@ -822,7 +844,7 @@
     {
       "name": "innodb.long_transactions",
       "title": "Long Transactions",
-      "doc": "Age of the oldest active transaction. A transaction left open holds a read view, which holds back purge, which grows the undo log and slows every read of the affected rows -- and it usually belongs to an idle connection nobody is watching.",
+      "doc": "Age of the oldest active transaction. A transaction left open holds a read view, which holds back purge, which grows the undo log and slows every read of the affected rows -- and it usually belongs to an idle connection nobody is watching. Absolute by nature: the age of a transaction is how long the application has held a read view, and purge is blocked for exactly that long on any host.",
       "tags": [
         "innodb",
         "transactions",
@@ -875,7 +897,7 @@
     {
       "name": "innodb.purge_lag",
       "title": "Purge Lag",
-      "doc": "Undo history length and whether it is growing. A growing history list is the clearest fingerprint of a long-running or abandoned transaction, and it degrades read performance for as long as it lasts.",
+      "doc": "Undo history length and whether it is growing. A growing history list is the clearest fingerprint of a long-running or abandoned transaction, and it degrades read performance for as long as it lasts. Deliberately absolute: the cost of a long history list -- the undo versions a reader has to walk and the undo space on disk -- scales with the count itself, not with the host, so the rule of thumb does not change with instance size; the trend group says whether purge is losing.",
       "tags": [
         "innodb",
         "purge",
@@ -934,14 +956,14 @@
     {
       "name": "innodb.read_views",
       "title": "Open Read Views",
-      "doc": "Read views open inside InnoDB. Each one pins undo records; many long-lived views have the same effect as one long transaction.",
+      "doc": "Read views open inside InnoDB. Each one pins undo records; many long-lived views have the same effect as one long transaction. Normalised by CPU count ({os.cpu.scale_count}): read views belong to concurrent transactions, and a wide host legitimately runs more of them. The bands match the old absolute thresholds on an 8-CPU host.",
       "tags": [
         "innodb",
         "transactions",
         "purge"
       ],
-      "metric": "{mysql.innodb.read_views_open}",
-      "unit": "views",
+      "metric": "{mysql.innodb.read_views_open} / {os.cpu.scale_count}",
+      "unit": "views per cpu",
       "groups": [
         {
           "name": "level",
@@ -949,24 +971,24 @@
             {
               "name": "none",
               "down": [
-                1,
-                3
+                0.125,
+                0.375
               ]
             },
             {
               "name": "few",
               "band": [
-                1,
-                3,
-                20,
-                50
+                0.125,
+                0.375,
+                2.5,
+                6.25
               ]
             },
             {
               "name": "many",
               "up": [
-                20,
-                100
+                2.5,
+                12.5
               ]
             }
           ]

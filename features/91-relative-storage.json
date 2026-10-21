@@ -1,0 +1,215 @@
+{
+  "pack": "relative-storage",
+  "description": "References that make the storage and InnoDB write-path classifiers relative to the instance under analysis instead of to one absolute scale: each device's own quiet latency (its floor), the throughput and IOPS it demonstrably delivers per unit of busy time, the share of time the redo write path has I/O in flight, and configured capacities (redo log, dirty-page limit, lock wait timeout, table cache, page size) as denominators. Every feature here is an expression over existing features, so a PMM dump gets it wherever the base features have a vm source.",
+  "features": [
+    {
+      "name": "os.storage.read_latency_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Read latency of the slowest device at each moment (iostat r_await, worst device per sample), falling back to the whole-disk aggregate from /proc/diskstats when iostat is absent. The series the read-latency floor and the relative read-latency classifier are built on.",
+      "tags": ["os", "disk", "io", "latency", "relative"],
+      "source": { "kind": "expr", "expr": "coalesce(emax({os.disk.read_await_ms}), {os.disk.block_read_await_ms})" }
+    },
+    {
+      "name": "os.storage.write_latency_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Write latency of the slowest device at each moment (iostat w_await, worst device per sample), falling back to the whole-disk aggregate from /proc/diskstats.",
+      "tags": ["os", "disk", "io", "latency", "relative"],
+      "source": { "kind": "expr", "expr": "coalesce(emax({os.disk.write_await_ms}), {os.disk.block_write_await_ms})" }
+    },
+    {
+      "name": "os.storage.flush_latency_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Flush (barrier/fsync) latency of the slowest device at each moment, from iostat f_await. There is no /proc/diskstats fallback on kernels that do not account flushes separately.",
+      "tags": ["os", "disk", "io", "latency", "durability", "relative"],
+      "source": { "kind": "expr", "expr": "emax({os.disk.flush_await_ms})" }
+    },
+    {
+      "name": "os.storage.read_latency_floor_ms",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "The device's quiet read latency: the 10th percentile of os.storage.read_latency_ms over the samples that saw reads. This is the instance's own reference for 'unqueued': latency above it is queueing, whatever the medium. Samples with no reads are pushed to 1e9 before taking the percentile, so a device that saw reads in fewer than a tenth of the samples reports 1e9, meaning 'no floor could be measured'; classifiers cap the reference by device class before dividing by it.",
+      "tags": ["os", "disk", "io", "latency", "relative"],
+      "source": { "kind": "expr", "expr": "p({os.storage.read_latency_ms} + 1e9 * ({os.storage.read_latency_ms} <= 0), 10)" }
+    },
+    {
+      "name": "os.storage.write_latency_floor_ms",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "The device's quiet write latency: the 10th percentile of os.storage.write_latency_ms over the samples that saw writes (samples without writes are pushed to 1e9 first, so 1e9 means no floor could be measured). The reference the relative write-latency classifier divides by.",
+      "tags": ["os", "disk", "io", "latency", "relative"],
+      "source": { "kind": "expr", "expr": "p({os.storage.write_latency_ms} + 1e9 * ({os.storage.write_latency_ms} <= 0), 10)" }
+    },
+    {
+      "name": "os.storage.flush_latency_floor_ms",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "The device's quiet flush latency: the 10th percentile of os.storage.flush_latency_ms over the samples that saw flushes (1e9 when fewer than a tenth of the samples did). The cost of one unqueued fsync on this storage, which is what a durable commit pays at best.",
+      "tags": ["os", "disk", "io", "latency", "durability", "relative"],
+      "source": { "kind": "expr", "expr": "p({os.storage.flush_latency_ms} + 1e9 * ({os.storage.flush_latency_ms} <= 0), 10)" }
+    },
+    {
+      "name": "os.storage.read_iops",
+      "type": "numeric",
+      "unit": "IO/s",
+      "doc": "Average read requests per second on the busiest device (iostat), or summed over whole disks from /proc/diskstats when iostat is absent. A latency verdict needs traffic to be about; this is the gate.",
+      "tags": ["os", "disk", "io", "relative"],
+      "source": { "kind": "expr", "expr": "coalesce(avg(emax({os.disk.reads_per_s})), avg(diff({os.disk.whole_reads})))" }
+    },
+    {
+      "name": "os.storage.write_iops",
+      "type": "numeric",
+      "unit": "IO/s",
+      "doc": "Average write requests per second on the busiest device (iostat), or summed over whole disks from /proc/diskstats when iostat is absent.",
+      "tags": ["os", "disk", "io", "relative"],
+      "source": { "kind": "expr", "expr": "coalesce(avg(emax({os.disk.writes_per_s})), avg(diff({os.disk.whole_writes})))" }
+    },
+    {
+      "name": "os.storage.flushes_per_s",
+      "type": "timeseries",
+      "unit": "IO/s",
+      "doc": "Flush requests per device per second: iostat f/s, or node_exporter's flush request counter in a PMM dump. The same quantity as os.disk.flushes_per_s with a PMM source added.",
+      "tags": ["os", "disk", "io", "durability", "relative"],
+      "source": { "kind": "columnar", "field": 19, "file": "*-iostat", "time": "delim", "sample_delim": "^Device", "skip_first": true, "row_key_field": 0, "row_key": "*" },
+      "sources": [ { "kind": "vm", "metric": "node_disk_flush_requests_total", "instance_label": "device", "rate": true } ]
+    },
+    {
+      "name": "os.storage.flush_rate",
+      "type": "numeric",
+      "unit": "IO/s",
+      "doc": "Average flushes per second on the device that flushes most. Gate for the flush-latency verdict: with no flushes there is no flush latency to judge.",
+      "tags": ["os", "disk", "io", "durability", "relative"],
+      "source": { "kind": "expr", "expr": "avg(emax({os.storage.flushes_per_s}))" }
+    },
+    {
+      "name": "os.storage.busiest_throughput_kb_per_s",
+      "type": "timeseries",
+      "unit": "KiB/s",
+      "doc": "Read plus write throughput of the busiest device at each moment (iostat), or summed over whole disks from /proc/diskstats when iostat is absent. The demand side of the throughput-capability ratio.",
+      "tags": ["os", "disk", "io", "throughput", "relative"],
+      "source": { "kind": "expr", "expr": "coalesce(emax({os.disk.read_kb_per_s}) + emax({os.disk.write_kb_per_s}), (diff({os.disk.whole_sectors_read}) + diff({os.disk.whole_sectors_written})) / 2)" }
+    },
+    {
+      "name": "os.storage.busiest_iops",
+      "type": "timeseries",
+      "unit": "IO/s",
+      "doc": "Read plus write requests per second of the busiest device at each moment (iostat), or summed over whole disks from /proc/diskstats when iostat is absent.",
+      "tags": ["os", "disk", "io", "throughput", "relative"],
+      "source": { "kind": "expr", "expr": "coalesce(emax({os.disk.reads_per_s}) + emax({os.disk.writes_per_s}), {os.disk.block_iops})" }
+    },
+    {
+      "name": "os.storage.busiest_util_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Utilisation of the busiest device at each moment: iostat %util, or the per-device busy-time derivative from /proc/diskstats when iostat is absent. Pairs sample by sample with the throughput and IOPS series above, which come from the same source.",
+      "tags": ["os", "disk", "io", "saturation", "relative"],
+      "source": { "kind": "expr", "expr": "coalesce(emax({os.disk.util_pct}), emax({os.diskstats.io_ms.per_s}) / 10)" }
+    },
+    {
+      "name": "os.storage.throughput_capability_kb_per_s",
+      "type": "numeric",
+      "unit": "KiB/s",
+      "doc": "What this storage demonstrably sustains: the highest throughput per unit of busy time seen in the capture, scaled to a fully busy device (throughput / %util, best sample). It is the instance's own yardstick for 'heavy', and a lower bound: the device may be able to do more than the capture ever asked of it. Samples below 5% busy are clamped to 5% so that a trickle of I/O does not extrapolate to an absurd capability. Carries the %util caveat for NVMe, where busy time overstates how busy a multi-queue device is.",
+      "tags": ["os", "disk", "io", "throughput", "capability", "relative"],
+      "source": { "kind": "expr", "expr": "max({os.storage.busiest_throughput_kb_per_s} * 100 / clamp({os.storage.busiest_util_pct}, 5, 100))" }
+    },
+    {
+      "name": "os.storage.iops_capability",
+      "type": "numeric",
+      "unit": "IO/s",
+      "doc": "Request rate this storage demonstrably sustains: the highest IOPS per unit of busy time seen in the capture, scaled to a fully busy device (IOPS / %util, best sample; samples below 5% busy are clamped). A lower bound, like the throughput capability, with the same NVMe caveat.",
+      "tags": ["os", "disk", "io", "throughput", "capability", "relative"],
+      "source": { "kind": "expr", "expr": "max({os.storage.busiest_iops} * 100 / clamp({os.storage.busiest_util_pct}, 5, 100))" }
+    },
+    {
+      "name": "os.storage.throughput_share_of_capability",
+      "type": "timeseries",
+      "unit": "ratio",
+      "doc": "Throughput at each moment as a share of what this storage demonstrably sustains (os.storage.throughput_capability_kb_per_s). 1.0 is the device running flat out by its own standard; the same number means the same thing on a 50 MB/s volume and a 5 GB/s array.",
+      "tags": ["os", "disk", "io", "throughput", "relative"],
+      "source": { "kind": "expr", "expr": "{os.storage.busiest_throughput_kb_per_s} / max(1, {os.storage.throughput_capability_kb_per_s})" }
+    },
+    {
+      "name": "os.storage.iops_share_of_capability",
+      "type": "timeseries",
+      "unit": "ratio",
+      "doc": "Request rate at each moment as a share of the IOPS this storage demonstrably sustains (os.storage.iops_capability).",
+      "tags": ["os", "disk", "io", "throughput", "relative"],
+      "source": { "kind": "expr", "expr": "{os.storage.busiest_iops} / max(1, {os.storage.iops_capability})" }
+    },
+    {
+      "name": "mysql.innodb.redo_path_busy_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the time the redo write path had I/O in flight: the average of the Innodb_os_log_pending_fsyncs and Innodb_os_log_pending_writes gauges across the samples, clamped to 1. By Little's law this is the log fsync rate times the fsync latency of this storage, so it measures redo demand against the redo path's capability on this instance without knowing either in absolute terms: 1 MB/s of redo on a slow fsync path and 300 MB/s on a fast one can both read 0.9. Near 1 the log flusher is never idle and every commit's latency is set by this storage's fsync time.",
+      "tags": ["mysql", "innodb", "redo", "durability", "relative"],
+      "source": { "kind": "expr", "expr": "clamp(avg({mysql.status.Innodb_os_log_pending_fsyncs}) + avg({mysql.status.Innodb_os_log_pending_writes}), 0, 1)" }
+    },
+    {
+      "name": "mysql.innodb.redo_capacity_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "How much redo the log can hold before a checkpoint is forced: InnoDB's own 'Max checkpoint age' when SHOW ENGINE INNODB STATUS is available, else innodb_redo_log_capacity (8.0.30+), else innodb_log_file_size times innodb_log_files_in_group. The variables overstate the usable capacity by roughly a quarter, because the max checkpoint age is about 80% of the configured log; that error sits inside the overlap of the redo-sizing bands. A PMM dump has the variables but not the status text, so the fallback is what keeps the redo classifiers answering there.",
+      "tags": ["mysql", "innodb", "redo", "sizing", "relative"],
+      "source": { "kind": "expr", "expr": "coalesce({mysql.innodb.max_checkpoint_age.last}, {mysql.var.innodb_redo_log_capacity}, {mysql.var.innodb_log_file_size} * {mysql.var.innodb_log_files_in_group})" }
+    },
+    {
+      "name": "mysql.innodb.redo_capacity_seconds_any",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "Seconds of redo the log holds at the observed write rate, using mysql.innodb.redo_capacity_bytes so that it is answered from the variables when the InnoDB status text is missing. The same quantity as mysql.innodb.redo_capacity_seconds where both exist.",
+      "tags": ["mysql", "innodb", "redo", "sizing", "relative"],
+      "source": { "kind": "expr", "expr": "{mysql.innodb.redo_capacity_bytes} / max(1, {mysql.status.Innodb_os_log_written.slope})" }
+    },
+    {
+      "name": "mysql.innodb.dirty_share_of_limit_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Peak dirty pages as a percentage of the dirty-page ceiling this instance is configured with (innodb_max_dirty_pages_pct). 100 means InnoDB has reached the point where it flushes as hard as it can regardless of the rest of the workload; the same pool share means different things on a server with the limit at 75 and one at 90.",
+      "tags": ["mysql", "innodb", "buffer_pool", "io", "relative"],
+      "source": { "kind": "expr", "expr": "100 * {mysql.innodb.bp_dirty_pct} / max(1, {mysql.var.innodb_max_dirty_pages_pct})" }
+    },
+    {
+      "name": "mysql.innodb.bp_wait_free_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the pages the buffer pool had to find a free frame for (physical reads plus pages created) that had to wait for one. A wait here is a query thread flushing a dirty page itself before it can proceed, so the share is the fraction of page allocations that paid for the page cleaner being behind. Comparable between a pool that reads 50 pages a second and one that reads 50,000.",
+      "tags": ["mysql", "innodb", "buffer_pool", "saturation", "relative"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_buffer_pool_wait_free.slope} / max(1, {mysql.status.Innodb_buffer_pool_reads.slope} + {mysql.status.Innodb_pages_created.slope})" }
+    },
+    {
+      "name": "mysql.innodb.row_lock_wait_share_of_timeout",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Average row lock wait as a share of innodb_lock_wait_timeout on this instance. Waits approaching the timeout are the ones that turn into ER_LOCK_WAIT_TIMEOUT errors for the application, and the timeout is per instance (50 s by default, often lowered to a few seconds on OLTP servers).",
+      "tags": ["mysql", "innodb", "locking", "relative"],
+      "source": { "kind": "expr", "expr": "{mysql.innodb.avg_row_lock_wait_ms} / max(1000, 1000 * {mysql.var.innodb_lock_wait_timeout})" }
+    },
+    {
+      "name": "mysql.reprepare_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Prepared-statement re-preparations per execution. A reprepare happens when the metadata of a table a statement uses changed since it was prepared, so the share says how much of the prepared-statement traffic keeps running into changed tables, independent of how busy the server is. The execution rate is floored at one per second so an idle server does not divide by nothing.",
+      "tags": ["mysql", "workload", "anomaly", "relative"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Com_stmt_reprepare.slope} / max(1, {mysql.status.Com_stmt_execute.slope})" }
+    },
+    {
+      "name": "mysql.table_cache_turnover_per_s",
+      "type": "numeric",
+      "unit": "ratio/s",
+      "doc": "Files opened per second as a fraction of table_open_cache: how many times per second the configured cache's worth of files is reopened. 0.05 means the whole cache turns over every 20 seconds. Opening 200 files a second is churn on a 400-entry cache and background noise on a 40,000-entry one.",
+      "tags": ["mysql", "table_cache", "anomaly", "relative"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Opened_files.slope} / max(1, {mysql.var.table_open_cache})" }
+    },
+    {
+      "name": "mysql.qcache_prune_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Query cache low-memory prunes per insert: the fraction of what goes into the cache that is evicted again for lack of room. Near 1 the cache is a revolving door held under one global mutex.",
+      "tags": ["mysql", "qcache", "contention", "relative"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Qcache_lowmem_prunes.slope} / max(1, {mysql.status.Qcache_inserts.slope})" }
+    }
+  ]
+}
