@@ -1073,6 +1073,39 @@ internal/action/     obvious actions: evaluation, supersession, validation
 notek/               reference pt-stalk collection used by the tests
 ```
 
+## Next steps
+
+1. **Explain every verdict, down to the data and the moment.** After an
+   analysis it has to be clear *why* each cluster was selected, and on what
+   data. The chain exists but is not shown end to end:
+
+   *cluster* → *the members that carried it* (degree, weight, required) →
+   *each classifier's measured value* against the band it fell in → *the
+   feature series behind it* → *the moment it happened*.
+
+   For time series, the explanation should be a plot that marks the samples
+   that decided the verdict:
+   - where the metric crossed the band's threshold;
+   - the peak an `.max` or `p95` read;
+   - the change point a `step` group found;
+   - the window a duty cycle counted.
+
+   For a capture with several sources, the plot should show each one. The
+   same view belongs in the web interface (a "why" panel per cluster), in
+   `ashx match`, and in the brief, so the model and the engineer cite the
+   same evidence.
+2. **Real PMM data.** Verify the `vm` mappings against a pmm-dump that holds a
+   MySQL service; the samples here hold none.
+3. **A time window for long captures.** `-from` and `-to`, or the window
+   around the incident, so that a dump covering days is not averaged flat.
+4. **QAN.** Read the ClickHouse part of a pmm-dump: query-level evidence for
+   the slow-query and locking clusters.
+5. **Resolutions from the ticket system.** `ashx annotate -fetch` pulls closed
+   tickets' resolutions through the ticket tool, so precedents can say what
+   worked.
+6. **Measure accuracy.** Replay resolved tickets with each held out, and turn
+   the cut-offs from judgement into measurement.
+
 ## Known limits
 
 * The web interface shows a reply when it is complete, not as it is written:
