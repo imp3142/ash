@@ -1,0 +1,120 @@
+{
+  "pack": "slowlog",
+  "description": "Problems read from an attached slow query log (classifiers/50-slowlog.json), each about the log's own problem window and naming the statements that made it.",
+  "clusters": [
+    {
+      "name": "cluster.slowlog_pileup_new_statement",
+      "title": "Slow queries piled up when a new statement appeared",
+      "doc": "The slow query log shows a window where slow statements piled up far beyond the log's own usual, and the statement taking most of that time was absent, or far rarer, before the window. The pile-up came with that statement: a release, a report, a job, or a plan that changed. Start with its plan (EXPLAIN, the rows it examines per row it returns) and with what began running it. The evidence names the statement, the window in the log's clock and the accounts that ran it.",
+      "tags": [
+        "slowlog",
+        "workload",
+        "query_plan"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "slowlog.window",
+          "modifier": "standout",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "sustained"
+          ]
+        },
+        {
+          "classifier": "slowlog.statement_mix",
+          "modifier": "new_statement",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "slowlog.window",
+          "modifier": "sustained",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.slowlog_pileup_one_statement",
+      "title": "One statement made up a slow-query pile-up",
+      "doc": "Inside the slow query log's problem window most of the slow time was one statement (literals removed). Fixing that statement -- its index, its plan, how often it runs -- removes most of the pile-up. The evidence names it.",
+      "tags": [
+        "slowlog",
+        "workload",
+        "query_plan"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "slowlog.window",
+          "modifier": "standout",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "sustained"
+          ]
+        },
+        {
+          "classifier": "slowlog.statement_mix",
+          "modifier": "one_dominates",
+          "weight": 1.0,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "cluster.slowlog_pileup_lock_waits",
+      "title": "Slow queries were waiting for locks",
+      "doc": "Inside the slow query log's problem window much of the slow time was Lock_time: the statements were waiting for table or row locks, not executing. Look for what held the locks -- a long transaction, a batch, DDL -- rather than at the waiting statements' plans.",
+      "tags": [
+        "slowlog",
+        "locking"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "slowlog.window",
+          "modifier": "standout",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "sustained"
+          ]
+        },
+        {
+          "classifier": "slowlog.wait_vs_work",
+          "modifier": "lock_bound",
+          "weight": 1.0,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "cluster.slowlog_scan_heavy",
+      "title": "Slow statements reading far more rows than they return",
+      "doc": "The statement that took most of the slow log's problem window examines hundreds of rows for every row it returns, tens of thousands per run. That is a statement doing work an index would avoid: check that its WHERE and JOIN columns are indexed, that the index is usable (types, collations, functions on columns), and that the optimizer's estimates are current.",
+      "tags": [
+        "slowlog",
+        "query_plan"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "slowlog.scan_cost",
+          "modifier": "scans",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "slowlog.window",
+          "modifier": "standout",
+          "weight": 0.5,
+          "or": [
+            "sustained"
+          ]
+        }
+      ]
+    }
+  ]
+}

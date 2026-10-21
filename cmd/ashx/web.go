@@ -408,7 +408,7 @@ func browse(path string) (*listing, error) {
 			dirs = append(dirs, d)
 		case archive.IsArchive(e.Name()):
 			archives = append(archives, e.Name())
-		case archive.LooksLikeErrorLogName(e.Name()) && extract.IsErrorLogFile(full):
+		case archive.LooksLikeLogName(e.Name()) && extract.LogKind(full) != "":
 			logs = append(logs, e.Name())
 		}
 	}

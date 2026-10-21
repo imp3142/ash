@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"ash/internal/lockdump"
 	"ash/internal/parse"
 )
 
@@ -50,7 +51,10 @@ func IsErrorLogFile(path string) bool {
 	for sc.Scan() && len(lines) < 400 {
 		lines = append(lines, sc.Text())
 	}
-	return parse.LooksLikeErrorLog(lines)
+	// A log can also reach ASH as InnoDB's dumps alone -- deadlocks or the
+	// lock monitor, with every dated line cut away when it was pasted or
+	// grepped out. It is still the error log's content.
+	return parse.LooksLikeErrorLog(lines) || lockdump.Looks(lines)
 }
 
 // maybeGunzip returns a reader of the file's content, decompressed when it
@@ -68,6 +72,9 @@ func maybeGunzip(f *os.File) (io.Reader, error) {
 type errorLog struct {
 	events []parse.LogEvent
 	zoned  bool
+	// undated is set for a log holding only InnoDB dumps, with no dated
+	// line left: what it shows is real, but not when.
+	undated bool
 }
 
 // openErrorLog opens an error log as a capture.
@@ -82,7 +89,11 @@ func openErrorLog(path string) (*Collection, error) {
 	}
 	evs := parse.ParseErrorLog(lines)
 	if len(evs) == 0 {
-		return nil, fmt.Errorf("%s: no MySQL error-log entries", path)
+		if !lockdump.Looks(lines) {
+			return nil, fmt.Errorf("%s: no MySQL error-log entries", path)
+		}
+		return &Collection{Dir: path, Files: []*File{f}, byKind: map[string][]*File{"log_error": {f}},
+			errlog: &errorLog{undated: true}}, nil
 	}
 	c := &Collection{Dir: path, Files: []*File{f}, byKind: map[string][]*File{"log_error": {f}},
 		errlog: &errorLog{events: evs, zoned: evs[0].Zoned}}
@@ -123,6 +134,10 @@ func (c *Collection) Kind() string {
 		return "pmm-dump"
 	case c.errlog != nil:
 		return "error-log"
+	case c.dmesg != nil:
+		return "dmesg"
+	case c.slow != nil:
+		return "slow-log"
 	}
 	return "pt-stalk"
 }
@@ -140,6 +155,12 @@ type Span struct {
 
 func (c *Collection) Span() Span {
 	switch {
+	case c.errlog != nil && c.errlog.undated:
+		return Span{}
+	case c.dmesg != nil:
+		return Span{From: c.dmesg.from, To: c.dmesg.to, Zoned: c.dmesg.zoned}
+	case c.slow != nil:
+		return Span{From: c.slow.from, To: c.slow.to, Zoned: c.slow.zoned}
 	case c.errlog != nil:
 		evs := c.errlog.events
 		return Span{From: evs[0].Time, To: evs[len(evs)-1].Time, Zoned: c.errlog.zoned}

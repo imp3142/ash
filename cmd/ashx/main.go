@@ -785,7 +785,11 @@ func cmdInfo(o *options) error {
 	if c.Service != "" {
 		fmt.Printf("service:    %s\n", c.Service)
 	}
-	fmt.Printf("span:       %s to %s (%s)\n", sp.From.Format("2006-01-02 15:04:05"), sp.To.Format("2006-01-02 15:04:05"), zone)
+	if sp.From.IsZero() {
+		fmt.Printf("span:       undated (the attachment holds no dated line)\n")
+	} else {
+		fmt.Printf("span:       %s to %s (%s)\n", sp.From.Format("2006-01-02 15:04:05"), sp.To.Format("2006-01-02 15:04:05"), zone)
+	}
 	if evs := c.LogEvents(); evs != nil {
 		fmt.Printf("entries:    %d\n", len(evs))
 	}

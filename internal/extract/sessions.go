@@ -12,7 +12,7 @@ func (e *Engine) Sessions() *sessions.Model {
 		return e.sess
 	}
 	e.sess = &sessions.Model{}
-	if e.C.pmm != nil || e.C.errlog != nil {
+	if e.C.pmm != nil || e.C.single() {
 		return e.sess
 	}
 	byPrefix := func(kind string) map[string]*File {
@@ -54,11 +54,25 @@ func (e *Engine) Sessions() *sessions.Model {
 	return e.sess
 }
 
-// Culprits returns the sessions behind a session-model feature where it
-// peaked, as lines an explanation can quote; nil for any other feature.
+// Culprits returns the sessions or transactions behind a session-model or
+// lock-dump feature, as lines an explanation can quote; nil for any other
+// feature.
 func (e *Engine) Culprits(name string, max int) []MatchedLine {
 	r, ok := e.Reg.Get(name)
-	if !ok || r.Source.Kind != "sessions" {
+	if !ok {
+		return nil
+	}
+	if r.Source.Kind == "slowlog" {
+		return e.slowCulprits(r.Source.Key, max)
+	}
+	if r.Source.Kind == "lockdump" {
+		m, ok := e.lockDump(r.Source.File).Measures()[r.Source.Key]
+		if !ok || m.Culprit == "" || m.Value == 0 {
+			return nil
+		}
+		return []MatchedLine{{File: m.File, Line: m.Line, Text: m.Culprit}}
+	}
+	if r.Source.Kind != "sessions" {
 		return nil
 	}
 	var out []MatchedLine

@@ -1,0 +1,118 @@
+{
+  "pack": "lock-dumps",
+  "description": "Built on the InnoDB transaction and lock dumps in the error log (features/30-mysql-lock-dumps.json): deadlock cycles and lock waits, read from the record locks themselves.",
+  "classifiers": [
+    {
+      "name": "lock_dump.deadlocks",
+      "title": "Deadlocks in the Error Log",
+      "doc": "Deadlocks found in the InnoDB dumps the error log holds: cycles of two transactions each waiting for a record the other holds, or deadlocks InnoDB reported as such. One deadlock is a fact of concurrent life; many, all alike, are a design the application can change. The evidence names the transactions and their statements.",
+      "tags": [
+        "deadlock",
+        "locking",
+        "errorlog"
+      ],
+      "requires": [
+        "mysql.errorlog.lock_dump.deadlocks"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "logged",
+              "when": "ramp({mysql.errorlog.lock_dump.deadlocks}, 0, 1)"
+            },
+            {
+              "name": "repeated",
+              "when": "ramp({mysql.errorlog.lock_dump.deadlocks}, 1, 3)",
+              "doc": "More than one, so a pattern rather than an accident."
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lock_dump.deadlock_shape",
+      "title": "How the Logged Deadlocks Arise",
+      "doc": "What the deadlocks have in common, from the record locks themselves. Opposite index order: the two transactions wait on different indexes of one table -- each locked a secondary-index entry and then the primary-key row, or the other way round. Same statement: both ran one statement, literals aside, so the application deadlocks with itself. Locking reads: both were SELECT ... FOR UPDATE / FOR SHARE. Insert into a gap: an insert waits for a gap another transaction locked.",
+      "tags": [
+        "deadlock",
+        "locking",
+        "errorlog"
+      ],
+      "requires": [
+        "mysql.errorlog.lock_dump.cross_index_share",
+        "mysql.errorlog.lock_dump.same_statement_share",
+        "mysql.errorlog.lock_dump.locking_read_share",
+        "mysql.errorlog.lock_dump.insert_intention_waits"
+      ],
+      "applies_when": "{mysql.errorlog.lock_dump.deadlocks} > 0",
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "opposite_index_order",
+              "when": "{mysql.errorlog.lock_dump.cross_index_share}"
+            },
+            {
+              "name": "same_statement",
+              "when": "{mysql.errorlog.lock_dump.same_statement_share}"
+            },
+            {
+              "name": "locking_reads",
+              "when": "{mysql.errorlog.lock_dump.locking_read_share}"
+            },
+            {
+              "name": "insert_into_gap",
+              "when": "ramp({mysql.errorlog.lock_dump.insert_intention_waits}, 0, 1)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lock_dump.lock_wait_focus",
+      "title": "Where the Logged Lock Waits Are",
+      "doc": "Whether the record-lock waits in the dumps concentrate on one table, and on next-key or gap locks rather than single records. Waits on gaps come from range scans under REPEATABLE READ and disappear under READ COMMITTED; waits concentrated on one table point at that table's access pattern.",
+      "tags": [
+        "locking",
+        "errorlog"
+      ],
+      "requires": [
+        "mysql.errorlog.lock_dump.hot_table_share",
+        "mysql.errorlog.lock_dump.next_key_wait_share",
+        "mysql.errorlog.lock_dump.lock_waits"
+      ],
+      "applies_when": "{mysql.errorlog.lock_dump.lock_waits} >= 2",
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "one_table",
+              "when": "ramp({mysql.errorlog.lock_dump.hot_table_share}, 0.6, 0.9)"
+            },
+            {
+              "name": "gap_locks",
+              "when": "ramp({mysql.errorlog.lock_dump.next_key_wait_share}, 0.3, 0.7)"
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -310,9 +310,15 @@ func (m Member) EvidenceLines() []string {
 
 // CulpritLine is a session an explanation names, with where it was seen.
 func CulpritLine(c extract.MatchedLine) string {
-	where := fmt.Sprintf("%s:%d", c.File, c.Line)
+	where := c.File
+	if c.Line > 0 {
+		where = fmt.Sprintf("%s:%d", c.File, c.Line)
+	}
 	if c.At != "" {
-		where += " at " + c.At
+		where = strings.TrimSpace(where + " at " + c.At)
+	}
+	if where == "" {
+		return c.Text
 	}
 	return c.Text + " [" + where + "]"
 }

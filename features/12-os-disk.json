@@ -999,6 +999,23 @@
       }
     },
     {
+      "name": "os.dmesg.boot_logged",
+      "type": "bool",
+      "doc": "The kernel log records the kernel booting. A log that starts at a boot holds nothing from before it: a problem earlier than the boot cannot be seen in it, and the boot itself -- a crash, a reset, an operator's restart -- is part of the timeline.",
+      "tags": [
+        "os",
+        "kernel",
+        "dmesg",
+        "availability"
+      ],
+      "source": {
+        "kind": "regex",
+        "file": "dmesg*",
+        "pattern": "(\\]|kernel:)\\s*Linux version \\d",
+        "true_match": "Linux version"
+      }
+    },
+    {
       "name": "os.dmesg.hung_task",
       "type": "bool",
       "doc": "A task was stuck in D state long enough for the hung-task watchdog.",

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"ash/internal/action"
 	"ash/internal/archive"
@@ -123,7 +124,7 @@ func combine(clusters *cluster.Registry, rs []captureResult) *problem {
 	out.memberships = out.combined.Memberships
 	out.clusterFrom = map[string]string{}
 	for name, k := range out.combined.Best {
-		out.clusterFrom[name] = rs[k.Base].Name
+		out.clusterFrom[name] = suppliedBy(clusters, out.combined, rs, name, k.Base)
 	}
 
 	seen := map[string]bool{}
@@ -136,6 +137,7 @@ func combine(clusters *cluster.Registry, rs []captureResult) *problem {
 			}
 		}
 	}
+	out.caveats = append(out.caveats, timeline(rs)...)
 
 	byName := map[string]*action.Result{}
 	var order []string
@@ -159,6 +161,46 @@ func combine(clusters *cluster.Registry, rs []captureResult) *problem {
 	}
 	action.Sort(out.actions)
 	return &out
+}
+
+// suppliedBy names the attachments a cluster's members were read from. A
+// combination is named after its base, but when every member came from
+// another attachment -- a slow log completing a pt-stalk capture -- that
+// attachment is where the cluster was seen, and saying the base would send
+// the reader to the wrong file.
+func suppliedBy(reg *cluster.Registry, comb *cluster.Combined, rs []captureResult, name string, base int) string {
+	c, ok := reg.Get(name)
+	if !ok {
+		return rs[base].Name
+	}
+	// Only members some attachment decided count: an undecided one is
+	// "supplied" by the base only in the sense that nobody had it.
+	vec := comb.Best[name].Vector
+	decided := func(cls string) bool {
+		_, ok := vec.Confidence[cls]
+		return ok
+	}
+	seen := map[int]bool{}
+	var order []int
+	for _, m := range c.Members {
+		if !decided(m.Classifier) {
+			continue
+		}
+		j := comb.Supplier(name, m.Classifier)
+		if j < 0 || seen[j] {
+			continue
+		}
+		seen[j] = true
+		order = append(order, j)
+	}
+	if len(order) == 0 {
+		return rs[base].Name
+	}
+	names := make([]string, len(order))
+	for i, j := range order {
+		names[i] = rs[j].Name
+	}
+	return strings.Join(names, " + ")
 }
 
 // selectionInput is what stage #4 needs from a problem.
@@ -218,4 +260,102 @@ func (a attachmentOut) describe() string {
 	}
 	f := func(s string) string { return strings.TrimSuffix(strings.Replace(s, "T", " ", 1), "Z") }
 	return fmt.Sprintf("%s (%s, %s to %s%s)", a.Name, kind, f(a.From), f(a.To), zone)
+}
+
+// timeline says how a ticket's attachments sit in time against each other,
+// where that limits what they can show together: an attachment with no date,
+// a kernel log that starts at a boot after the others end, a capture taken
+// before or after the window in which the slow queries piled up. Times are
+// compared on the host's wall clock, the one every attachment can be read
+// against.
+func timeline(rs []captureResult) []string {
+	type placed struct {
+		name     string
+		from, to time.Time
+	}
+	var on []placed
+	var out []string
+	for _, r := range rs {
+		c := r.p.coll
+		if c == nil {
+			continue
+		}
+		if c.Undated() {
+			out = append(out, fmt.Sprintf("%s holds no dated line: what it shows is real, but it cannot be placed in time against the other attachments", r.Name))
+			continue
+		}
+		if from, to, ok := c.WallSpan(); ok {
+			on = append(on, placed{r.Name, from, to})
+		}
+	}
+	for _, r := range rs {
+		c := r.p.coll
+		if c == nil || !c.DmesgFromBoot() {
+			continue
+		}
+		boot, _, ok := c.WallSpan()
+		if !ok {
+			continue
+		}
+		var before []string
+		for _, p := range on {
+			if p.name != r.Name && !p.to.After(boot) {
+				before = append(before, fmt.Sprintf("%s (ends %s)", p.name, at(p.to, boot)))
+			}
+		}
+		if len(before) > 0 {
+			out = append(out, fmt.Sprintf("%s starts at a kernel boot at %s, host clock, after %s: the host restarted after that, and its kernel log cannot show what happened before the boot",
+				r.Name, boot.Format("2006-01-02 15:04:05"), strings.Join(before, ", ")))
+		}
+	}
+	for _, r := range rs {
+		c := r.p.coll
+		if c == nil {
+			continue
+		}
+		wf, wt, ok := c.SlowWindow()
+		if !ok {
+			continue
+		}
+		var parts []string
+		for _, p := range on {
+			if p.name == r.Name {
+				continue
+			}
+			span := fmt.Sprintf("%s (%s–%s)", p.name, at(p.from, wf), at(p.to, p.from))
+			switch {
+			case !p.to.After(wf):
+				parts = append(parts, span+" "+distance(wf.Sub(p.to))+" before it")
+			case !p.from.Before(wt):
+				parts = append(parts, span+" "+distance(p.from.Sub(wt))+" after it")
+			default:
+				parts = append(parts, span+" during it")
+			}
+		}
+		if len(parts) > 0 {
+			out = append(out, fmt.Sprintf("the slow queries piled up between %s and %s, host clock (%s); against that window: %s. Only what was captured during it shows the incident itself",
+				wf.Format("2006-01-02 15:04"), at(wt, wf), r.Name, strings.Join(parts, "; ")))
+		}
+	}
+	return out
+}
+
+// at writes a time as a clock reading, with its date when it is not on the
+// same day as ref.
+func at(t, ref time.Time) string {
+	if t.Year() == ref.Year() && t.YearDay() == ref.YearDay() {
+		return t.Format("15:04")
+	}
+	return t.Format("2006-01-02 15:04")
+}
+
+// distance says how far apart two moments are, roughly.
+func distance(d time.Duration) string {
+	switch {
+	case d < 2*time.Hour:
+		return fmt.Sprintf("%.0f min", d.Minutes())
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%.0f h", d.Hours())
+	}
+	return fmt.Sprintf("%.0f days", d.Hours()/24)
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ash/internal/feature"
+	"ash/internal/lockdump"
 	"ash/internal/parse"
 	"ash/internal/sessions"
 )
@@ -20,7 +21,8 @@ type Engine struct {
 	inFly map[string]bool             // expr cycle guard
 	reCa  map[string]*regexp.Regexp
 
-	sess *sessions.Model // built on first use; see Sessions
+	sess  *sessions.Model           // built on first use; see Sessions
+	dumps map[string]*lockdump.Dump // per file glob; see lockDump
 
 	// ExprEval is installed by the derive package to keep the expression
 	// language out of the extraction core.
@@ -149,6 +151,12 @@ func (e *Engine) extract(r *feature.Rule, s *feature.Source) []*feature.Value {
 	if s.Kind == "sessions" {
 		return []*feature.Value{e.sessionsValue(r, s)}
 	}
+	if s.Kind == "slowlog" {
+		return []*feature.Value{e.slowLogValue(r, s)}
+	}
+	if s.Kind == "lockdump" && e.C.pmm == nil {
+		return []*feature.Value{e.lockDumpValue(r, s)}
+	}
 	if s.Kind == "expr" {
 		if e.ExprEval == nil {
 			return []*feature.Value{missing(r, "", "no expression evaluator installed")}
@@ -163,8 +171,8 @@ func (e *Engine) extract(r *feature.Rule, s *feature.Source) []*feature.Value {
 	// An attached error log has one file. Every other file a rule asks for
 	// was not absent from a collection -- there was no collection -- so
 	// "no such file" is not evidence of anything, not even for file_state.
-	if e.C.errlog != nil && len(files) == 0 {
-		return []*feature.Value{missing(r, "", "an error-log capture has no "+s.File)}
+	if e.C.single() && len(files) == 0 {
+		return []*feature.Value{missing(r, "", "a "+e.C.Kind()+" capture has no "+s.File)}
 	}
 	if len(files) == 0 && s.Kind != "file_state" {
 		return []*feature.Value{missing(r, "", "no file matches "+s.File)}

@@ -265,6 +265,19 @@ explanations and the summary as `who:`, never matched on by a rule.
 { "kind": "sessions", "file": "*-processlist", "key": "mdl_blocker_idle_trx" }
 ```
 
+### `lockdump` — InnoDB transaction and lock dumps
+`file` (the capture to read, e.g. `*-log_error`), `key` (one of
+`lockdump.Keys`). Reads the dumps in the file as transactions with the record
+locks they hold and wait for, dated or not, and finds deadlocks as cycles in
+those locks. Scalars; the transactions and statements behind each are
+evidence.
+
+### `slowlog` — an attached slow query log
+`key` (one of `slowlog.Keys`), `file` (documentation only). Only an attached
+slow log has one. `load`, `lock_load` and `finished` are per-minute series
+with real times; the rest are scalars about the problem window. The
+statements behind each are evidence.
+
 ### `vm` — a PMM dump's VictoriaMetrics series
 `metric`, `labels`, `instance_label`, `rate`, `agg`, `per`, `reduce`, `value_label`
 

@@ -1,0 +1,264 @@
+{
+  "pack": "mysql-slowlog",
+  "description": "An attached slow query log, read for time (internal/slowlog): each statement spread over the minutes it ran, the problem window where that load stands out from the rest of the log, and the statements inside the window judged against the same statements before it. Times are exact when the log states its zone or carries SET timestamp. The statements behind each figure are kept as evidence.",
+  "features": [
+    {
+      "name": "mysql.slowlog.entries",
+      "type": "numeric",
+      "unit": "statements",
+      "doc": "Statements in the log, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "entries"
+      }
+    },
+    {
+      "name": "mysql.slowlog.load",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "Slow statements running, minute by minute: each statement spread over the minutes it ran, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "load"
+      }
+    },
+    {
+      "name": "mysql.slowlog.lock_load",
+      "type": "timeseries",
+      "unit": "statements",
+      "doc": "The part of that load spent waiting for locks, minute by minute, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload",
+        "locking"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "lock_load"
+      }
+    },
+    {
+      "name": "mysql.slowlog.finished",
+      "type": "timeseries",
+      "unit": "statements/min",
+      "doc": "Slow statements finishing, minute by minute, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "finished"
+      }
+    },
+    {
+      "name": "mysql.slowlog.window_minutes",
+      "type": "numeric",
+      "unit": "min",
+      "doc": "Length of the problem window: the busiest stretch of slow load, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "window_minutes"
+      }
+    },
+    {
+      "name": "mysql.slowlog.window_load",
+      "type": "numeric",
+      "unit": "statements",
+      "doc": "Slow statements running on average inside the window, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "window_load"
+      }
+    },
+    {
+      "name": "mysql.slowlog.baseline_load",
+      "type": "numeric",
+      "unit": "statements",
+      "doc": "Slow statements running on average in the log before the window, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "baseline_load"
+      }
+    },
+    {
+      "name": "mysql.slowlog.window_vs_baseline",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "Window load over the load before it; 0 when the log holds nothing before the window, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "window_vs_baseline"
+      }
+    },
+    {
+      "name": "mysql.slowlog.peak_load",
+      "type": "numeric",
+      "unit": "statements",
+      "doc": "Slow statements running in the busiest minute, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "peak_load"
+      }
+    },
+    {
+      "name": "mysql.slowlog.window_lock_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the slow time inside the window spent waiting for locks (Lock_time), from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload",
+        "locking"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "window_lock_share"
+      }
+    },
+    {
+      "name": "mysql.slowlog.top_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the slow time inside the window taken by the one statement (literals removed) that took most, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "top_share"
+      }
+    },
+    {
+      "name": "mysql.slowlog.top_newness",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "How new that statement is to the window: 1 when it was not in the log before, 0 when its load did not change, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "top_newness"
+      }
+    },
+    {
+      "name": "mysql.slowlog.top_examined_per_sent",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "Rows that statement examined per row it sent, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "top_examined_per_sent"
+      }
+    },
+    {
+      "name": "mysql.slowlog.top_examined_per_run",
+      "type": "numeric",
+      "unit": "rows",
+      "doc": "Rows that statement examined per run, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "top_examined_per_run"
+      }
+    },
+    {
+      "name": "mysql.slowlog.window_statements",
+      "type": "numeric",
+      "unit": "statements",
+      "doc": "Distinct statements (literals removed) in the window, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "window_statements"
+      }
+    },
+    {
+      "name": "mysql.slowlog.max_query_time_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "The longest statement in the log, from an attached slow query log.",
+      "tags": [
+        "mysql",
+        "slowlog",
+        "workload"
+      ],
+      "source": {
+        "kind": "slowlog",
+        "file": "slowlog",
+        "key": "max_query_time_s"
+      }
+    }
+  ]
+}

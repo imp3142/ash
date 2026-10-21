@@ -1,0 +1,144 @@
+{
+  "pack": "slowlog",
+  "description": "Built on an attached slow query log (features/31-mysql-slowlog.json): the problem window in its own clock, the statements that made it, and whether they waited or worked. Every verdict compares the log with itself -- the window against the time before it, a statement against its own past -- never against a fixed count.",
+  "classifiers": [
+    {
+      "name": "slowlog.window",
+      "title": "Slow-Query Pile-Up Window",
+      "doc": "Whether the slow query log has a stretch where the slow load -- statements spread over the minutes they ran -- stands out from the rest of the log, and for how long. Judged against the log's own time before the window, so it means the same on a busy server and a quiet one; a log that holds nothing before the window cannot say whether the window is unusual. The evidence gives the window in the log's own clock.",
+      "tags": [
+        "slowlog",
+        "workload",
+        "anomaly"
+      ],
+      "requires": [
+        "mysql.slowlog.window_vs_baseline",
+        "mysql.slowlog.window_minutes",
+        "mysql.slowlog.baseline_load"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "standout",
+              "when": "ramp({mysql.slowlog.window_vs_baseline}, 3, 10)",
+              "doc": "The window carries several times the slow load the log shows before it."
+            },
+            {
+              "name": "sustained",
+              "when": "min(ramp({mysql.slowlog.window_vs_baseline}, 3, 10), ramp({mysql.slowlog.window_minutes}, 5, 20))",
+              "doc": "And it lasted many minutes, not one burst."
+            },
+            {
+              "name": "no_baseline",
+              "when": "{mysql.slowlog.window_vs_baseline} == 0",
+              "doc": "The log holds nothing before the window to compare it with."
+            },
+            {
+              "name": "none",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "slowlog.statement_mix",
+      "title": "What the Slow Window Was Made Of",
+      "doc": "Which statements (literals removed) made up the slow time inside the window. One dominating means one statement to fix; a statement that was not in the log before the window, or ran far less, is the change that came with the problem -- a new feature, a plan change, a job started at the wrong time -- even when it is not the slowest single entry.",
+      "tags": [
+        "slowlog",
+        "workload",
+        "query_plan"
+      ],
+      "requires": [
+        "mysql.slowlog.top_share",
+        "mysql.slowlog.top_newness"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "one_dominates",
+              "when": "ramp({mysql.slowlog.top_share}, 0.4, 0.7)"
+            },
+            {
+              "name": "new_statement",
+              "when": "{mysql.slowlog.top_newness} * ramp({mysql.slowlog.top_share}, 0.1, 0.3)",
+              "doc": "The statement that took most of the window was absent, or far rarer, before it."
+            },
+            {
+              "name": "diverse",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "slowlog.wait_vs_work",
+      "title": "Slow Because Waiting or Because Working",
+      "doc": "How much of the slow time inside the window was Lock_time: waiting for table and row locks rather than executing. Statements slow because they wait point at what holds the locks; statements slow because they work point at their plans and the hardware.",
+      "tags": [
+        "slowlog",
+        "locking"
+      ],
+      "requires": [
+        "mysql.slowlog.window_lock_share"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "lock_bound",
+              "when": "ramp({mysql.slowlog.window_lock_share}, 0.2, 0.5)"
+            },
+            {
+              "name": "working",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "slowlog.scan_cost",
+      "title": "Rows Read per Row Returned",
+      "doc": "How many rows the statement that took most of the window examined for each row it sent, and per run. Hundreds of rows examined per row returned, over tens of thousands per run, is a statement reading far more than it needs: a missing or unusable index, a join in the wrong order, a filter applied late.",
+      "tags": [
+        "slowlog",
+        "query_plan"
+      ],
+      "requires": [
+        "mysql.slowlog.top_examined_per_sent",
+        "mysql.slowlog.top_examined_per_run"
+      ],
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "scans",
+              "when": "min(ramp({mysql.slowlog.top_examined_per_sent}, 100, 1000), ramp({mysql.slowlog.top_examined_per_run}, 10000, 100000))"
+            },
+            {
+              "name": "selective",
+              "complement": true,
+              "doc": "The complement of everything else in this group, so it cannot contradict them."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

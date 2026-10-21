@@ -44,7 +44,7 @@ var DefaultLimits = Limits{MaxBytes: 20 << 30, MaxFile: 8 << 30, MaxEntries: 200
 // Capture is one attachment found in an input: a pt-stalk collection, one
 // MySQL service of a pmm-dump, or an error log.
 type Capture struct {
-	// Kind is "pt-stalk", "pmm-dump" or "error-log".
+	// Kind is "pt-stalk", "pmm-dump", "error-log", "slow-log" or "dmesg".
 	Kind string
 	// Dir is where the collection's files are; for an error log, the file.
 	Dir string
@@ -134,10 +134,12 @@ func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int)
 		ticket = TicketFromName(path)
 	}
 	if !st.IsDir() && !IsArchive(path) {
-		if !extract.IsErrorLogFile(path) {
-			return nil, fmt.Errorf("%s: not a directory, a supported archive (.tar.gz, .tgz, .tar.bz2, .tar, .zip) or a MySQL error log", path)
+		kind := extract.LogKind(path)
+		if kind == "" {
+			return nil, fmt.Errorf("%s: not a directory, a supported archive (.tar.gz, .tgz, .tar.bz2, .tar, .zip), "+
+				"a MySQL error log, a slow query log or a kernel log (dmesg)", path)
 		}
-		return []Capture{{Kind: "error-log", Dir: path, Source: source, Name: label, Ticket: ticket}}, nil
+		return []Capture{{Kind: kind, Dir: path, Source: source, Name: label, Ticket: ticket}}, nil
 	}
 	root := path
 	if !st.IsDir() {
@@ -151,7 +153,7 @@ func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int)
 	if err != nil {
 		return nil, err
 	}
-	logs, err := FindErrorLogs(root, dirs, searchDepth)
+	logs, err := FindLogs(root, dirs, searchDepth)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +194,7 @@ func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int)
 		}
 	}
 	for _, l := range logs {
-		out = append(out, Capture{Kind: "error-log", Dir: l, Source: source, Name: sub(l), Ticket: ticket})
+		out = append(out, Capture{Kind: l.Kind, Dir: l.Path, Source: source, Name: sub(l.Path), Ticket: ticket})
 	}
 	// An archive in the pile that cannot be read -- truncated, unsafe, or
 	// holding nothing ASH knows -- does not sink the ones that can; it is
@@ -234,23 +236,40 @@ func FindArchives(root string, collections []string, depth int) ([]string, error
 	return findFiles(root, collections, depth, func(p, name string) bool { return IsArchive(name) })
 }
 
-// errorLogName is what an error log is usually called: mysqld.log,
-// mysql-error.log, host.err, error.log.1, error.log.2.gz. Only files named
-// like this are opened to check, so an archive of thousands of files is not
-// read through.
-var errorLogName = regexp.MustCompile(`(?i)(\.err|\.log|error|mysqld)[^/]*$`)
+// logName is what a log is usually called: mysqld.log, mysql-error.log,
+// host.err, error.log.1, slow.log, mysql-slow.log.gz, dmesg.txt,
+// kern.log, messages. Only files named like this are opened to check, so an
+// archive of thousands of files is not read through.
+var logName = regexp.MustCompile(`(?i)(\.err|\.log|\.txt|error|mysqld|slow|dmesg|kern|messages|syslog)[^/]*$`)
 
-// LooksLikeErrorLogName reports whether a file is named like an error log,
-// the cheap test made before its content is read.
-func LooksLikeErrorLogName(name string) bool { return errorLogName.MatchString(name) }
+// LooksLikeLogName reports whether a file is named like a log, the cheap
+// test made before its content is read.
+func LooksLikeLogName(name string) bool { return logName.MatchString(name) }
 
-// FindErrorLogs returns the MySQL error logs at or below root, at most depth
-// levels down, outside the given collections: the log pt-stalk tailed into
-// its own collection belongs to that collection.
-func FindErrorLogs(root string, collections []string, depth int) ([]string, error) {
-	return findFiles(root, collections, depth, func(p, name string) bool {
-		return errorLogName.MatchString(name) && !IsArchive(name) && extract.IsErrorLogFile(p)
+// Log is a log file found among a ticket's attachments, with its kind:
+// "error-log", "slow-log" or "dmesg".
+type Log struct {
+	Path, Kind string
+}
+
+// FindLogs returns the logs at or below root, at most depth levels down,
+// outside the given collections: the error log pt-stalk tailed into its own
+// collection belongs to that collection.
+func FindLogs(root string, collections []string, depth int) ([]Log, error) {
+	kinds := map[string]string{}
+	paths, err := findFiles(root, collections, depth, func(p, name string) bool {
+		if !logName.MatchString(name) || IsArchive(name) {
+			return false
+		}
+		k := extract.LogKind(p)
+		kinds[p] = k
+		return k != ""
 	})
+	var out []Log
+	for _, p := range paths {
+		out = append(out, Log{Path: p, Kind: kinds[p]})
+	}
+	return out, err
 }
 
 // findFiles walks root at most depth levels down, outside the collections,

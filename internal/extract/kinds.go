@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"strings"
@@ -949,6 +950,22 @@ type MatchedLine struct {
 	At string `json:"at,omitempty"`
 }
 
+// dmesgTime is a kernel-log line's time, as its stamp gave it.
+func dmesgTime(line string) string {
+	st, ok := parse.ParseDmesgLine(line, 0)
+	switch {
+	case !ok:
+		return ""
+	case st.Kind == parse.DmesgUptime:
+		return fmt.Sprintf("%.0f s after boot", st.Uptime)
+	case st.Time.IsZero():
+		return ""
+	case st.Kind == parse.DmesgZoned:
+		return st.Time.Format("2006-01-02 15:04:05Z")
+	}
+	return st.Time.Format("2006-01-02 15:04:05")
+}
+
 // entryTime finds the time of the error-log entry line i belongs to.
 func entryTime(lines []string, i int) string {
 	for j := i; j >= 0 && j > i-500; j-- {
@@ -975,6 +992,12 @@ func (e *Engine) Matches(name string, max int) ([]MatchedLine, int) {
 		s := &srcs[i]
 		// A session measure's "lines" are the sessions behind it: the
 		// thread, its account and the statement, where the measure peaked.
+		if s.Kind == "lockdump" || s.Kind == "slowlog" {
+			if out := e.Culprits(name, max); len(out) > 0 {
+				return out, len(out)
+			}
+			continue
+		}
 		if s.Kind == "sessions" {
 			var out []MatchedLine
 			for _, c := range e.Sessions().Culprits(s.Key, max) {
@@ -1013,8 +1036,11 @@ func (e *Engine) Matches(name string, max int) ([]MatchedLine, int) {
 						ln = ln[:240] + "…"
 					}
 					ml := MatchedLine{File: f.Rel, Line: i + 1, Text: ln}
-					if f.Kind == "log_error" {
+					switch f.Kind {
+					case "log_error":
 						ml.At = entryTime(lines, i)
+					case "dmesg":
+						ml.At = dmesgTime(lines[i])
 					}
 					out = append(out, ml)
 				}

@@ -1,0 +1,176 @@
+{
+  "pack": "mysql-lock-dumps",
+  "description": "The InnoDB transaction and lock dumps in the error log, read as transactions with the record locks they hold and wait for (internal/lockdump). Deadlocks are found as cycles in the locks themselves, so a fragment with every dated line cut away reads the same as a whole log. The transactions and statements behind each figure are kept as evidence.",
+  "features": [
+    {
+      "name": "mysql.errorlog.lock_dump.transactions",
+      "type": "numeric",
+      "unit": "transactions",
+      "doc": "Transactions in the dumps, from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "transactions"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lock_dump.lock_waits",
+      "type": "numeric",
+      "unit": "transactions",
+      "doc": "Transactions waiting for a record lock, from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "lock_waits"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lock_dump.deadlocks",
+      "type": "numeric",
+      "unit": "deadlocks",
+      "doc": "Deadlocks: cycles of two transactions each waiting for a record the other holds, or reported as such, from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "deadlocks"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lock_dump.cross_index_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the deadlocks whose two waits are on different indexes of one table: the same rows locked in opposite orders, from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "cross_index_share"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lock_dump.same_statement_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the deadlocks between two copies of one statement, literals aside, from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "same_statement_share"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lock_dump.locking_read_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the deadlocks between locking reads (SELECT ... FOR UPDATE / FOR SHARE), from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "locking_read_share"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lock_dump.next_key_wait_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the record-lock waits on next-key or gap locks rather than single records, from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "next_key_wait_share"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lock_dump.insert_intention_waits",
+      "type": "numeric",
+      "unit": "waits",
+      "doc": "Record-lock waits for an insert intention: inserts into a gap another transaction locked, from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "insert_intention_waits"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lock_dump.hot_table_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the record-lock waits on the most waited-for table, from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "hot_table_share"
+      }
+    },
+    {
+      "name": "mysql.errorlog.lock_dump.longest_active_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "The longest any dumped transaction had been active, from the InnoDB transaction and lock dumps in the error log (innodb_print_all_deadlocks, the lock monitor), dated or not.",
+      "tags": [
+        "mysql",
+        "errorlog",
+        "locking",
+        "deadlock"
+      ],
+      "source": {
+        "kind": "lockdump",
+        "file": "*-log_error",
+        "key": "longest_active_s"
+      }
+    }
+  ]
+}

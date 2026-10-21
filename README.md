@@ -652,6 +652,59 @@ A matched precedent is only useful if you can see what it turned out to be:
 Stored per ticket rather than per run, because the resolution outlives any
 re-scan. `match` prints it with each proposal, or says `(none recorded)`.
 
+### Loose logs: error logs, slow query logs, kernel logs
+
+A ticket's folder often holds logs beside the captures, and ASH reads each by
+its content, not its name: a file named like a log (`*.log`, `*.err`,
+`*.txt`, `*slow*`, `*dmesg*`, `messages`, ...) is opened and recognised as
+one of three kinds, each an attachment of its own.
+
+- **Error logs**, of any version -- and also a log reduced to InnoDB's dumps
+  alone. A deadlock pasted from `innodb_print_all_deadlocks`, or grepped out
+  of a log, keeps only `TRANSACTION`, `MySQL thread id`, the statement and
+  `RECORD LOCKS`, with every dated line gone. ASH reads the record locks
+  themselves (`internal/lockdump`): who holds which record, who waits for it,
+  and the deadlock cycles between them, over which indexes, running which
+  statements (`mysql.errorlog.lock_dump.*`). Such a log is attached as
+  undated, and the summary says so.
+- **Slow query logs** (`internal/slowlog`, `mysql.slowlog.*`), read for time.
+  Each statement is spread over the minutes it ran (a 300 s statement is five
+  minutes of load, not one entry), the problem window is the stretch where
+  that load stands out from the rest of the log, and the statements inside
+  the window are judged against the same statements before it: one absent
+  before the window and filling it is the change that came with the problem.
+  Starts come from `SET timestamp` and are exact; times are shown in the
+  log's own offset.
+- **Kernel logs** -- `dmesg` (seconds since boot), `dmesg -T` with the
+  weekday and month in the host's locale (`[Mo Apr 20 10:58:28 2026]`,
+  `[pon kwi 20 ...]`), `dmesg --time-format iso`, and syslog's `kernel:`
+  lines. The file is read by the same `os.dmesg.*` rules as pt-stalk's own
+  kernel log, plus `os.dmesg.boot_logged`: a log that starts at a boot holds
+  nothing from before it.
+
+Clusters: `deadlock_locking_read_index_order` (copies of one SELECT ... FOR
+UPDATE locking the same rows through two indexes in opposite orders),
+`deadlock_gap_insert`, `slowlog_pileup_new_statement`,
+`slowlog_pileup_one_statement`, `slowlog_pileup_lock_waits` and
+`slowlog_scan_heavy`, each naming the statements, tables and indexes.
+
+**The stamps.** Attachments of one ticket come from different moments, and
+the summary lines them up on the host's wall clock (pt-stalk's prefixes and
+`dmesg -T` are that clock; a slow log that states its offset converts to it):
+
+```
+Limit: CS0061688_mysqld.log holds no dated line: what it shows is real, but it cannot be placed in time ...
+Limit: CS0061688_dmesg.txt starts at a kernel boot at 2026-04-20 10:58:28, host clock, after
+       CS0061688_log-slow-queries.log (ends 09:13), CS0061688_slgrz2-laadb3 (ends 09:24): the host restarted ...
+Limit: the slow queries piled up between 2026-04-20 08:19 and 09:14, host clock (...log-slow-queries.log);
+       against that window: CS0061688_dmesg.txt (10:58–12:22) 104 min after it; ...slgrz1-laadb4
+       (2026-05-11 09:27–2026-05-13 09:09) 21 days after it; ...slgrz2-laadb3 (09:23–09:24) 9 min after it.
+       Only what was captured during it shows the incident itself
+```
+
+A problem line names the attachment its members were read from, so a slow-log
+finding points at the slow log even when it was combined with a capture.
+
 ### Sessions: naming the query, the transaction, the lock holder
 
 The counters say that something waits; only the sessions say who. ASH joins

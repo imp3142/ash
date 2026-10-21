@@ -63,7 +63,13 @@ type Collection struct {
 	byKind map[string][]*File
 	pmm    *pmmDump  // set when the collection is a pmm-dump
 	errlog *errorLog // set when the collection is an attached error log
+	dmesg  *dmesgLog // set when the collection is an attached kernel log
+	slow   *slowLog  // set when the collection is an attached slow query log
 }
+
+// single reports whether the capture is one attached file -- an error log,
+// a kernel log, a slow query log -- rather than a collection of captures.
+func (c *Collection) single() bool { return c.errlog != nil || c.dmesg != nil || c.slow != nil }
 
 // IsPMM reports whether the collection is a pmm-dump rather than pt-stalk output.
 func (c *Collection) IsPMM() bool { return c.pmm != nil }
@@ -73,6 +79,12 @@ func (c *Collection) IsPMM() bool { return c.pmm != nil }
 // that holds a single MySQL service.
 func OpenCapture(dir, service string) (*Collection, error) {
 	if st, err := os.Stat(dir); err == nil && st.Mode().IsRegular() {
+		switch LogKind(dir) {
+		case "slow-log":
+			return openSlowLog(dir)
+		case "dmesg":
+			return openDmesg(dir)
+		}
 		return openErrorLog(dir)
 	}
 	if IsPMMDump(dir) {
@@ -183,7 +195,7 @@ func globMatch(pat, name string) bool {
 // compared against to decide whether the thing it describes happened during
 // the incident or long before it.
 func (c *Collection) End() time.Time {
-	if c.errlog != nil {
+	if c.single() {
 		return c.Span().To
 	}
 	end := c.Day

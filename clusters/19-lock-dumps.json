@@ -1,0 +1,84 @@
+{
+  "pack": "lock-dumps",
+  "description": "Deadlock shapes read from the InnoDB dumps in the error log (classifiers/49-lock-dumps.json). Each rests on how the locks relate -- the indexes, the statements, the lock kinds -- and names the table and statements in its evidence.",
+  "clusters": [
+    {
+      "name": "cluster.deadlock_locking_read_index_order",
+      "title": "Copies of one locking read deadlocking over two indexes",
+      "doc": "The deadlocks are between copies of one locking read (SELECT ... FOR UPDATE), and each pair waits on two different indexes of one table. Each copy walks a secondary index for its WHERE and ORDER BY and locks the entries, then locks the primary-key rows -- and a concurrent copy that reached the same rows another way, or in another order, holds them the other way round. Typical of a table used as a queue or a counter, claimed with FOR UPDATE. Give the copies one access path in one order (an index covering the WHERE and the ORDER BY, so the primary key is reached in the same order), claim rows by primary key, use SKIP LOCKED for a work queue (8.0), and keep retrying on error 1213. The evidence names the table, the two indexes and the statement.",
+      "tags": [
+        "deadlock",
+        "locking",
+        "application"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "lock_dump.deadlocks",
+          "modifier": "logged",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "repeated"
+          ]
+        },
+        {
+          "classifier": "lock_dump.deadlock_shape",
+          "modifier": "opposite_index_order",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "lock_dump.deadlock_shape",
+          "modifier": "locking_reads",
+          "weight": 0.6,
+          "doc": "Both sides were SELECT ... FOR UPDATE / FOR SHARE."
+        },
+        {
+          "classifier": "lock_dump.deadlock_shape",
+          "modifier": "same_statement",
+          "weight": 0.5,
+          "doc": "Both sides ran the same statement."
+        },
+        {
+          "classifier": "lock_dump.lock_wait_focus",
+          "modifier": "one_table",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.deadlock_gap_insert",
+      "title": "Deadlocks between gap locks and inserts",
+      "doc": "The deadlocks involve an insert waiting for a gap another transaction locked: range scans under REPEATABLE READ lock the gaps between rows, and inserts into those gaps wait, in both directions. READ COMMITTED takes no gap locks for ordinary scans; otherwise narrow the ranges the locking statements scan, or take them through a unique index.",
+      "tags": [
+        "deadlock",
+        "locking",
+        "transactions"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "lock_dump.deadlocks",
+          "modifier": "logged",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "repeated"
+          ]
+        },
+        {
+          "classifier": "lock_dump.deadlock_shape",
+          "modifier": "insert_into_gap",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "lock_dump.lock_wait_focus",
+          "modifier": "gap_locks",
+          "weight": 0.5
+        }
+      ]
+    }
+  ]
+}
