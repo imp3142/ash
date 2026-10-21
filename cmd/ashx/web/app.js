@@ -2037,7 +2037,6 @@ window.addEventListener('hashchange', render);
   const m = state.meta;
   state.dir = m.dir && m.dir !== '.' ? m.dir : saved.dir || '';
   state.db = m.db !== 'ash.db' ? m.db : saved.db || m.db;
-  $('#top-note').textContent = m.cwd;
   render();
   refreshAuth();
   try {
