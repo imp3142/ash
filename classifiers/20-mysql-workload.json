@@ -1,17 +1,17 @@
 {
   "pack": "mysql-workload",
-  "description": "What the server was asked to do and how well it coped: throughput, concurrency, connections, query efficiency and the processlist state profile. Concurrency is normalised by CPU count throughout.",
+  "description": "What the server was asked to do and how well it coped: throughput, concurrency, connections, query efficiency and the processlist state profile. Every magnitude is read against this instance: throughput and concurrency per CPU, connections against max_connections, errors, joins, sort spills and table-cache evictions as a share of the work that produced them.",
   "classifiers": [
     {
       "name": "mysql.throughput",
       "title": "Query Throughput",
-      "doc": "Statements per second, from the derivative of the Questions counter. Also carries the shape of the rate over the window, which is often more informative than its level: a plateau in throughput while concurrency rises is saturation, and a step is usually something outside the database.",
+      "doc": "Statements per second per CPU, from the derivative of the Questions counter divided by the CPU count ({os.cpu.scale_count}). Light and heavy are meant for this instance: a core sustains on the order of a thousand simple statements a second, so the same 5,000 qps is light on 64 CPUs and heavy on 4. The bands reproduce the old absolute thresholds on an 8-CPU host. Also carries the shape of the rate over the window, which is often more informative than its level: a plateau in throughput while concurrency rises is saturation, and a step is usually something outside the database.",
       "tags": [
         "mysql",
         "throughput"
       ],
-      "metric": "{mysql.status.Questions.diff}",
-      "unit": "queries/s",
+      "metric": "{mysql.status.Questions.diff} / {os.cpu.scale_count}",
+      "unit": "queries/s per cpu",
       "groups": [
         {
           "name": "level",
@@ -19,42 +19,42 @@
             {
               "name": "idle",
               "down": [
-                1,
-                10
+                0.125,
+                1.25
               ]
             },
             {
               "name": "light",
               "band": [
-                1,
-                10,
-                200,
-                600
+                0.125,
+                1.25,
+                25,
+                75
               ]
             },
             {
               "name": "moderate",
               "band": [
-                200,
-                600,
-                3000,
-                8000
+                25,
+                75,
+                375,
+                1000
               ]
             },
             {
               "name": "heavy",
               "band": [
-                3000,
-                8000,
-                20000,
-                50000
+                375,
+                1000,
+                2500,
+                6250
               ]
             },
             {
               "name": "very_heavy",
               "up": [
-                20000,
-                80000
+                2500,
+                10000
               ]
             }
           ]
@@ -167,14 +167,14 @@
     {
       "name": "mysql.transaction_rate",
       "title": "Transaction Rate",
-      "doc": "Commits plus rollbacks per second. The denominator for every per-transaction cost -- fsyncs, lock waits, redo bytes.",
+      "doc": "Commits plus rollbacks per second per CPU ({os.cpu.scale_count}). The denominator for every per-transaction cost -- fsyncs, lock waits, redo bytes -- and, per CPU, a rate that means the same on a small and a large host: a hundred transactions a second is a heavy commit stream for two cores and idle for sixty-four. The bands reproduce the old absolute thresholds on an 8-CPU host.",
       "tags": [
         "mysql",
         "throughput",
         "transactions"
       ],
-      "metric": "{mysql.tps}",
-      "unit": "transactions/s",
+      "metric": "{mysql.tps} / {os.cpu.scale_count}",
+      "unit": "transactions/s per cpu",
       "groups": [
         {
           "name": "level",
@@ -182,33 +182,33 @@
             {
               "name": "idle",
               "down": [
-                0.5,
-                5
+                0.0625,
+                0.625
               ]
             },
             {
               "name": "light",
               "band": [
-                0.5,
-                5,
-                100,
-                300
+                0.0625,
+                0.625,
+                12.5,
+                37.5
               ]
             },
             {
               "name": "moderate",
               "band": [
-                100,
-                300,
-                1500,
-                4000
+                12.5,
+                37.5,
+                187.5,
+                500
               ]
             },
             {
               "name": "heavy",
               "up": [
-                1500,
-                10000
+                187.5,
+                1250
               ]
             }
           ]
@@ -570,14 +570,14 @@
     {
       "name": "mysql.connection_errors",
       "title": "Connection Errors",
-      "doc": "Aborted connections and refused handshakes. Aborted clients point at timeouts, packet limits or clients being killed; aborted connects at credentials, TLS or the connection ceiling.",
+      "doc": "Aborted connections and refused handshakes as a share of the connections this server took (Aborted_clients plus Aborted_connects over Connections). Aborted clients point at timeouts, packet limits or clients being killed; aborted connects at credentials, TLS or the connection ceiling. A share rather than a rate because one error a second is noise on a server taking a thousand connections a second and half of everything on one taking two. Sits out on a server with no connection turnover (under one new connection every ten seconds), where a share is undefined; the refusal evidence is then reported by the error log alone.",
       "tags": [
         "mysql",
         "connections",
         "errors"
       ],
-      "metric": "{mysql.status.Aborted_clients.slope} + {mysql.status.Aborted_connects.slope}",
-      "unit": "errors/s",
+      "metric": "{mysql.connection_error_share}",
+      "unit": "ratio",
       "groups": [
         {
           "name": "level",
@@ -585,24 +585,24 @@
             {
               "name": "none",
               "down": [
-                0.01,
-                0.1
+                0.005,
+                0.02
               ]
             },
             {
               "name": "low",
               "band": [
-                0.01,
+                0.005,
+                0.02,
                 0.1,
-                1,
-                5
+                0.3
               ]
             },
             {
               "name": "high",
               "up": [
-                1,
-                20
+                0.1,
+                0.5
               ]
             }
           ]
@@ -622,12 +622,13 @@
             }
           ]
         }
-      ]
+      ],
+      "applies_when": "{mysql.status.Connections.slope} > 0.1"
     },
     {
       "name": "mysql.query_efficiency",
       "title": "Query Efficiency",
-      "doc": "InnoDB rows examined per statement. The single most useful indicator of missing indexes available without a slow log: a server reading thousands of rows per query is scanning, whatever its CPU and I/O look like.",
+      "doc": "InnoDB rows examined per statement. The single most useful indicator of missing indexes available without a slow log: a server reading thousands of rows per query is scanning, whatever its CPU and I/O look like. Kept as an absolute per-statement figure on purpose: a point lookup examines about as many rows as it returns on any host, so the healthy value does not depend on the instance's size, and no global counter gives rows returned to divide by. What the size changes is how much the scanning hurts, which mysql.throughput and the CPU classifiers carry.",
       "tags": [
         "mysql",
         "query_plan",
@@ -724,13 +725,13 @@
     {
       "name": "mysql.join_quality",
       "title": "Join Quality",
-      "doc": "Joins per second executed with no usable index. Each one is quadratic in the row counts involved, so even a low rate is worth naming.",
+      "doc": "Share of SELECTs executed as a join with no usable index (Select_full_join over Com_select). Each one is quadratic in the row counts involved, so even a small share is worth naming. A share rather than a rate per second because the rate scales with how busy the server is: one in fifty SELECTs lacking a join index is the same finding at ten and at ten thousand queries a second.",
       "tags": [
         "mysql",
         "query_plan"
       ],
-      "metric": "{mysql.full_join_per_s}",
-      "unit": "joins/s",
+      "metric": "{mysql.full_join_share}",
+      "unit": "ratio",
       "groups": [
         {
           "name": "level",
@@ -738,29 +739,30 @@
             {
               "name": "none",
               "down": [
-                0.01,
-                0.1
+                0.0005,
+                0.002
               ]
             },
             {
               "name": "occasional",
               "band": [
-                0.01,
-                0.1,
-                5,
-                20
+                0.0005,
+                0.002,
+                0.02,
+                0.05
               ]
             },
             {
               "name": "frequent",
               "up": [
-                5,
-                50
+                0.02,
+                0.1
               ]
             }
           ]
         }
-      ]
+      ],
+      "applies_when": "{mysql.status.Com_select.slope} > 1"
     },
     {
       "name": "mysql.temp_table_pressure",
@@ -808,14 +810,14 @@
     {
       "name": "mysql.sort_pressure",
       "title": "Sort Pressure",
-      "doc": "Sort merge passes per second: sorts that did not fit in sort_buffer_size and had to spill.",
+      "doc": "Sort merge passes per sort performed: the share of this server's sorts that did not fit in sort_buffer_size and spilled to a temporary file (a spilling sort makes at least one pass, a huge one several). Read per sort rather than per second because a reporting server doing a few large sorts and an OLTP server doing thousands of small ones should be judged on how often their own sorts overflow, not on how many sorts they run. Sits out when the server hardly sorts at all.",
       "tags": [
         "mysql",
         "sort",
         "query_plan"
       ],
-      "metric": "{mysql.sort_merge_per_s}",
-      "unit": "passes/s",
+      "metric": "{mysql.merge_passes_per_sort}",
+      "unit": "passes per sort",
       "groups": [
         {
           "name": "level",
@@ -823,29 +825,30 @@
             {
               "name": "none",
               "down": [
-                0.01,
-                0.5
+                0.001,
+                0.01
               ]
             },
             {
               "name": "moderate",
               "band": [
+                0.001,
                 0.01,
-                0.5,
-                20,
-                100
+                0.1,
+                0.3
               ]
             },
             {
               "name": "heavy",
               "up": [
-                20,
-                200
+                0.1,
+                0.5
               ]
             }
           ]
         }
-      ]
+      ],
+      "applies_when": "{mysql.sorts_per_s} > 0.5"
     },
     {
       "name": "mysql.slow_query_prevalence",
@@ -901,7 +904,7 @@
     {
       "name": "mysql.long_running_queries",
       "title": "Long Running Queries",
-      "doc": "Age of the oldest running statement in the processlist. A single query running for minutes is both a cause (it holds locks and read views) and a symptom.",
+      "doc": "Age of the oldest running statement in the processlist. A single query running for minutes is both a cause (it holds locks and read views) and a symptom. Kept in absolute seconds on purpose: the harm is wall-clock time -- metadata locks held, purge held back, an application waiting -- and a five-minute statement holds its locks for five minutes on any host.",
       "tags": [
         "mysql",
         "latency",
@@ -1182,14 +1185,14 @@
     {
       "name": "mysql.table_cache_pressure",
       "title": "Table Cache Pressure",
-      "doc": "Tables evicted from the table open cache per second, plus the miss ratio. Eviction under load makes every subsequent open re-read the dictionary, and on a partitioned schema the cost multiplies.",
+      "doc": "Table-cache evictions (Table_open_cache_overflows) per statement, plus the cache miss ratio. When table_open_cache is too small for the working set, every statement that touches an uncached table forces an eviction and a dictionary re-open, so the figure approaches the number of tables a statement touches; near zero, the cache holds the working set. Per statement rather than per second so that a busy and a quiet server read the same, and because the cost -- re-reading the dictionary, multiplied on a partitioned schema -- is paid by the statements. Sits out when the server is idle.",
       "tags": [
         "mysql",
         "table_cache",
         "saturation"
       ],
-      "metric": "{mysql.table_cache_overflow_per_s}",
-      "unit": "evictions/s",
+      "metric": "{mysql.table_cache_evictions_per_query}",
+      "unit": "evictions/query",
       "groups": [
         {
           "name": "level",
@@ -1197,49 +1200,45 @@
             {
               "name": "none",
               "down": [
-                0.1,
-                1
+                0.0005,
+                0.005
               ]
             },
             {
               "name": "moderate",
               "band": [
-                0.1,
-                1,
-                20,
-                100
+                0.0005,
+                0.005,
+                0.05,
+                0.2
               ]
             },
             {
               "name": "severe",
               "up": [
-                20,
-                200
+                0.05,
+                0.5
               ]
             }
           ]
         },
         {
           "name": "miss_rate",
-          "of": "avg",
           "modifiers": [
             {
               "name": "low_miss",
-              "down": [
-                0.02,
-                0.1
-              ]
+              "when": "fnot(ramp({mysql.table_cache_miss_ratio}, 0.02, 0.1))"
             },
             {
               "name": "high_miss",
-              "up": [
-                0.1,
-                0.4
-              ]
+              "when": "ramp({mysql.table_cache_miss_ratio}, 0.1, 0.4)"
             }
-          ]
+          ],
+          "type": "fuzzy",
+          "doc": "Table_open_cache_misses as a share of all table-cache lookups, read directly from mysql.table_cache_miss_ratio rather than from the eviction metric above."
         }
-      ]
+      ],
+      "applies_when": "{mysql.qps} > 1"
     },
     {
       "name": "mysql.table_lock_contention",
@@ -1287,7 +1286,7 @@
     {
       "name": "mysql.result_size",
       "title": "Result Set Size",
-      "doc": "Bytes sent to clients per statement. Large values with a healthy query count mean the application is fetching more than it uses -- missing LIMIT, SELECT *, or an ORM fetching whole tables.",
+      "doc": "Bytes sent to clients per statement. Large values with a healthy query count mean the application is fetching more than it uses -- missing LIMIT, SELECT *, or an ORM fetching whole tables. Kept absolute on purpose: it is already per statement, and the finding it supports is a property of the queries, the same on any host; what the host changes is the network cost, which the net classifiers read against the interface.",
       "tags": [
         "mysql",
         "workload",
@@ -1339,7 +1338,7 @@
     {
       "name": "mysql.uptime",
       "title": "Server Uptime",
-      "doc": "How long mysqld has been up. A short uptime during an incident reframes everything: a cold buffer pool explains read I/O, and a restart nobody mentioned explains the connection errors.",
+      "doc": "How long mysqld has been up. A short uptime during an incident reframes everything: a cold buffer pool explains read I/O, and a restart nobody mentioned explains the connection errors. Absolute by nature: warm-up and configuration drift are measured in wall-clock time on any host.",
       "tags": [
         "mysql",
         "inventory",

@@ -1,11 +1,11 @@
 {
   "pack": "replication",
-  "description": "Asynchronous replication: lag, thread health, parallel apply and the binary log. The lag and thread classifiers apply only to a server that is actually a replica.",
+  "description": "Asynchronous replication: lag, thread health, parallel apply and the binary log. The lag and thread classifiers apply only to a server that is actually a replica. Lag carries both its absolute size and the replica's pace against the source; workers are read against the host's CPUs and the binary logs against the disk they can fill.",
   "classifiers": [
     {
       "name": "replication.lag",
       "title": "Replication Lag",
-      "doc": "Seconds_Behind_Source as the replica reports it. The figure is the age of the event being applied, so it goes to zero the moment the applier idles even if the replica is missing data -- read it with replication.thread_health.",
+      "doc": "Seconds_Behind_Source as the replica reports it. The figure is the age of the event being applied, so it goes to zero the moment the applier idles even if the replica is missing data -- read it with replication.thread_health. The level is kept in absolute seconds on purpose: staleness is what the application reads, and a minute-old replica is a minute old on any host. The pace group is the relative reading: how fast the lag changes per second of wall time is the replica's apply speed against the source's production rate, and it is the same finding on any host -- +1 s/s means the applier has stopped, +0.5 that it works at half the source's rate, a negative value that it is catching up.",
       "tags": [
         "replication",
         "lag",
@@ -76,6 +76,32 @@
               "name": "falling"
             }
           ]
+        },
+        {
+          "name": "pace",
+          "type": "fuzzy",
+          "doc": "Apply speed against the source, from the slope of Seconds_Behind_Source (mysql.replication.lag_slope, in seconds of lag per second of wall time).",
+          "modifiers": [
+            {
+              "name": "catching_up",
+              "doc": "Lag is shrinking: the applier is faster than the source right now.",
+              "when": "ramp(0 - {mysql.replication.lag_slope}, 0.1, 0.5)"
+            },
+            {
+              "name": "keeping_pace",
+              "when": "min(fnot(ramp({mysql.replication.lag_slope}, 0.05, 0.2)), fnot(ramp(0 - {mysql.replication.lag_slope}, 0.1, 0.5)))"
+            },
+            {
+              "name": "losing_ground",
+              "doc": "Lag grows, but slower than wall time: the applier works at a fraction of the source's rate.",
+              "when": "min(ramp({mysql.replication.lag_slope}, 0.05, 0.2), fnot(ramp({mysql.replication.lag_slope}, 0.6, 0.9)))"
+            },
+            {
+              "name": "stalled",
+              "doc": "Lag grows about as fast as time passes: the applier is doing (almost) nothing.",
+              "when": "ramp({mysql.replication.lag_slope}, 0.6, 0.9)"
+            }
+          ]
         }
       ]
     },
@@ -117,7 +143,7 @@
     {
       "name": "replication.parallel_apply",
       "title": "Parallel Apply Configuration",
-      "doc": "Applier worker count and type. LOGICAL_CLOCK with several workers is what makes a replica keep up with a multi-threaded source; DATABASE-level parallelism rarely helps a single-schema workload.",
+      "doc": "Applier worker count and type. LOGICAL_CLOCK with several workers is what makes a replica keep up with a multi-threaded source; DATABASE-level parallelism rarely helps a single-schema workload. single_threaded is absolute -- one applier is one applier on any host -- while few and many read the worker count against this host's CPUs ({os.cpu.scale_count}): fewer than a quarter of the CPUs available to the applier is few, half or more is many.",
       "tags": [
         "replication",
         "tuning"
@@ -139,19 +165,13 @@
             },
             {
               "name": "few",
-              "band": [
-                1,
-                2,
-                8,
-                16
-              ]
+              "doc": "More than one worker, but under a quarter of this host's CPUs.",
+              "when": "min(ramp({x}, 1, 2), fnot(ramp({x} / {os.cpu.scale_count}, 0.25, 0.5)))"
             },
             {
               "name": "many",
-              "up": [
-                8,
-                32
-              ]
+              "doc": "Half or more of this host's CPUs are available to the applier.",
+              "when": "ramp({x} / {os.cpu.scale_count}, 0.25, 0.5)"
             }
           ]
         },
@@ -284,14 +304,14 @@
     {
       "name": "replication.binlog_volume",
       "title": "Binary Log Volume",
-      "doc": "Binary log bytes on disk, from the file list. Retention against free space: the commonest way a database host fills its own disk.",
+      "doc": "Binary log bytes on disk as a share of the host's largest filesystem, the best available proxy for the volume that holds them (the capture does not say which mount the binlog directory is on). Retention against the disk it can fill: the commonest way a database host fills its own disk, and fifty gigabytes of binlogs are nothing on a ten-terabyte volume and the next outage on a hundred-gigabyte one. Unknown when the capture has no filesystem table.",
       "tags": [
         "replication",
         "binlog",
         "capacity"
       ],
-      "metric": "{mysql.binlog_total_bytes} / 1073741824",
-      "unit": "GiB",
+      "metric": "{mysql.binlog_share_of_largest_fs}",
+      "unit": "share of largest filesystem",
       "groups": [
         {
           "name": "size",
@@ -299,24 +319,25 @@
             {
               "name": "small",
               "down": [
-                1,
-                10
+                0.02,
+                0.05
               ]
             },
             {
               "name": "moderate",
               "band": [
-                1,
-                10,
-                100,
-                300
+                0.02,
+                0.05,
+                0.2,
+                0.35
               ]
             },
             {
               "name": "large",
+              "doc": "A fifth or more of the largest volume is binary logs.",
               "up": [
-                100,
-                500
+                0.2,
+                0.5
               ]
             }
           ]

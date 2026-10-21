@@ -1,6 +1,6 @@
 {
   "pack": "locking",
-  "description": "Who is blocking whom, for how long, and which InnoDB subsystem is contended. Built on information_schema.INNODB_TRX, SHOW ENGINE INNODB MUTEX and pt-stalk's blocking-transaction query -- all three of which newer pt-stalk collects. Every classifier here sits out when the capture is absent, so an older collection reports not-applicable rather than unknown.",
+  "description": "Who is blocking whom, for how long, and which InnoDB subsystem is contended. Built on information_schema.INNODB_TRX, SHOW ENGINE INNODB MUTEX and pt-stalk's blocking-transaction query -- all three of which newer pt-stalk collects. Every classifier here sits out when the capture is absent, so an older collection reports not-applicable rather than unknown. Waits are read against innodb_lock_wait_timeout, queues against the running threads, transaction counts against the CPUs.",
   "classifiers": [
     {
       "name": "innodb.mutex_contention",
@@ -155,14 +155,14 @@
     {
       "name": "innodb.open_transactions",
       "title": "Open Transactions",
-      "doc": "Transactions open inside InnoDB, from information_schema.INNODB_TRX. Unlike the list in SHOW ENGINE INNODB STATUS this is never truncated, so on a busy server it is the number to trust.",
+      "doc": "Transactions open inside InnoDB, from information_schema.INNODB_TRX, per CPU ({os.cpu.scale_count}). Unlike the list in SHOW ENGINE INNODB STATUS this is never truncated, so on a busy server it is the number to trust. Per CPU because the connections that open transactions scale with the host: a hundred open transactions is a normal working set on 64 cores and a crowd of waiting or idle transactions on 4. The bands reproduce the old absolute thresholds on an 8-CPU host.",
       "tags": [
         "innodb",
         "transactions",
         "saturation"
       ],
-      "metric": "{mysql.trx.open_count}",
-      "unit": "transactions",
+      "metric": "{mysql.trx.open_count} / {os.cpu.scale_count}",
+      "unit": "transactions per cpu",
       "applies_when": "defined({mysql.trx.open_count})",
       "groups": [
         {
@@ -171,33 +171,33 @@
             {
               "name": "few",
               "down": [
-                8,
-                25
+                1,
+                3
               ]
             },
             {
               "name": "moderate",
               "band": [
-                8,
-                25,
-                100,
-                250
+                1,
+                3,
+                12.5,
+                31
               ]
             },
             {
               "name": "many",
               "band": [
-                100,
-                250,
-                500,
-                1000
+                12.5,
+                31,
+                62,
+                125
               ]
             },
             {
               "name": "very_many",
               "up": [
-                500,
-                2000
+                62,
+                250
               ]
             }
           ]
@@ -234,7 +234,7 @@
     {
       "name": "innodb.transaction_age",
       "title": "Transaction Age",
-      "doc": "Age of the oldest open transaction, computed from trx_started against the snapshot that captured it. A transaction left open pins a read view, which holds back purge, which grows the undo log and slows every read of the affected rows -- and it usually belongs to an idle connection nobody is watching. A slope near 1.0 s/s means it is simply getting older: nothing is committing it.",
+      "doc": "Age of the oldest open transaction, computed from trx_started against the snapshot that captured it. A transaction left open pins a read view, which holds back purge, which grows the undo log and slows every read of the affected rows -- and it usually belongs to an idle connection nobody is watching. A slope near 1.0 s/s means it is simply getting older: nothing is committing it. Kept in absolute seconds on purpose: purge is held back for exactly that long on any host, and no setting of this instance bounds a transaction's age.",
       "tags": [
         "innodb",
         "transactions",
@@ -335,15 +335,15 @@
     {
       "name": "innodb.lock_wait_queue",
       "title": "Row Lock Wait Queue",
-      "doc": "Transactions sitting in LOCK WAIT, counted directly per snapshot rather than inferred from a counter. Non-zero here with idle hardware is the definition of lock contention.",
+      "doc": "Transactions sitting in LOCK WAIT as a share of the threads running (INNODB_TRX lock waiters over Threads_running), counted directly per snapshot rather than inferred from a counter. Non-zero here with idle hardware is the definition of lock contention; as a share it says how much of the work this server is trying to do is stuck behind a row lock, which makes two waiters a crisis on a four-thread workload and noise on a five-hundred-thread one. The presence group keeps the absolute fact that waiters existed at all, and the duration group reads the longest wait against innodb_lock_wait_timeout.",
       "tags": [
         "innodb",
         "locking",
         "contention",
         "saturation"
       ],
-      "metric": "{mysql.trx.lock_wait_count}",
-      "unit": "transactions",
+      "metric": "{mysql.trx.lock_wait_count} / max(1, {mysql.status.Threads_running.avg})",
+      "unit": "share of running threads",
       "applies_when": "defined({mysql.trx.open_count})",
       "groups": [
         {
@@ -352,33 +352,33 @@
             {
               "name": "none",
               "down": [
-                0.5,
-                1
+                0.01,
+                0.03
               ]
             },
             {
               "name": "few",
               "band": [
-                0.5,
-                1,
-                5,
-                15
+                0.01,
+                0.03,
+                0.15,
+                0.3
               ]
             },
             {
               "name": "many",
               "band": [
-                5,
-                15,
-                50,
-                150
+                0.15,
+                0.3,
+                0.6,
+                0.8
               ]
             },
             {
               "name": "severe",
               "up": [
-                50,
-                300
+                0.6,
+                0.9
               ]
             }
           ]
@@ -407,40 +407,35 @@
         },
         {
           "name": "duration",
-          "of": "max",
           "modifiers": [
             {
               "name": "short",
-              "down": [
-                1,
-                5
-              ]
+              "when": "fnot(ramp(({mysql.trx.longest_wait_s.max} / max(1, {mysql.var.innodb_lock_wait_timeout})), 0.02, 0.1))"
             },
             {
               "name": "seconds",
-              "band": [
-                1,
-                5,
-                30,
-                60
-              ]
+              "when": "min(ramp(({mysql.trx.longest_wait_s.max} / max(1, {mysql.var.innodb_lock_wait_timeout})), 0.02, 0.1), fnot(ramp(({mysql.trx.longest_wait_s.max} / max(1, {mysql.var.innodb_lock_wait_timeout})), 0.6, 0.9)))"
             },
             {
               "name": "near_timeout",
-              "doc": "Approaching innodb_lock_wait_timeout, so these will start failing.",
-              "up": [
-                30,
-                50
-              ]
+              "doc": "Past 60-90% of innodb_lock_wait_timeout, so these will start failing.",
+              "when": "min(ramp(({mysql.trx.longest_wait_s.max} / max(1, {mysql.var.innodb_lock_wait_timeout})), 0.6, 0.9), fnot(min(ramp(({mysql.trx.longest_wait_s.max} / max(1, {mysql.var.innodb_lock_wait_timeout})), 1.5, 3), ramp({mysql.trx.longest_wait_s.max} - {mysql.var.innodb_lock_wait_timeout}, 5, 10))))"
+            },
+            {
+              "name": "implausible",
+              "doc": "The capture reports a wait longer than innodb_lock_wait_timeout allows: the snapshot clock and trx_wait_started disagree, so the duration cannot be read.",
+              "when": "min(ramp(({mysql.trx.longest_wait_s.max} / max(1, {mysql.var.innodb_lock_wait_timeout})), 1.5, 3), ramp({mysql.trx.longest_wait_s.max} - {mysql.var.innodb_lock_wait_timeout}, 5, 10))"
             }
-          ]
+          ],
+          "type": "fuzzy",
+          "doc": "Longest current lock wait (mysql.trx.longest_wait_s) as a share of innodb_lock_wait_timeout, this instance's own point at which a wait becomes an error. InnoDB aborts a wait at the timeout, so a wait that reads well past it cannot have happened: it is a clock or timezone disagreement between the snapshot and trx_wait_started, and is reported as implausible rather than as a near miss."
         }
       ]
     },
     {
       "name": "innodb.transaction_size",
       "title": "Transaction Size",
-      "doc": "Rows modified by the largest open transaction. Large transactions hold more locks for longer, take proportionally longer to roll back, and on a replica they apply as one serialised unit.",
+      "doc": "Rows modified by the largest open transaction. Large transactions hold more locks for longer, take proportionally longer to roll back, and on a replica they apply as one serialised unit. Kept absolute on purpose: the cost per row -- an undo record, a lock, redo -- is the same on any host, so a million-row transaction is a million-row transaction everywhere; what the host changes is how long it takes, which innodb.transaction_age carries.",
       "tags": [
         "innodb",
         "transactions",
@@ -515,7 +510,7 @@
     {
       "name": "locking.blocking_threads",
       "title": "Blocking Threads",
-      "doc": "Threads holding locks that others are waiting for, from pt-stalk's blocking-transaction query. It answers the question the counters cannot: not how much waiting there is, but who is causing it.",
+      "doc": "Threads holding locks that others are waiting for, from pt-stalk's blocking-transaction query. It answers the question the counters cannot: not how much waiting there is, but who is causing it. Kept absolute on purpose: one blocker holding up others is a defect of the workload, equally bad on any host, and the none/few boundary (zero or one blocker) must not move with the host's size.",
       "tags": [
         "locking",
         "contention",
@@ -594,7 +589,7 @@
     {
       "name": "locking.pileup_width",
       "title": "Lock Pile-Up Width",
-      "doc": "Waiters queued behind the worst single blocker. One blocker with twenty waiters is a different problem from twenty blockers with one waiter each: the first is a single bad transaction, the second is a workload-wide access pattern.",
+      "doc": "Waiters queued behind the worst single blocker. One blocker with twenty waiters is a different problem from twenty blockers with one waiter each: the first is a single bad transaction, the second is a workload-wide access pattern. Kept absolute on purpose: the waiters behind one lock are stalled whatever the host size, and the count names the shape of the contention, not a load.",
       "tags": [
         "locking",
         "contention"
@@ -646,14 +641,14 @@
     {
       "name": "locking.wait_duration",
       "title": "Lock Wait Duration",
-      "doc": "Longest time a thread has been waiting for a lock. Read against innodb_lock_wait_timeout: as it approaches it, the waits stop being slow and start being errors.",
+      "doc": "Longest time a thread has been waiting for a lock, as a share of innodb_lock_wait_timeout. The timeout is this instance's own definition of too long: as a wait approaches it, the waits stop being slow and start being errors, and the same twenty seconds is a near miss with the default 50 s and nothing with a timeout of a day. On an instance with a very long timeout every wait reads brief here; mysql.long_running_queries still shows the waiting statements' age in seconds.",
       "tags": [
         "locking",
         "contention",
         "latency"
       ],
-      "metric": "{mysql.locks.max_wait_time_s}",
-      "unit": "s",
+      "metric": "{mysql.locks.max_wait_time_s} / max(1, {mysql.var.innodb_lock_wait_timeout})",
+      "unit": "share of innodb_lock_wait_timeout",
       "applies_when": "defined({mysql.locks.blocking_thread_count})",
       "groups": [
         {
@@ -663,33 +658,33 @@
             {
               "name": "none",
               "down": [
-                0.5,
-                2
+                0.01,
+                0.04
               ]
             },
             {
               "name": "brief",
               "band": [
-                0.5,
-                2,
-                10,
-                20
+                0.01,
+                0.04,
+                0.2,
+                0.4
               ]
             },
             {
               "name": "long",
               "band": [
-                10,
-                20,
-                40,
-                60
+                0.2,
+                0.4,
+                0.7,
+                0.9
               ]
             },
             {
               "name": "near_timeout",
               "up": [
-                40,
-                60
+                0.7,
+                0.95
               ]
             }
           ]
@@ -714,14 +709,14 @@
     {
       "name": "locking.idle_in_transaction",
       "title": "Idle In Transaction",
-      "doc": "How long a blocking thread has sat idle inside its own transaction. This is the worst kind of blocker and the easiest to fix: an application opened a transaction, stopped doing anything, and is holding locks while idle. The remedy is in the application, not the database.",
+      "doc": "How long a blocking thread has sat idle inside its own transaction, as a share of innodb_lock_wait_timeout. This is the worst kind of blocker and the easiest to fix: an application opened a transaction, stopped doing anything, and is holding locks while idle. Read against the timeout because that is what the idleness costs on this instance: a blocker idle for longer than the timeout has turned every waiter behind it into an error. The remedy is in the application, not the database.",
       "tags": [
         "locking",
         "contention",
         "anomaly"
       ],
-      "metric": "{mysql.locks.max_idle_in_trx_s}",
-      "unit": "s",
+      "metric": "{mysql.locks.max_idle_in_trx_s} / max(1, {mysql.var.innodb_lock_wait_timeout})",
+      "unit": "share of innodb_lock_wait_timeout",
       "applies_when": "defined({mysql.locks.blocking_thread_count})",
       "groups": [
         {
@@ -732,34 +727,35 @@
               "name": "none",
               "doc": "Blockers are at least doing work.",
               "down": [
-                0.5,
-                2
+                0.01,
+                0.04
               ]
             },
             {
               "name": "brief",
               "band": [
-                0.5,
-                2,
-                10,
-                30
+                0.01,
+                0.04,
+                0.2,
+                0.5
               ]
             },
             {
               "name": "idle_blocker",
-              "doc": "A thread is holding locks and doing nothing.",
+              "doc": "A thread is holding locks and doing nothing, for a large part of the lock wait timeout or more.",
               "band": [
-                10,
-                30,
-                120,
-                300
+                0.2,
+                0.5,
+                2,
+                5
               ]
             },
             {
               "name": "abandoned_blocker",
+              "doc": "Idle for several lock wait timeouts: whoever waited behind it has already failed.",
               "up": [
-                120,
-                600
+                2,
+                10
               ]
             }
           ]
@@ -767,7 +763,7 @@
         {
           "name": "presence",
           "algo": "duty_cycle",
-          "threshold": 1.0,
+          "threshold": 0.02,
           "modifiers": [
             {
               "name": "never"
@@ -784,7 +780,8 @@
             {
               "name": "always"
             }
-          ]
+          ],
+          "doc": "Share of snapshots with a blocker idle for at least 2% of innodb_lock_wait_timeout (one second at the default)."
         }
       ]
     },

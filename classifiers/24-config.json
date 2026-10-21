@@ -48,7 +48,7 @@
     {
       "name": "config.memory_ratio",
       "title": "Memory Per CPU",
-      "doc": "GiB of RAM per virtual CPU. Database instances are usually provisioned around 4-8 GiB per core; far below that and the buffer pool cannot cover the concurrency the CPUs invite.",
+      "doc": "GiB of RAM per virtual CPU. Database instances are usually provisioned around 4-8 GiB per core; far below that and the buffer pool cannot cover the concurrency the CPUs invite. A ratio of the instance's own resources, so it needs no further normalisation.",
       "tags": [
         "sizing",
         "inventory"
@@ -89,7 +89,7 @@
     {
       "name": "config.observability",
       "title": "Observability Posture",
-      "doc": "Whether the instrumentation needed to diagnose this server is switched on. A collection taken with performance_schema off and the slow log disabled is missing most of its MySQL-side evidence, and saying so early is worth more than guessing later.",
+      "doc": "Whether the instrumentation needed to diagnose this server is switched on. A collection taken with performance_schema off and the slow log disabled is missing most of its MySQL-side evidence, and saying so early is worth more than guessing later. slow_log_threshold_high reads long_query_time in absolute seconds on purpose: two to ten seconds is longer than any interactive request tolerates on any host, so a threshold there hides what matters whatever the instance's size.",
       "tags": [
         "config",
         "observability",

@@ -1,0 +1,203 @@
+{
+  "pack": "relative-workload",
+  "description": "References that let the workload, locking, replication and Galera classifiers read demand against this instance's own capacity and configuration instead of an absolute scale.",
+  "features": [
+    {
+      "name": "mysql.version_major",
+      "type": "numeric",
+      "doc": "The server's major version as a number (5, 8, 10 ...), for rules that need to compare versions arithmetically: defaults and option names change between majors.",
+      "tags": [
+        "mysql",
+        "inventory",
+        "derived"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "version",
+        "pattern": "^(\\d+)\\.",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.galera.fc_limit_configured",
+      "type": "numeric",
+      "unit": "write_sets",
+      "doc": "gcs.fc_limit as the provider reports it in wsrep_provider_options: the receive-queue length at which this node makes the whole cluster pause (flow control). It is the capacity every apply-lag reading on a Galera node should be measured against.",
+      "tags": [
+        "mysql",
+        "galera",
+        "pxc",
+        "variable"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "wsrep_provider_options",
+        "pattern": "gcs\\.fc_limit = (\\d+)",
+        "group": 1
+      }
+    },
+    {
+      "name": "mysql.galera.fc_limit",
+      "type": "numeric",
+      "unit": "write_sets",
+      "doc": "The flow-control queue limit the apply-lag classifier divides by: gcs.fc_limit from wsrep_provider_options when the capture has the variables (pt-stalk always does), otherwise the provider's default -- 100 on Percona XtraDB Cluster 8.x, 16 on every other Galera build (5.7, MariaDB, upstream Galera 4) -- which is what a PMM dump, where provider options are not exported, falls back to. The fallback is documented here because a Galera node with no reachable limit would otherwise read unknown for apply lag on every PMM capture.",
+      "tags": [
+        "mysql",
+        "galera",
+        "pxc",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "coalesce({mysql.galera.fc_limit_configured}, if({mysql.version_major} == 8 || {mysql.version_major} == 9, 100, 16))"
+      }
+    },
+    {
+      "name": "mysql.galera.send_backlog_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "The send queue expressed in seconds of this node's own replication rate (average wsrep_local_send_queue over wsrep_replicated per second, Little's law): how long the write sets waiting to leave this node represent at the pace it normally replicates. A queue of ten is a blip on a node replicating a thousand write sets a second and a ten-second stall on one replicating one.",
+      "tags": [
+        "mysql",
+        "galera",
+        "pxc",
+        "derived",
+        "net"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.wsrep_local_send_queue.avg} / max(0.001, {mysql.status.wsrep_replicated.slope})"
+      }
+    },
+    {
+      "name": "mysql.galera.bf_abort_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Local transactions brute-force aborted as a share of the local write transactions this node attempted (wsrep_local_bf_aborts over wsrep_replicated plus the aborts themselves). It is how often this node's own commits fail to make way for replicated write sets, whatever the node's write volume.",
+      "tags": [
+        "mysql",
+        "galera",
+        "pxc",
+        "derived",
+        "contention"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.wsrep_local_bf_aborts.slope} / max(0.001, {mysql.status.wsrep_replicated.slope} + {mysql.status.wsrep_local_bf_aborts.slope})"
+      }
+    },
+    {
+      "name": "mysql.sorts_per_s",
+      "type": "numeric",
+      "unit": "sorts/s",
+      "doc": "Sorts the server performed per second, scans and ranges together: the denominator that turns Sort_merge_passes into a per-sort cost.",
+      "tags": [
+        "mysql",
+        "derived",
+        "sort"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Sort_scan.slope} + {mysql.status.Sort_range.slope}"
+      }
+    },
+    {
+      "name": "mysql.merge_passes_per_sort",
+      "type": "numeric",
+      "unit": "passes",
+      "doc": "Sort merge passes per sort performed: the share of this server's sorts that overflowed sort_buffer_size and went through a temporary file (a sort that spills makes at least one pass, a huge one several). One in a hundred is a tuning note, one in ten is a spilling workload, whatever the absolute rate.",
+      "tags": [
+        "mysql",
+        "derived",
+        "sort",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Sort_merge_passes.slope} / max(0.001, {mysql.sorts_per_s})"
+      }
+    },
+    {
+      "name": "mysql.full_join_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of SELECTs executed as a join with no usable index (Select_full_join over Com_select). A rate of full joins per second depends on how busy the server is; the share says how much of this server's read workload is paying the quadratic price.",
+      "tags": [
+        "mysql",
+        "derived",
+        "query_plan"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Select_full_join.slope} / max(0.001, {mysql.status.Com_select.slope})"
+      }
+    },
+    {
+      "name": "mysql.table_cache_evictions_per_query",
+      "type": "numeric",
+      "unit": "evictions/query",
+      "doc": "Table-cache evictions (Table_open_cache_overflows) per statement. When table_open_cache is too small for the working set every statement that touches an uncached table forces an eviction and a dictionary re-open, so this approaches the number of tables a statement touches; near zero, the cache holds the working set. Per statement rather than per second so that a busy and a quiet server read the same.",
+      "tags": [
+        "mysql",
+        "derived",
+        "table_cache"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Table_open_cache_overflows.slope} / max(0.001, {mysql.status.Questions.slope})"
+      }
+    },
+    {
+      "name": "mysql.connection_error_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Aborted clients plus aborted connects per connection made: the share of this server's sessions that ended abnormally or never got in. One error a second is noise on a server taking a thousand connections a second and half of everything on one taking two, so the share is what to read.",
+      "tags": [
+        "mysql",
+        "derived",
+        "connections",
+        "errors"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Aborted_clients.slope} + {mysql.status.Aborted_connects.slope}) / max(0.001, {mysql.status.Connections.slope})"
+      }
+    },
+    {
+      "name": "mysql.replication.lag_slope",
+      "type": "numeric",
+      "unit": "s/s",
+      "doc": "How fast Seconds_Behind_Source changes, in seconds of lag per second of wall time. It is the replica's apply speed measured against the source's production rate: 0 means the applier keeps pace, +1 means it has stopped altogether (lag grows as fast as time passes), +0.5 means it applies at half the rate the source commits, and a negative value is the rate at which it is catching up. Positive here with any lag is the finding that matters, whatever the lag's absolute size.",
+      "tags": [
+        "mysql",
+        "replication",
+        "lag",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.replication.seconds_behind.slope}"
+      }
+    },
+    {
+      "name": "mysql.binlog_share_of_largest_fs",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Binary log bytes on disk as a share of the host's largest filesystem, the best available proxy for the volume that holds them (the binlog directory's own mount is not identified by the capture). Fifty gigabytes of binlogs are nothing on a ten-terabyte volume and the next outage on a hundred-gigabyte one, so retention is read against the disk it can fill.",
+      "tags": [
+        "mysql",
+        "binlog",
+        "capacity",
+        "derived"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.binlog_total_bytes} / max(1, max({os.fs.size_kb}) * 1024)"
+      }
+    }
+  ]
+}
