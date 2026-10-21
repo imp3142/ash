@@ -182,6 +182,16 @@ func writeFinding(w *strings.Builder, f Finding) {
 			fmt.Fprintf(w, "- %s = %.2f%s\n", e.Key, e.Degree, req)
 		}
 	}
+	if len(f.Why) > 0 {
+		fmt.Fprintf(w, "\nWhy, from the data (each member, the value judged, and when its condition held):\n")
+		for _, l := range f.Why {
+			if strings.HasPrefix(l, "  ") {
+				fmt.Fprintf(w, "  - %s\n", strings.TrimSpace(l))
+				continue
+			}
+			fmt.Fprintf(w, "- %s\n", l)
+		}
+	}
 	if len(f.Missing) > 0 {
 		fmt.Fprintf(w, "Could not be evaluated on this collection: %s\n",
 			strings.Join(f.Missing, ", "))
@@ -258,6 +268,10 @@ Ground rules:
    comes from a precedent names its ticket number; a step that names none is
    your own reasoning and must say so. Read no ticket other than the ones the
    brief allows.
+
+9. When you say why a problem is present, cite the data the brief gives under
+   "Why, from the data": the value and the time window in which the condition
+   held. Do not describe a moment the brief does not name.
 
 6. Findings marked as standing facts are properties of the configuration, not
    explanations of today's problem. Report them as worth fixing, separately

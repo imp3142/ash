@@ -1,0 +1,332 @@
+// Package explain answers "why was this cluster selected?" with the data: for
+// each member of the cluster, how strongly it held, how much it counted, and
+// the classifier evidence behind it -- the series, the value it was reduced
+// to and the stretches of the capture in which the condition held.
+//
+// The same explanation feeds the web interface (as plots), `ashx explain` and
+// the stage #5 brief (as text), so the engineer and the model cite the same
+// moments.
+package explain
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"ash/internal/classify"
+	"ash/internal/cluster"
+)
+
+// Explanation is one cluster's membership, member by member.
+type Explanation struct {
+	Cluster   string   `json:"cluster"`
+	Title     string   `json:"title"`
+	Doc       string   `json:"doc,omitempty"`
+	Kind      string   `json:"kind"`
+	Aggregate string   `json:"aggregate"`
+	Degree    float64  `json:"degree"`
+	Vetoed    string   `json:"vetoed,omitempty"`
+	Capture   string   `json:"capture,omitempty"`
+	Members   []Member `json:"members"`
+}
+
+// Member is one member of a cluster and what it rests on.
+type Member struct {
+	Role       string   `json:"role"` // required, supporting, against
+	Classifier string   `json:"classifier"`
+	Modifiers  []string `json:"modifiers"`
+	Weight     float64  `json:"weight"`
+	Min        float64  `json:"min,omitempty"`
+	Doc        string   `json:"doc,omitempty"`
+	// Degree is how strongly the member held; nil when its classifier was
+	// not decided for this capture.
+	Degree *float64 `json:"degree,omitempty"`
+	// Term is the member's contribution to the aggregate: 1 - w(1 - μ) for
+	// a member, the factor 1 - wμ for an exclude.
+	Term *float64 `json:"term,omitempty"`
+	// Binding marks the member that set the score.
+	Binding  bool               `json:"binding,omitempty"`
+	Evidence *classify.Evidence `json:"evidence,omitempty"`
+}
+
+// Explain builds the explanation of a membership. evidence returns a
+// classifier's evidence, or nil when there is none.
+func Explain(m cluster.Membership, c *cluster.Cluster, evidence func(classifier string) *classify.Evidence) *Explanation {
+	agg := string(c.Aggregate)
+	if agg == "" {
+		agg = string(cluster.AggWeightedMin)
+	}
+	kind := c.Kind
+	if kind == "" {
+		kind = "symptom"
+	}
+	x := &Explanation{Cluster: c.Name, Title: c.Title, Doc: c.Doc, Kind: kind, Aggregate: agg,
+		Degree: m.Degree, Vetoed: m.Vetoed}
+	add := func(list []cluster.Member, scores []cluster.MemberScore, against bool) {
+		for i := range list {
+			mem := &list[i]
+			w := mem.Weight
+			if w <= 0 {
+				w = 1
+			}
+			role := "supporting"
+			switch {
+			case against:
+				role = "against"
+			case mem.Required:
+				role = "required"
+			}
+			min := mem.Min
+			if mem.Required && min <= 0 {
+				min = 0.05
+			}
+			out := Member{Role: role, Classifier: mem.Classifier,
+				Modifiers: append([]string{mem.Modifier}, mem.Or...), Weight: w, Min: min, Doc: mem.Doc}
+			key := strings.Join(keysOf(mem), "|")
+			for _, s := range scores {
+				if s.Key == key && s.Supported {
+					d := s.Degree
+					out.Degree = &d
+					t := 1 - w*(1-d)
+					if against {
+						t = 1 - w*d
+					}
+					out.Term = &t
+				}
+			}
+			if evidence != nil {
+				out.Evidence = trim(evidence(mem.Classifier), out.Modifiers)
+			}
+			x.Members = append(x.Members, out)
+		}
+	}
+	add(c.Members, m.Members, false)
+	add(c.Excludes, m.Excluded, true)
+
+	// The member that set the score, for the aggregates that take a minimum.
+	if m.Vetoed == "" && (agg == string(cluster.AggWeightedMin) || agg == string(cluster.AggMin)) {
+		best := -1
+		for i := range x.Members {
+			mm := &x.Members[i]
+			if mm.Role == "against" || mm.Term == nil {
+				continue
+			}
+			if best < 0 || *mm.Term < *x.Members[best].Term {
+				best = i
+			}
+		}
+		// A member only set the score if it lowered it: when every member
+		// held fully, none did.
+		if best >= 0 && *x.Members[best].Term < 1 {
+			x.Members[best].Binding = true
+		}
+	}
+	return x
+}
+
+func keysOf(m *cluster.Member) []string {
+	out := []string{m.Classifier + "." + m.Modifier}
+	for _, o := range m.Or {
+		out = append(out, m.Classifier+"."+o)
+	}
+	return out
+}
+
+// trim keeps the groups of a classifier's evidence that hold the member's
+// modifiers: a member about "poor latency" is explained by the latency level,
+// not by its dynamics.
+func trim(ev *classify.Evidence, modifiers []string) *classify.Evidence {
+	if ev == nil {
+		return nil
+	}
+	want := map[string]bool{}
+	for _, m := range modifiers {
+		want[m] = true
+	}
+	out := *ev
+	out.Groups = nil
+	for _, g := range ev.Groups {
+		for _, m := range g.Modifiers {
+			if want[m.Name] {
+				out.Groups = append(out.Groups, g)
+				break
+			}
+		}
+	}
+	return &out
+}
+
+// ---------------------------------------------------------------------------
+// text
+// ---------------------------------------------------------------------------
+
+// Text renders the explanation for a terminal or a model: one block per
+// member, each with the value its classifier judged and the stretches of the
+// capture in which the condition held.
+func (x *Explanation) Text() string {
+	var b strings.Builder
+	p := func(f string, a ...any) { fmt.Fprintf(&b, f, a...) }
+	p("%s -- %s: %.0f%%", x.Cluster, x.Title, x.Degree*100)
+	if x.Capture != "" {
+		p(" (in %s)", x.Capture)
+	}
+	p("\n  %s, %s\n", x.Kind, aggText(x.Aggregate))
+	if x.Vetoed != "" {
+		p("  vetoed: %s\n", x.Vetoed)
+	}
+	for _, m := range x.Members {
+		p("\n  %s\n", m.Line())
+		for _, l := range m.EvidenceLines() {
+			p("      %s\n", l)
+		}
+	}
+	return b.String()
+}
+
+func aggText(a string) string {
+	switch a {
+	case "weighted_min":
+		return "the score is the minimum of 1 - w(1 - μ) over its members"
+	case "min":
+		return "the score is the weakest member"
+	case "product":
+		return "the score is the product of 1 - w(1 - μ)"
+	case "weighted_mean":
+		return "the score is the weighted mean of its members"
+	}
+	return "aggregate " + a
+}
+
+// Line is a member's one-line summary.
+func (m Member) Line() string {
+	var b strings.Builder
+	switch m.Role {
+	case "against":
+		b.WriteString("against   ")
+	case "required":
+		b.WriteString("required  ")
+	default:
+		b.WriteString("supports  ")
+	}
+	b.WriteString(m.Classifier + " is " + strings.Join(m.Modifiers, " | "))
+	switch {
+	case m.Degree == nil:
+		b.WriteString(": not decided for this capture")
+	case m.Role == "required":
+		fmt.Fprintf(&b, ": μ %.2f (must reach %.2f)", *m.Degree, m.Min)
+	case m.Role == "against":
+		fmt.Fprintf(&b, ": μ %.2f, w %.2f, scales the score by %.2f", *m.Degree, m.Weight, *m.Term)
+	default:
+		fmt.Fprintf(&b, ": μ %.2f, w %.2f, caps the score at %.2f", *m.Degree, m.Weight, *m.Term)
+	}
+	if m.Binding {
+		b.WriteString(" -- this set the score")
+	}
+	return b.String()
+}
+
+// EvidenceLines are the facts behind a member: the value judged and when the
+// condition held.
+func (m Member) EvidenceLines() []string {
+	ev := m.Evidence
+	if ev == nil {
+		return nil
+	}
+	if !ev.Applicable {
+		return []string{"does not apply: " + ev.Reason}
+	}
+	if ev.Unknown {
+		return []string{"could not be decided: " + ev.Reason}
+	}
+	want := map[string]bool{}
+	for _, mod := range m.Modifiers {
+		want[mod] = true
+	}
+	var out []string
+	for _, g := range ev.Groups {
+		// A bands or algorithm verdict is about the group's value; a rules or
+		// fuzzy one is about its expression, whose inputs are listed instead.
+		if g.Value != nil && (g.Type == "bands" || g.Type == "algo") {
+			out = append(out, fmt.Sprintf("%s = %s %s (%s of the series)", g.Name, num(*g.Value), g.Unit, orAvg(g.Of)))
+		}
+		if len(g.Inputs) > 0 {
+			var parts []string
+			for _, in := range g.Inputs {
+				parts = append(parts, fmt.Sprintf("%s = %s", in.Ref, num(in.Value)))
+			}
+			out = append(out, "reads "+strings.Join(parts, ", "))
+		}
+		for _, mk := range g.Marks {
+			out = append(out, fmt.Sprintf("%s: %s at %s", mk.Label, num(mk.At.V), when(mk.At)))
+		}
+		for _, mod := range g.Modifiers {
+			if !want[mod.Name] {
+				continue
+			}
+			line := fmt.Sprintf("%s (%s): μ %.2f", mod.Name, mod.Definition, mod.Degree)
+			if len(mod.Windows) > 0 {
+				line += fmt.Sprintf(", held in %.0f%% of samples: %s", mod.Held*100, windows(mod.Windows, 3))
+			}
+			out = append(out, line)
+		}
+		if len(g.Refs) > 0 {
+			out = append(out, "composite of "+strings.Join(g.Refs, ", "))
+		}
+	}
+	return out
+}
+
+func orAvg(of string) string {
+	if of == "" {
+		return "avg"
+	}
+	return of
+}
+
+func windows(ws []classify.EvidenceWindow, most int) string {
+	var parts []string
+	for i, w := range ws {
+		if i == most {
+			parts = append(parts, fmt.Sprintf("and %d more", len(ws)-most))
+			break
+		}
+		s := when(w.From)
+		if w.To.I != w.From.I && when(w.To) != s {
+			s += "–" + when(w.To)
+			if w.From.T != 0 && w.To.T != 0 {
+				s += fmt.Sprintf(" (%s)", dur(w.To.T-w.From.T))
+			}
+		}
+		s += ", peak " + num(w.Peak.V)
+		parts = append(parts, s)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// when names a sample: its clock time when the series is timestamped, its
+// position otherwise.
+func when(p classify.EvidencePoint) string {
+	if p.T != 0 {
+		return time.UnixMilli(p.T).Format("15:04:05")
+	}
+	return fmt.Sprintf("sample %d", p.I)
+}
+
+func dur(ms int64) string {
+	d := time.Duration(ms) * time.Millisecond
+	if d < time.Minute {
+		return fmt.Sprintf("%.0f s", d.Seconds())
+	}
+	return d.Round(time.Second).String()
+}
+
+func num(f float64) string {
+	switch a := math.Abs(f); {
+	case a >= 100 || f == math.Trunc(f):
+		return fmt.Sprintf("%.0f", f)
+	case a >= 1:
+		return fmt.Sprintf("%.2f", f)
+	}
+	return fmt.Sprintf("%.3g", f)
+}

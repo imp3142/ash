@@ -14,6 +14,7 @@ import (
 	"ash/internal/archive"
 	"ash/internal/brief"
 	"ash/internal/config"
+	"ash/internal/explain"
 	"ash/internal/llm"
 	"ash/internal/mcpx"
 	"ash/internal/selection"
@@ -468,7 +469,14 @@ func cmdSolve(o *options, args []string) error {
 		Actions:     p.actions,
 		Captures:    p.captureNames(),
 		ClusterFrom: p.clusterFrom,
-		TicketTool:  ticketTool,
+		Explain: func(name string) *explain.Explanation {
+			x, err := p.explainCluster(name)
+			if err != nil {
+				return nil
+			}
+			return x
+		},
+		TicketTool: ticketTool,
 	})
 	system, err := systemPrompt(cfg, o)
 	if err != nil {

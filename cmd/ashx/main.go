@@ -194,7 +194,7 @@ func run(args []string) error {
 	switch cmd {
 	case "list":
 		return cmdList(&o)
-	case "describe", "explain":
+	case "describe":
 		return cmdDescribe(&o, fl.Args())
 	case "extract":
 		return cmdExtract(&o, fl.Args())
@@ -224,6 +224,8 @@ func run(args []string) error {
 		return cmdClusters(&o)
 	case "cluster":
 		return cmdCluster(&o)
+	case "explain":
+		return cmdExplain(&o, fl.Args())
 	case "match":
 		return cmdMatch(&o, fl.Args())
 	case "annotate":
@@ -287,6 +289,10 @@ storage (the history stage #3 clusters over: which ticket had what):
 stage #3, clusters:
   ashx clusters  [-tags ...] [-pack ...]
   ashx match     [-db cases.db] [-cutoff 0.4] <capture> [<capture> ...]
+  ashx explain   [-select cluster.a,cluster.b] [-format json] <capture> [<capture> ...]
+                 why each matched cluster was selected: every member, how much
+                 it counted, the value its classifier judged and the stretches
+                 of the capture in which the condition held
   ashx cluster   -db cases.db [-k N] [-min-runs N] [-save clusters/discovered.json]
   ashx annotate  -ticket ID -summary "..." -resolution "..."
 
@@ -1460,10 +1466,28 @@ func storeOne(db *store.Store, o *options, feats *feature.Registry, cls *classif
 	}
 	evaluated := action.Evaluate(actions, ce, byCluster)
 
-	return db.SaveRun(info, res, values, results, evaluated, packs, store.SaveOptions{
+	saved, err := db.SaveRun(info, res, values, results, evaluated, packs, store.SaveOptions{
 		Series:  o.series,
 		Replace: o.replace,
 	})
+	if err != nil || saved.Skipped {
+		return saved, err
+	}
+	// The evidence behind every decided verdict, so the stored ticket can
+	// later say why its clusters matched.
+	var evs []*classify.Evidence
+	for _, r := range results {
+		if !r.Applicable || r.Unknown {
+			continue
+		}
+		if def, ok := cls.Get(r.Name); ok {
+			evs = append(evs, ce.Explain(def))
+		}
+	}
+	if err := db.SaveEvidence(saved.RunID, evs); err != nil {
+		return saved, fmt.Errorf("storing evidence: %w", err)
+	}
+	return saved, nil
 }
 
 // scalarString reads one string feature for the run's metadata, tolerating
@@ -2073,6 +2097,9 @@ type problem struct {
 	// stage #1 and #2 detail behind the cluster memberships.
 	coll    *extract.Collection
 	results []*classify.Result
+	// ce is kept so that a verdict can be explained after the fact: the
+	// evidence behind a classifier is built on demand, from the same engine.
+	ce *classify.Engine
 	// actions are the obvious actions evaluated against the collection, fired
 	// or not; action.Fired keeps the ones to report.
 	actions []*action.Result
@@ -2114,7 +2141,7 @@ func analyse(o *options, dir, service string) (*problem, error) {
 	res := derive.Install(eng)
 	ce := classify.NewEngine(res, cls)
 
-	p := &problem{dir: dir, degrees: map[string]float64{}, clusters: clusters, res: res, coll: c}
+	p := &problem{dir: dir, degrees: map[string]float64{}, clusters: clusters, res: res, coll: c, ce: ce}
 	conf := map[string]float64{}
 	p.results = ce.EvaluateAll()
 	for _, r := range p.results {

@@ -463,7 +463,156 @@ function clusterDetail(c, stored) {
     el('div', {}, tags(c.tags)),
     (c.members || []).length ? [el('h3', {}, 'Members'), memberRows(c.members)] : null,
     (c.excluded || []).length ? [el('h3', {}, 'Argues against'), memberRows(c.excluded)] : null,
+    whyBlock(c.cluster, stored),
     el('p', {}, el('a', { href: '#/catalogue/clusters/' + encodeURIComponent(c.cluster) }, 'Definition')));
+}
+
+// ---------------------------------------------------------------------------
+// Why a cluster matched: the evidence behind each member
+// ---------------------------------------------------------------------------
+
+state.why = state.why || {};
+
+// whyBlock loads, on demand, the explanation of one cluster: for a collection
+// under analysis, or for the stored ticket being viewed.
+function whyBlock(cluster, stored) {
+  const ticket = stored && state.ticket.doc && state.ticket.doc.run.Ticket;
+  const key = (stored ? 'ticket:' + ticket : 'dir:' + (state.an && state.an.dir)) + ':' + cluster;
+  const box = el('div', { class: 'why' });
+  const cached = state.why[key];
+  const show = (doc) => {
+    box.replaceChildren(el('h3', {}, 'Why — the evidence behind each member'));
+    if (doc.error) { box.append(el('div', { class: 'note err' }, doc.error)); return; }
+    if (stored && !doc.evidence_recorded) {
+      box.append(el('p', { class: 'dim' }, 'This ticket was stored before evidence was recorded. Re-store it to see the data behind each member.'));
+    }
+    box.append(renderExplanation(doc.explanation || doc));
+  };
+  if (cached) { show(cached); return box; }
+  box.append(el('button', { onclick: async () => {
+    box.replaceChildren(el('p', {}, el('span', { class: 'spinner' }), 'gathering the evidence…'));
+    const url = stored
+      ? `/api/ticket/explain?${histQuery()}&ticket=${encodeURIComponent(ticket)}&cluster=${encodeURIComponent(cluster)}`
+      : `/api/explain?dir=${encodeURIComponent(state.an.dir)}&cluster=${encodeURIComponent(cluster)}`;
+    try { state.why[key] = await api(url); } catch (e) { state.why[key] = { error: e.message }; }
+    show(state.why[key]);
+  } }, 'Show the evidence'));
+  return box;
+}
+
+function memberLine(m) {
+  const mods = m.modifiers.join(' | ');
+  const deg = m.degree == null ? 'not decided for this capture'
+    : m.role === 'required' ? `μ ${m.degree.toFixed(2)} — must reach ${fmt(m.min)}`
+      : m.role === 'against' ? `μ ${m.degree.toFixed(2)}, w ${fmt(m.weight)} — scales the score by ${m.term.toFixed(2)}`
+        : `μ ${m.degree.toFixed(2)}, w ${fmt(m.weight)} — caps the score at ${m.term.toFixed(2)}`;
+  return el('h4', {}, el('span', { class: 'tag' }, m.role),
+    el('a', { class: 'mono', href: '#/catalogue/classifiers/' + encodeURIComponent(m.classifier) }, m.classifier),
+    el('span', {}, (m.role === 'against' ? 'is not ' : 'is ') + mods),
+    el('span', { class: 'dim' }, deg),
+    m.binding && el('span', { class: 'tag binding' }, 'set the score'));
+}
+
+function renderExplanation(x) {
+  const root = el('div', { class: 'explanation' });
+  root.append(el('p', {}, el('strong', {}, `${pct(x.degree)} membership`),
+    x.capture ? el('span', { class: 'dim' }, ` — in capture ${x.capture}`) : null,
+    x.vetoed ? el('span', { class: 'dim' }, ` — vetoed: ${x.vetoed}`) : null));
+  for (const m of x.members || []) {
+    const card = el('div', { class: 'card why-member' + (m.binding ? ' binding' : '') }, memberLine(m));
+    if (m.doc) card.append(el('p', { class: 'dim' }, m.doc));
+    const ev = m.evidence;
+    if (!ev) { card.append(el('p', { class: 'muted' }, 'No evidence recorded for this classifier.')); root.append(card); continue; }
+    if (!ev.applicable) card.append(el('p', { class: 'dim' }, 'Does not apply: ' + ev.reason));
+    else if (ev.unknown) card.append(el('p', { class: 'dim' }, 'Could not be decided: ' + ev.reason));
+    for (const g of ev.groups || []) card.append(groupEvidence(ev, g, m.modifiers));
+    root.append(card);
+  }
+  return root;
+}
+
+function groupEvidence(ev, g, mods) {
+  const box = el('div', { class: 'why-group' });
+  const wanted = (g.modifiers || []).filter((mm) => mods.includes(mm.name));
+  const facts = [];
+  if (g.value != null && (g.type === 'bands' || g.type === 'algo')) {
+    facts.push(`${g.name}: ${fmt(g.value)} ${g.unit || ''} (${g.of || 'avg'} of the series)`);
+  }
+  for (const mm of wanted) {
+    let t = `${mm.name} — ${mm.definition || ''}: μ ${mm.degree.toFixed(2)}`;
+    if ((mm.windows || []).length) t += `, held in ${Math.round(mm.held * 100)}% of samples`;
+    facts.push(t);
+  }
+  box.append(el('ul', { class: 'why-facts' }, facts.map((f) => el('li', {}, f))));
+  if ((g.inputs || []).length) {
+    box.append(el('p', { class: 'dim' }, 'Reads ', g.inputs.map((i, k) => [k ? ', ' : '', el('span', { class: 'mono' }, i.ref), ' = ', fmt(i.value)])));
+  }
+  if ((g.refs || []).length) {
+    box.append(el('p', { class: 'dim' }, 'Built from ', g.refs.map((r) => catLink('classifiers', r))));
+  }
+  if ((ev.series || []).length > 1 && (g.type === 'bands' || g.type === 'algo')) {
+    box.append(evidencePlot(ev, g, wanted));
+  }
+  return box;
+}
+
+// evidencePlot draws the series a verdict was made from, shading the
+// stretches in which the member's condition held, with the band edges as
+// dashed lines and the decisive samples marked.
+function evidencePlot(ev, g, wanted) {
+  const W = 720, H = 170, L = 56, R = 70, T = 10, B = 24;
+  const pts = ev.series;
+  const timed = pts.every((p) => p.t);
+  const xOf = (p) => (timed ? p.t : p.i);
+  const x0 = Math.min(...pts.map(xOf)), x1 = Math.max(...pts.map(xOf));
+  // Reference lines stretch the axis only when they are near the data: a
+  // band edge at 500 must not flatten a series that lives around 12.
+  const dMin = Math.min(...pts.map((p) => p.v)), dMax = Math.max(...pts.map((p) => p.v));
+  const span = Math.max(dMax - dMin, Math.abs(dMax) * 0.5, 1e-9);
+  const near = (v) => v >= dMin - span && v <= dMax + span;
+  const lines = (g.lines || []).filter((l) => near(l.v));
+  const offScale = (g.lines || []).filter((l) => !near(l.v));
+  const vals = pts.map((p) => p.v).concat(lines.map((l) => l.v));
+  let y0 = Math.min(...vals), y1 = Math.max(...vals);
+  if (y0 > 0 && y0 < (y1 - y0) * 2) y0 = 0;
+  if (y1 === y0) { y1 = y0 + 1; }
+  const X = (x) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  const step = pts.length > 1 ? (X(xOf(pts[pts.length - 1])) - X(xOf(pts[0]))) / (pts.length - 1) : 4;
+  const root = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'evplot', role: 'img',
+    'aria-label': `${ev.classifier} ${g.name} over the capture` });
+  // shaded windows first, under the line
+  for (const mm of wanted) {
+    for (const w of mm.windows || []) {
+      const a = X(xOf(w.from)) - step / 2, b = X(xOf(w.to)) + step / 2;
+      root.append(svgEl('rect', { class: 'win', x: Math.max(L, a), y: T, width: Math.max(3, Math.min(W - R, b) - Math.max(L, a)), height: H - T - B },
+        svgEl('title', {}, `${mm.name} held ${label(w.from)}${w.to.i !== w.from.i ? '–' + label(w.to) : ''}, peak ${fmt(w.peak.v)}`)));
+    }
+  }
+  for (let i = 0; i <= 3; i++) {
+    const y = y0 + ((y1 - y0) * i) / 3;
+    root.append(svgEl('line', { class: 'grid', x1: L, x2: W - R, y1: Y(y), y2: Y(y) }),
+      svgEl('text', { class: 'axis', x: L - 6, y: Y(y) + 4, 'text-anchor': 'end' }, fmt(y)));
+  }
+  for (const l of lines) {
+    root.append(svgEl('line', { class: 'ref', x1: L, x2: W - R, y1: Y(l.v), y2: Y(l.v) }),
+      svgEl('text', { class: 'axis', x: W - R + 4, y: Y(l.v) + 4 }, l.label));
+  }
+  let d = '';
+  pts.forEach((p, i) => { d += `${i ? 'L' : 'M'}${X(xOf(p)).toFixed(1)} ${Y(p.v).toFixed(1)}`; });
+  root.append(svgEl('path', { class: 'line', d }));
+  for (const mk of g.marks || []) {
+    root.append(svgEl('circle', { class: 'mark', cx: X(xOf(mk.at)), cy: Y(mk.at.v), r: 4.5 },
+      svgEl('title', {}, `${mk.label}: ${fmt(mk.at.v)} at ${label(mk.at)}`)),
+    svgEl('text', { class: 'axis', x: X(xOf(mk.at)) + 7, y: Y(mk.at.v) - 6 }, mk.label));
+  }
+  root.append(svgEl('text', { class: 'axis', x: L, y: H - 6 }, label(pts[0])),
+    svgEl('text', { class: 'axis', x: W - R, y: H - 6, 'text-anchor': 'end' }, label(pts[pts.length - 1])));
+  function label(p) { return timed ? new Date(p.t).toLocaleTimeString('en-GB', { hour12: false }) : 'sample ' + p.i; }
+  const legend = el('div', { class: 'muted ev-legend' }, el('span', { class: 'swatch win' }), ' where the member held',
+    lines.length ? ' · dashed: band edges and the value judged' : '', (g.marks || []).length ? ' · dots: the decisive samples' : '',
+    offScale.length ? ' · off scale: ' + offScale.map((l) => `${l.label} at ${fmt(l.v)}`).join(', ') : '');
+  return el('div', { class: 'evplot-wrap' }, root, legend);
 }
 
 function showClassifier(name) {

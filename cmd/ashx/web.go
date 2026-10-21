@@ -25,6 +25,7 @@ import (
 	"ash/internal/cluster"
 	"ash/internal/config"
 	"ash/internal/derive"
+	"ash/internal/explain"
 	"ash/internal/feature"
 	"ash/internal/llm"
 	"ash/internal/mcpx"
@@ -100,6 +101,8 @@ func cmdServe(o *options) error {
 	mux.HandleFunc("GET /api/feature", s.handleFeature)
 	mux.HandleFunc("GET /api/tickets", s.handleTickets)
 	mux.HandleFunc("GET /api/ticket", s.handleTicket)
+	mux.HandleFunc("GET /api/ticket/explain", s.handleTicketExplain)
+	mux.HandleFunc("GET /api/explain", s.handleExplain)
 	mux.HandleFunc("POST /api/analyse", s.handleAnalyse)
 	mux.HandleFunc("POST /api/brief", s.handleBrief)
 	mux.HandleFunc("POST /api/solve", s.handleSolve)
@@ -747,7 +750,14 @@ func (s *server) buildBrief(a *analysed, req *solveRequest, sel *selection.Selec
 		Actions:     p.actions,
 		Captures:    p.captureNames(),
 		ClusterFrom: p.clusterFrom,
-		TicketTool:  req.ticketTool,
+		Explain: func(name string) *explain.Explanation {
+			x, err := p.explainCluster(name)
+			if err != nil {
+				return nil
+			}
+			return x
+		},
+		TicketTool: req.ticketTool,
 	})
 }
 

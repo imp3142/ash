@@ -776,6 +776,64 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
    page shows them. Once `ashx annotate` records how the ticket was resolved,
    it is a precedent with a resolution for the next one.
 
+## Why a cluster was selected
+
+Every matched cluster can be explained down to the data, and for a time
+series, down to the moment:
+
+*cluster* → *each member* (its degree, weight and role, and the term it
+contributed) → *the classifier's value* (and how the series was reduced to
+it) against its bands → *the series* → *the stretches where the condition
+held*.
+
+```sh
+./ashx explain abcd                                    # every cluster above the cut-off
+./ashx explain -select cluster.device_pegged abcd      # or one, matched or not
+./ashx explain -format json abcd
+```
+
+```
+cluster.device_pegged -- Storage device at its limit: 73%
+  required  io.utilization is pegged | busy: μ 1.00 (must reach 0.05)
+      level = 100 percent (max of the series)
+      pegged (rises 85 → 98): μ 1.00, held in 100% of samples: sample 0–sample 57, peak 100
+  supports  io.queue_depth is very_deep: μ 0.55, w 0.60, caps the score at 0.73 -- this set the score
+      max: 84.89 at sample 41
+      very_deep (rises 32 → 128): μ 0.55, held in 2% of samples: sample 41, peak 84.89
+```
+
+- **Windows come from the bands themselves.** Each band's membership function
+  is applied to every sample. A stretch where it reaches 0.5 or more is a
+  window, with its peak. The windows are computed at full resolution. For a
+  duty cycle, the windows are the samples above its threshold.
+- **Marks.** A value read by `max` or `min` is marked at the sample it was
+  read from. A `shape` group that found a step is marked where the level
+  changed.
+- **Composites** (rules and fuzzy groups) list the classifiers they are built
+  from and the feature values their expressions read.
+- **The member that set the score.** Under `weighted_min`, this is the member
+  with the lowest term below 1. When every member held fully, no member is
+  marked.
+- **Stored with the ticket.** `store` and `solve` record each decided
+  classifier's evidence with the run, in a table created on first write.
+  Series are thinned to 600 points by keeping each bucket's lowest and
+  highest sample, so spikes survive. A stored ticket can be explained after
+  its capture is gone. Tickets stored before this feature have no evidence
+  until they are stored again. Their memberships are still shown.
+- **In the web interface,** an expanded cluster on the analysis or ticket
+  page has *Show the evidence*. One card per member gives its plot:
+  - the series;
+  - shaded stretches where the member held;
+  - dashed band edges and the value judged;
+  - dots at the decisive samples.
+
+  Band edges far from the data are listed instead of being drawn, so a series
+  around 12 is not flattened by an edge at 500.
+- **In the brief,** each finding has a "Why, from the data" list: members
+  that did not count are left out, and so are verdicts that scored zero. The
+  system prompt tells the model to cite those values and windows and no
+  others.
+
 ## PMM dumps
 
 A ticket may come with a `pmm-dump` instead of, or as well as, a pt-stalk
@@ -1093,35 +1151,16 @@ notek/               reference pt-stalk collection used by the tests
 
 ## Next steps
 
-1. **Explain every verdict, down to the data and the moment.** After an
-   analysis it has to be clear *why* each cluster was selected, and on what
-   data. The chain exists but is not shown end to end:
-
-   *cluster* → *the members that carried it* (degree, weight, required) →
-   *each classifier's measured value* against the band it fell in → *the
-   feature series behind it* → *the moment it happened*.
-
-   For time series, the explanation should be a plot that marks the samples
-   that decided the verdict:
-   - where the metric crossed the band's threshold;
-   - the peak an `.max` or `p95` read;
-   - the change point a `step` group found;
-   - the window a duty cycle counted.
-
-   For a capture with several sources, the plot should show each one. The
-   same view belongs in the web interface (a "why" panel per cluster), in
-   `ashx match`, and in the brief, so the model and the engineer cite the
-   same evidence.
-2. **Real PMM data.** Verify the `vm` mappings against a pmm-dump that holds a
+1. **Real PMM data.** Verify the `vm` mappings against a pmm-dump that holds a
    MySQL service; the samples here hold none.
-3. **A time window for long captures.** `-from` and `-to`, or the window
+2. **A time window for long captures.** `-from` and `-to`, or the window
    around the incident, so that a dump covering days is not averaged flat.
-4. **QAN.** Read the ClickHouse part of a pmm-dump: query-level evidence for
+3. **QAN.** Read the ClickHouse part of a pmm-dump: query-level evidence for
    the slow-query and locking clusters.
-5. **Resolutions from the ticket system.** `ashx annotate -fetch` pulls closed
+4. **Resolutions from the ticket system.** `ashx annotate -fetch` pulls closed
    tickets' resolutions through the ticket tool, so precedents can say what
    worked.
-6. **Measure accuracy.** Replay resolved tickets with each held out, and turn
+5. **Measure accuracy.** Replay resolved tickets with each held out, and turn
    the cut-offs from judgement into measurement.
 
 ## Known limits

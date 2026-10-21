@@ -241,7 +241,7 @@ type Record struct {
 	// TS marker's second half, as a zone-less reading (stored in UTC). MySQL's
 	// DATETIME columns are wall clock on the same host, so an age is Wall
 	// minus the column read the same way -- see TSWall.
-	Wall time.Time
+	Wall   time.Time
 	Block  string // the query or statement the rows belong to
 	Fields map[string]string
 	Order  []string

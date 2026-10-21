@@ -18,6 +18,7 @@ import (
 	"ash/internal/action"
 	"ash/internal/cluster"
 	"ash/internal/derive"
+	"ash/internal/explain"
 	"ash/internal/feature"
 	"ash/internal/selection"
 )
@@ -70,6 +71,9 @@ type Finding struct {
 	Missing []string `json:"missing,omitempty"`
 	// From is the capture this membership came from, when there are several.
 	From string `json:"from,omitempty"`
+	// Why is the data behind the membership, member by member: the value
+	// each classifier judged and when its condition held.
+	Why []string `json:"why,omitempty"`
 }
 
 // Evidence is one classifier modifier that fired.
@@ -122,6 +126,9 @@ type Input struct {
 	// TicketTool is the ticket-reading tool as the model will see it; empty
 	// when the model has none.
 	TicketTool string
+	// Explain returns the explanation of a matched cluster, for the "why"
+	// lines of each finding; nil leaves them out.
+	Explain func(cluster string) *explain.Explanation
 }
 
 // Build assembles the brief.
@@ -153,6 +160,11 @@ func Build(in Input) *Brief {
 	for _, m := range in.Memberships {
 		f := finding(m, in.Clusters)
 		f.From = in.ClusterFrom[m.Cluster]
+		if in.Explain != nil && m.Degree >= b.Cutoff {
+			if x := in.Explain(m.Cluster); x != nil {
+				f.Why = whyLines(x)
+			}
+		}
 		switch {
 		case m.Degree >= b.Cutoff && m.Context:
 			b.Standing = append(b.Standing, f)
@@ -354,4 +366,35 @@ func bytesHuman(f float64) string {
 		i++
 	}
 	return trim(f) + " " + units[i]
+}
+
+// whyLines condenses an explanation for the brief: each member that carried
+// weight, with the value its classifier judged and when its condition held.
+// Members that were not decided, or that argue against and did not hold,
+// change nothing and are left out.
+func whyLines(x *explain.Explanation) []string {
+	var out []string
+	for _, m := range x.Members {
+		if m.Degree == nil || (m.Role == "against" && *m.Degree == 0) {
+			continue
+		}
+		out = append(out, m.Line())
+		var ev []string
+		for _, l := range m.EvidenceLines() {
+			// A verdict that scored zero next to one that held, and a
+			// composite's formula (its parts are named on their own line),
+			// cost the model tokens and add nothing.
+			if strings.Contains(l, ": μ 0.00") || strings.Contains(l, "({@") {
+				continue
+			}
+			ev = append(ev, l)
+		}
+		if len(ev) > 4 {
+			ev = ev[:4]
+		}
+		for _, l := range ev {
+			out = append(out, "  "+l)
+		}
+	}
+	return out
 }

@@ -232,3 +232,21 @@ svg.diagram .dg-edge.against { stroke: var(--serious); stroke-dasharray: 5 3; }
 svg.diagram .dg-edge.unknown { stroke-dasharray: 2 3; }
 svg.diagram .dg-label { fill: var(--text-2); font-size: 11px; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 svg.diagram .dg-status { font-size: 11px; font-weight: 600; }
+
+/* why a cluster matched */
+.why { margin: 10px 0; }
+.why-member { padding: 10px 14px; }
+.why-member.binding { border-color: var(--series); }
+.why-member h4 { flex-wrap: wrap; }
+.tag.binding { border-color: var(--series); color: var(--text); }
+.why-facts { margin: 4px 0; padding-left: 18px; }
+.evplot-wrap { margin: 6px 0; }
+svg.evplot { width: 100%; max-width: 720px; height: auto; display: block; font: 11px var(--sans); }
+svg.evplot .grid { stroke: var(--line); }
+svg.evplot .axis { fill: var(--muted); }
+svg.evplot .line { fill: none; stroke: var(--series); stroke-width: 1.5; }
+svg.evplot .ref { stroke: var(--muted); stroke-dasharray: 4 3; }
+svg.evplot .win { fill: var(--warning); opacity: .22; }
+svg.evplot .mark { fill: var(--surface); stroke: var(--text); stroke-width: 2; }
+.ev-legend { font-size: 12px; }
+.swatch.win { display: inline-block; width: 12px; height: 10px; background: var(--warning); opacity: .4; vertical-align: middle; }

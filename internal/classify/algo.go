@@ -137,7 +137,7 @@ func (s shapeStats) evidence() map[string]float64 {
 		"median": s.med, "mad": s.mad, "min": s.min, "max": s.max,
 		"kendall_tau": s.tau, "slope_per_s": s.slope, "relative_change": s.relChange,
 		"outlier_fraction": s.outlierFrac, "peak_ratio": s.peakRatio,
-		"step_score": s.stepScore, "span_s": s.spanS,
+		"step_score": s.stepScore, "span_s": s.spanS, "split_at": float64(s.splitAt),
 	}
 }
 

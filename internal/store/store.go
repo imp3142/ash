@@ -8,6 +8,8 @@
 package store
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -1404,4 +1406,67 @@ func (s *Store) Replies(ticket string) ([]Reply, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// ---------------------------------------------------------------------------
+// evidence: what each classifier's verdict rested on
+// ---------------------------------------------------------------------------
+
+// evidenceTableSQL is created on first write, like actionTableSQL. One row
+// per run: the evidence of every decided classifier, as gzipped JSON. The
+// series in it are already thinned (classify.MaxEvidencePoints), and the
+// windows were computed at full resolution before that.
+const evidenceTableSQL = `CREATE TABLE IF NOT EXISTS evidence (
+  run_id INTEGER PRIMARY KEY REFERENCES run(id) ON DELETE CASCADE,
+  body   BLOB NOT NULL
+)`
+
+// SaveEvidence records the evidence behind a run's classifier verdicts, so a
+// stored ticket can say why its clusters matched long after the capture is
+// gone.
+func (s *Store) SaveEvidence(runID int64, evs []*classify.Evidence) error {
+	if _, err := s.db.Exec(evidenceTableSQL); err != nil {
+		return fmt.Errorf("creating the evidence table: %w", err)
+	}
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if err := json.NewEncoder(gz).Encode(evs); err != nil {
+		return err
+	}
+	if err := gz.Close(); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO evidence(run_id, body) VALUES (?, ?)`, runID, buf.Bytes())
+	return err
+}
+
+// Evidence reads a run's classifier evidence, by classifier name. A run
+// stored before evidence was recorded has none, which is not an error.
+func (s *Store) Evidence(runID int64) (map[string]*classify.Evidence, error) {
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='evidence'`).Scan(&n); err != nil || n == 0 {
+		return nil, err
+	}
+	var body []byte
+	err := s.db.QueryRow(`SELECT body FROM evidence WHERE run_id = ?`, runID).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+	var evs []*classify.Evidence
+	if err := json.NewDecoder(gz).Decode(&evs); err != nil {
+		return nil, err
+	}
+	out := make(map[string]*classify.Evidence, len(evs))
+	for _, e := range evs {
+		out[e.Classifier] = e
+	}
+	return out, nil
 }
