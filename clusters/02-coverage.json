@@ -454,6 +454,16 @@
           "required": true
         },
         {
+          "classifier": "innodb.physical_read_rate",
+          "modifier": "moderate",
+          "or": [
+            "high",
+            "very_high"
+          ],
+          "weight": 0.8,
+          "doc": "Being bound by random reads needs reads: a host that barely reads is not read-bound whatever its request sizes say, and the read-latency member cannot argue that when there are too few reads to time."
+        },
+        {
           "classifier": "io.read_latency",
           "modifier": "poor",
           "or": [
@@ -469,7 +479,10 @@
         {
           "classifier": "innodb.buffer_pool_hit",
           "modifier": "marginal",
-          "weight": 0.5
+          "weight": 0.5,
+          "or": [
+            "poor"
+          ]
         },
         {
           "classifier": "innodb.page_size",

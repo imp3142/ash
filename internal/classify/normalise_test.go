@@ -17,6 +17,7 @@ import (
 var rawCountUnits = map[string]bool{
 	"procs": true, "threads": true, "queries": true, "operations": true,
 	"waits": true, "waits/s": true, "connections/s": true, "writes": true,
+	"IO/s": true, "views": true,
 }
 
 // absoluteOnPurpose lists the classifiers allowed a raw count, and why.
