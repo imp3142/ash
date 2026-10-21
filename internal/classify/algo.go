@@ -44,6 +44,8 @@ func (e *Engine) algo(c *Classifier, g *Group, metric derive.Val, haveMetric boo
 		e.algoCorrelate(g, metric, haveMetric, gr)
 	case "scalability":
 		e.algoScalability(g, gr)
+	case "periodicity":
+		e.algoPeriodicity(g, metric, haveMetric, gr)
 	default:
 		gr.Unknown, gr.Reason = true, "unknown algorithm "+g.Algo
 	}
@@ -96,7 +98,16 @@ type shapeStats struct {
 	splitAt      int
 	stepScore    float64
 	spanS        float64
+	// Mann-Kendall significance, corrected for ties and for lag-1
+	// autocorrelation: consecutive samples of a status counter are far from
+	// independent, and without the correction noise reads as a trend.
+	mk MK
+	// sig is how confidently the trend is real: 0 at p >= 0.10, 1 at p <= 0.01.
+	sig float64
 }
+
+// MK is derive.MK, named here for the shape statistics.
+type MK = derive.MK
 
 func describe(pts []feature.Point, interval float64) shapeStats {
 	v := derive.Values(pts)
@@ -128,6 +139,8 @@ func describe(pts []feature.Point, interval float64) shapeStats {
 	s.peakRatio = (s.max - s.med) / math.Max(math.Abs(s.med), math.Max(s.mad, tiny))
 	s.splitAt, s.splitDiff, s.splitPooled = derive.BestSplit(v)
 	s.stepScore = s.splitDiff / math.Max(s.splitDiff+s.splitPooled, tiny)
+	s.mk = derive.MannKendall(pts, interval)
+	s.sig = derive.Ramp(1-s.mk.P, 0.90, 0.99)
 	return s
 }
 
@@ -138,6 +151,7 @@ func (s shapeStats) evidence() map[string]float64 {
 		"kendall_tau": s.tau, "slope_per_s": s.slope, "relative_change": s.relChange,
 		"outlier_fraction": s.outlierFrac, "peak_ratio": s.peakRatio,
 		"step_score": s.stepScore, "span_s": s.spanS, "split_at": float64(s.splitAt),
+		"mk_z": s.mk.Z, "mk_p": s.mk.P, "lag1_autocorrelation": s.mk.R1, "effective_n": s.mk.NEff,
 	}
 }
 
@@ -157,9 +171,10 @@ func (e *Engine) algoShape(g *Group, metric derive.Val, haveMetric bool, gr *Gro
 	if s.sd <= tiny {
 		constant = 1
 	}
-	// A trend needs both monotonicity (tau) and magnitude (relative change).
-	rising := math.Min(derive.Ramp(s.tau, 0.25, 0.6), derive.Ramp(s.relChange, 0.15, 0.5))
-	falling := math.Min(derive.Ramp(-s.tau, 0.25, 0.6), derive.Ramp(s.relChange, 0.15, 0.5))
+	// A trend needs monotonicity (tau), magnitude (relative change) and
+	// significance once autocorrelation is accounted for.
+	rising := math.Min(math.Min(derive.Ramp(s.tau, 0.25, 0.6), derive.Ramp(s.relChange, 0.15, 0.5)), s.sig)
+	falling := math.Min(math.Min(derive.Ramp(-s.tau, 0.25, 0.6), derive.Ramp(s.relChange, 0.15, 0.5)), s.sig)
 	trend := math.Max(rising, falling)
 	spiky := math.Min(derive.Ramp(s.outlierFrac, 0.02, 0.12), derive.Ramp(s.peakRatio, 1.5, 6))
 	fluctuating := math.Min(derive.Ramp(s.cv, 0.15, 0.5), 1-trend)
@@ -172,8 +187,8 @@ func (e *Engine) algoShape(g *Group, metric derive.Val, haveMetric bool, gr *Gro
 		rising, falling, fluctuating, spiky, step, steady = 0, 0, 0, 0, 0, 0
 	}
 	gr.Evidence = append(gr.Evidence, fmt.Sprintf(
-		"cv=%.3f tau=%+.2f relative_change=%.2f outliers=%.0f%% step_score=%.2f",
-		s.cv, s.tau, s.relChange, s.outlierFrac*100, s.stepScore))
+		"cv=%.3f tau=%+.2f (p=%.3g, effective n=%.0f) relative_change=%.2f outliers=%.0f%% step_score=%.2f",
+		s.cv, s.tau, s.mk.P, s.mk.NEff, s.relChange, s.outlierFrac*100, s.stepScore))
 	emit(g, gr, map[string]float64{
 		"constant": constant, "steady": clamp01(steady), "fluctuating": fluctuating,
 		"spiky": spiky, "rising": rising, "falling": falling, "step": step,
@@ -190,9 +205,10 @@ func (e *Engine) algoTrend(g *Group, metric derive.Val, haveMetric bool, gr *Gro
 	}
 	s := describe(pts, e.Res.Interval)
 	gr.Statistics = s.evidence()
-	rising := math.Min(derive.Ramp(s.tau, 0.2, 0.55), derive.Ramp(s.relChange, 0.1, 0.4))
-	falling := math.Min(derive.Ramp(-s.tau, 0.2, 0.55), derive.Ramp(s.relChange, 0.1, 0.4))
-	gr.Evidence = append(gr.Evidence, fmt.Sprintf("tau=%+.2f slope=%+.4g/s over %.0fs", s.tau, s.slope, s.spanS))
+	rising := math.Min(math.Min(derive.Ramp(s.tau, 0.2, 0.55), derive.Ramp(s.relChange, 0.1, 0.4)), s.sig)
+	falling := math.Min(math.Min(derive.Ramp(-s.tau, 0.2, 0.55), derive.Ramp(s.relChange, 0.1, 0.4)), s.sig)
+	gr.Evidence = append(gr.Evidence, fmt.Sprintf("tau=%+.2f (p=%.3g, effective n=%.0f) slope=%+.4g/s over %.0fs",
+		s.tau, s.mk.P, s.mk.NEff, s.slope, s.spanS))
 	emit(g, gr, map[string]float64{
 		"rising": rising, "falling": falling, "flat": 1 - math.Max(rising, falling),
 	})
@@ -443,16 +459,30 @@ func (e *Engine) algoCorrelate(g *Group, metric derive.Val, haveMetric bool, gr 
 		if len(vals) == 1 && vals[0].Type == feature.TypeSeries && !vals[0].Missing {
 			other = vals[0].Points
 		}
-		r, err := derive.Corr(pts, other)
-		if err != nil {
-			gr.Evidence = append(gr.Evidence, cand.Name+": "+err.Error())
+		xs, ys := derive.Align(other, pts)
+		if g.On == "changes" {
+			// Two series that both drift correlate whatever drives them;
+			// their changes correlate only when they move together.
+			xs, ys = derive.Differences(xs), derive.Differences(ys)
+		}
+		if len(xs) < 4 {
+			gr.Evidence = append(gr.Evidence, cand.Name+": too few paired samples")
 			continue
+		}
+		r, lag := derive.Pearson(xs, ys), 0
+		if g.MaxLag > 0 {
+			r, lag = derive.LaggedCorr(xs, ys, g.MaxLag)
 		}
 		tested++
 		stats["r_"+cand.Name] = r
-		// Only a positive relationship is evidence that a candidate drives the
-		// metric; a negative one is reported but does not vote.
-		d := clamp01(derive.Ramp(r, 0.3, 0.8))
+		if g.MaxLag > 0 {
+			stats["lag_s_"+cand.Name] = float64(lag) * derive.MedianStep(pts, e.Res.Interval)
+		}
+		// A correlation is only evidence when it is above what chance gives
+		// for this many samples, and only a positive one says the candidate
+		// moves with the metric; a negative one is reported but does not vote.
+		floor := math.Max(0.3, derive.SignificantR(float64(len(xs))))
+		d := clamp01(derive.Ramp(r, floor, math.Max(0.8, floor+0.1)))
 		degrees[cand.Name] = d
 		if d > best {
 			best, bestName = d, cand.Name
@@ -465,7 +495,13 @@ func (e *Engine) algoCorrelate(g *Group, metric derive.Val, haveMetric bool, gr 
 	degrees["none"] = 1 - best
 	gr.Statistics = stats
 	if bestName != "" {
-		gr.Evidence = append(gr.Evidence, fmt.Sprintf("best match %s (r=%+.2f)", bestName, stats["r_"+bestName]))
+		lead := ""
+		if l := stats["lag_s_"+bestName]; l > 0 {
+			lead = fmt.Sprintf(", leading by %.0f s", l)
+		} else if l < 0 {
+			lead = fmt.Sprintf(", lagging by %.0f s", -l)
+		}
+		gr.Evidence = append(gr.Evidence, fmt.Sprintf("best match %s (r=%+.2f%s)", bestName, stats["r_"+bestName], lead))
 	} else {
 		gr.Evidence = append(gr.Evidence, "no candidate correlates with the metric")
 	}
@@ -586,4 +622,32 @@ func fmtFloats(v []float64) string {
 		out += fmt.Sprintf("%.4g", x)
 	}
 	return out
+}
+
+// algoPeriodicity asks whether a series repeats: a checkpoint every few
+// minutes, a cron job, a monitoring poll, a batch that runs every second
+// minute. The autocorrelation of the detrended series is searched for its
+// highest peak among lags that fit at least three times into the capture;
+// a peak above the white-noise band is a cycle, and its lag is the period.
+func (e *Engine) algoPeriodicity(g *Group, metric derive.Val, haveMetric bool, gr *GroupResult) {
+	pts, ok := seriesOf(metric, haveMetric, 12, gr)
+	if !ok {
+		return
+	}
+	res := derive.Detrend(pts, e.Res.Interval)
+	lag, peak, bound := derive.Period(res)
+	step := derive.MedianStep(pts, e.Res.Interval)
+	periodic := 0.0
+	if lag > 0 {
+		periodic = derive.Ramp(peak, bound, math.Max(0.5, bound+0.15))
+	}
+	gr.Statistics = map[string]float64{"period_s": float64(lag) * step, "acf_peak": peak,
+		"noise_bound": bound, "n": float64(len(pts))}
+	if lag > 0 {
+		gr.Evidence = append(gr.Evidence, fmt.Sprintf("repeats every %.0f s (autocorrelation %.2f, noise band %.2f)",
+			float64(lag)*step, peak, bound))
+	} else {
+		gr.Evidence = append(gr.Evidence, "no repeating cycle")
+	}
+	emit(g, gr, map[string]float64{"periodic": periodic, "aperiodic": 1 - periodic})
 }

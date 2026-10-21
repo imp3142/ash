@@ -23,6 +23,8 @@ var Accessors = []string{
 	"sum", "count", "n", "median", "stddev", "variance", "range", "cv",
 	"delta", "rate", "slope", "d_max", "d_min", "nonzero_ratio", "zero_ratio",
 	"span_s", "integral", "p50", "p90", "p95", "p99",
+	// restarts of a counter inside the capture
+	"resets",
 	// series-valued accessors
 	"diff", "per_s",
 }
@@ -489,8 +491,12 @@ func BestSplit(vals []float64) (at int, diff, pooled float64) {
 	if n < 4 {
 		return 0, 0, 0
 	}
+	// Each side needs a tenth of the series (and at least two samples): a
+	// "shift" in the last two samples of three hundred is an outlier at the
+	// edge, not a change of regime.
+	minSeg := max(2, n/10)
 	best := -1.0
-	for k := 2; k <= n-2; k++ {
+	for k := minSeg; k <= n-minSeg; k++ {
 		l, r := vals[:k], vals[k:]
 		d := math.Abs(mean(l) - mean(r))
 		if d > best {

@@ -114,6 +114,12 @@ type Group struct {
 	Threshold *float64 `json:"threshold,omitempty"`
 	// Candidates are the options a correlate group ranks.
 	Candidates []Candidate `json:"candidates,omitempty"`
+	// On is what a correlate group correlates: "levels" (the default) or
+	// "changes", the first differences, which takes shared drift out.
+	On string `json:"on,omitempty"`
+	// MaxLag lets a correlate group search for a lead or lag of up to this
+	// many samples: a cause moves before its effect.
+	MaxLag int `json:"max_lag,omitempty"`
 
 	// From is the feature a match group reads.
 	From string `json:"from,omitempty"`

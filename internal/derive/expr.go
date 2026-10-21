@@ -42,6 +42,10 @@ type Val struct {
 	IsSeries bool
 	Missing  bool
 	Note     string
+	// Exists marks a value that is missing as a number but present in the
+	// capture: an enum or string such as query_cache_type = OFF. It cannot
+	// take part in arithmetic, but defined() is true for it.
+	Exists bool
 }
 
 func scalar(f float64) Val { return Val{Num: f} }
@@ -426,11 +430,11 @@ func (r *Resolver) refValue(sel string) (Val, error) {
 			// {0,1,2} because the domain is worth knowing, and it still has
 			// to be comparable.
 			if v.Enum != nil && v.Enum.Multi {
-				return Val{Missing: true, Note: v.Name + ": a set-valued enum has no numeric value"}, nil
+				return Val{Missing: true, Exists: true, Note: v.Name + ": a set-valued enum has no numeric value"}, nil
 			}
 			f, err := parse.Number(v.Str)
 			if err != nil {
-				return Val{Missing: true, Note: fmt.Sprintf("%s: %s value %q is not numeric", v.Name, v.Type, trunc(v.Str))}, nil
+				return Val{Missing: true, Exists: true, Note: fmt.Sprintf("%s: %s value %q is not numeric", v.Name, v.Type, trunc(v.Str))}, nil
 			}
 			return scalar(f), nil
 		default:
@@ -741,7 +745,7 @@ func (r *Resolver) call(name string, args []Val) (Val, error) {
 		if err := need(1); err != nil {
 			return Val{}, err
 		}
-		return scalar(b2f(!args[0].Missing)), nil
+		return scalar(b2f(!args[0].Missing || args[0].Exists)), nil
 	case "fnot", "not":
 		// Fuzzy complement, 1 - x, as opposed to the crisp "!" operator.
 		if err := need(1); err != nil {

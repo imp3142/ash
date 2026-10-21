@@ -30,6 +30,57 @@ type Resolver struct {
 	OnRead func(name string, present bool)
 
 	grounded map[string]bool
+	// rebuilt caches each counter's values with resets taken out.
+	rebuilt map[string][]*feature.Value
+}
+
+// monotone returns a counter's values rebuilt across resets (see Monotone),
+// so a FLUSH STATUS or a restart inside the capture does not read as a huge
+// negative rate. The rebuilt values are cached per feature.
+func (r *Resolver) monotone(name string, vals []*feature.Value) []*feature.Value {
+	if out, ok := r.rebuilt[name]; ok {
+		return out
+	}
+	if r.rebuilt == nil {
+		r.rebuilt = map[string][]*feature.Value{}
+	}
+	out := make([]*feature.Value, len(vals))
+	for i, v := range vals {
+		if v.Missing || len(v.Points) < 2 {
+			out[i] = v
+			continue
+		}
+		pts, n := Monotone(v.Points)
+		if n == 0 {
+			out[i] = v
+			continue
+		}
+		cp := *v
+		cp.Points = pts
+		cp.Note = strings.TrimSpace(cp.Note + fmt.Sprintf(" (counter rebuilt across %d reset(s))", n))
+		out[i] = &cp
+	}
+	r.rebuilt[name] = out
+	return out
+}
+
+// resets counts how often a counter restarted inside the capture.
+func (r *Resolver) resets(vals []*feature.Value, inst string) []*feature.Value {
+	var out []*feature.Value
+	for _, v := range vals {
+		if inst != "" && v.Instance != inst {
+			continue
+		}
+		o := &feature.Value{Name: v.Name, Instance: v.Instance, Type: feature.TypeNumeric, Unit: "resets", Source: v.Source}
+		if v.Missing {
+			o.Missing, o.Note = true, v.Note
+		} else {
+			_, n := Monotone(v.Points)
+			o.Num = float64(n)
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 // featureRefRe finds the features an expression reads: {name},
@@ -118,6 +169,12 @@ func (r *Resolver) Resolve(sel string) ([]*feature.Value, error) {
 	}
 	rule, _ := r.E.Reg.Get(name)
 	vals := r.E.Values(rule)
+	if rule.Counter {
+		if acc == "resets" {
+			return r.resets(vals, inst), nil
+		}
+		vals = r.monotone(name, vals)
+	}
 	if r.OnRead != nil {
 		present := false
 		for _, v := range vals {

@@ -156,6 +156,7 @@
         "binlog",
         "replication"
       ],
+      "counter": true,
       "source": {
         "kind": "boxtable",
         "file": "*-mysqladmin",
@@ -2253,6 +2254,7 @@
         "innodb",
         "transactions"
       ],
+      "counter": true,
       "source": {
         "kind": "boxtable",
         "file": "*-mysqladmin",
@@ -3095,6 +3097,7 @@
         "replication",
         "latency"
       ],
+      "counter": true,
       "source": {
         "kind": "boxtable",
         "file": "*-mysqladmin",

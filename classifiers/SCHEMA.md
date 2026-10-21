@@ -112,6 +112,30 @@ behind its verdict, so a reader can always re-derive it.
 | `imbalance` | `balanced mild severe concentrated` | Compares the instances of `over` against each other, reduced by `of`. An average hides one pinned core or one hot device completely. |
 | `correlate` | one per candidate, plus `none` | Ranks `candidates` by how well each tracks the metric. Attribution rather than description. |
 | `scalability` | `scaling plateau collapse` | Bins `y` (throughput) by quartiles of `x` (concurrency). Throughput falling as concurrency rises *is* saturation, whatever the utilisation numbers say. |
+| `periodicity` | `periodic aperiodic` | Autocorrelation of the detrended series; the highest peak among lags that fit three times into the capture, against the white-noise band 1.96/√n. Publishes `period_s`. A checkpoint cycle, a cron job, a monitoring poll. Needs 12 samples. |
+
+**Trends are tested, not eyeballed.** `shape` and `trend` publish the
+Mann-Kendall statistic with its p-value (`mk_p`), corrected for ties and for
+lag-1 autocorrelation (`lag1_autocorrelation`, `effective_n`). Consecutive
+samples of a status counter are far from independent, and without the
+correction noise reads as a trend. `rising` and `falling` need p below 0.10,
+and reach full degree at 0.01.
+
+**Correlations are tested too.** `correlate` takes two options:
+- **`"on": "changes"`** correlates first differences instead of levels. Two
+  series that both drift correlate whatever drives them.
+- **`"max_lag": N`** searches leads and lags of up to N samples and publishes
+  `lag_s_<candidate>`. A positive value means the candidate moves first.
+
+A correlation only votes above the 95% chance level for its sample count.
+
+**Counters are rebuilt across resets.** A feature marked `"counter": true`
+is a cumulative counter. A restart or `FLUSH STATUS` inside the capture is
+taken out before any accessor reads it, so `delta`, `rate`, `slope` and
+`per_s` see a counter that never reset. `.resets` counts the restarts.
+Classify a counter by its rate (`{x.per_s}` for its shape, `{x.slope}` or
+`{x.rate}` for its level), never by its raw value, which is only "how much
+since the server started".
 
 ```json
 { "name": "balance", "algo": "imbalance",

@@ -21,6 +21,7 @@ var knownAlgos = map[string][]string{
 	"imbalance":   {"balanced", "mild", "severe", "concentrated"},
 	"correlate":   nil, // modifiers are the candidate names plus "none"
 	"scalability": {"scaling", "plateau", "collapse"},
+	"periodicity": {"periodic", "aperiodic"},
 }
 
 var refRe = regexp.MustCompile(`\{([^{}]*(?:\{[^{}]*\})?[^{}]*)\}`)
@@ -126,6 +127,9 @@ func Validate(reg *Registry, feats *feature.Registry, res *derive.Resolver) []st
 						if !names[m.Name] {
 							bad(c, "group %q: modifier %q is not a candidate name", g.Name, m.Name)
 						}
+					}
+					if g.On != "" && g.On != "levels" && g.On != "changes" {
+						bad(c, "group %q: on must be levels or changes, not %q", g.Name, g.On)
 					}
 				case "scalability":
 					checkFeature(c, "group "+g.Name+" x", g.X)

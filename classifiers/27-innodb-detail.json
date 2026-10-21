@@ -572,7 +572,7 @@
         "config",
         "contention"
       ],
-      "applies_when": "defined({mysql.var.query_cache_type})",
+      "applies_when": "defined({mysql.var.query_cache_size})",
       "groups": [
         {
           "name": "mode",

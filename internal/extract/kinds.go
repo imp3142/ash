@@ -315,7 +315,9 @@ func trimNum(v float64) string {
 func (e *Engine) boxtable(rs *rawSet, r *feature.Rule, f *File, lines []string) {
 	s := &r.Source
 	base := e.baseIndex(rs)
-	for i, block := range parse.BoxBlocks(lines) {
+	blocks := parse.BoxBlocks(lines)
+	times := sampleTimes(f, blocks)
+	for i, block := range blocks {
 		for _, kv := range block {
 			inst, ok := keyMatches(s, s.Key, kv.Key)
 			if !ok {
@@ -325,10 +327,44 @@ func (e *Engine) boxtable(rs *rawSet, r *feature.Rule, f *File, lines []string) 
 			rw.source = f.Rel
 			rw.tokens = append(rw.tokens, kv.Value)
 			if v, err := parse.Number(kv.Value); err == nil {
-				rw.points = append(rw.points, feature.Point{I: base + i, V: v})
+				rw.points = append(rw.points, feature.Point{I: base + i, T: times[i], V: v})
 			}
 		}
 	}
+}
+
+// sampleTimes dates each sample of a mysqladmin capture. The samples are
+// requested every --interval seconds, but on a struggling server one
+// `mysqladmin ext` can take longer than that, and assuming the nominal step
+// inflates every rate exactly when it matters. The server's own Uptime in
+// each sample is the true clock: a sample is the iteration's start plus the
+// uptime elapsed since the first. Without a usable Uptime in every sample,
+// or with a restart in the file (uptime going backwards), the samples stay
+// undated and are spaced by the interval as before.
+func sampleTimes(f *File, blocks [][]parse.KV) []time.Time {
+	out := make([]time.Time, len(blocks))
+	if f.Time.IsZero() || len(blocks) == 0 {
+		return out
+	}
+	ups := make([]float64, len(blocks))
+	for i, b := range blocks {
+		found := false
+		for _, kv := range b {
+			if kv.Key == "Uptime" {
+				if v, err := parse.Number(kv.Value); err == nil {
+					ups[i], found = v, true
+				}
+				break
+			}
+		}
+		if !found || (i > 0 && ups[i] < ups[i-1]) {
+			return make([]time.Time, len(blocks))
+		}
+	}
+	for i := range blocks {
+		out[i] = f.Time.Add(time.Duration((ups[i] - ups[0]) * float64(time.Second)))
+	}
+	return out
 }
 
 // ---------------------------------------------------------------------------

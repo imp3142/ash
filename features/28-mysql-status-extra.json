@@ -14,7 +14,6 @@
         "purge",
         "anomaly"
       ],
-      "counter": true,
       "source": {
         "kind": "boxtable",
         "file": "*-mysqladmin",
@@ -38,7 +37,6 @@
         "innodb",
         "purge"
       ],
-      "counter": true,
       "source": {
         "kind": "boxtable",
         "file": "*-mysqladmin",
