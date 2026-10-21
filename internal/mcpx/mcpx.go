@@ -104,8 +104,15 @@ func (s *Server) connect(ctx context.Context) error {
 	var transport mcp.Transport
 	switch {
 	case s.Spec.URL != "":
-		transport = &mcp.StreamableClientTransport{Endpoint: s.Spec.URL,
-			HTTPClient: &http.Client{Transport: headerTransport{http.DefaultTransport, s.Spec.Headers}}}
+		var rt http.RoundTripper = headerTransport{http.DefaultTransport, s.Spec.Headers}
+		if s.Spec.Auth != nil {
+			src, err := newOAuthSource(ctx, s.Spec)
+			if err != nil {
+				return err
+			}
+			rt = bearerTransport{base: rt, src: src}
+		}
+		transport = &mcp.StreamableClientTransport{Endpoint: s.Spec.URL, HTTPClient: &http.Client{Transport: rt}}
 	default:
 		cmd := exec.CommandContext(ctx, s.Spec.Command, s.Spec.Args...)
 		// The server inherits this process's environment plus whatever the

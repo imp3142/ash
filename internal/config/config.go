@@ -80,6 +80,9 @@ type MCPServer struct {
 	// Headers are sent with every request to a URL server: an API key
 	// ("x-sn-apikey"), or whatever a gateway asks for.
 	Headers map[string]string `json:"headers,omitempty"`
+	// Auth logs in to a URL server that wants an OAuth token (see
+	// `ashx mcp login`).
+	Auth *MCPAuth `json:"auth,omitempty"`
 	// Disabled keeps a definition in the file without connecting to it.
 	Disabled bool `json:"disabled,omitempty"`
 	// Tools, when set, is the allowlist of tool names exposed to the model.
@@ -90,6 +93,39 @@ type MCPServer struct {
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
 
 	Name string `json:"-"`
+}
+
+// MCPAuth is OAuth for an MCP server over HTTP, the way ServiceNow's MCP
+// servers want it: an OAuth app registered on the server's side (client ID
+// and secret), a person logging in once in the browser (authorisation code
+// with PKCE, via `ashx mcp login`), and a refresh token kept on this machine
+// that ASH renews access tokens with from then on.
+type MCPAuth struct {
+	// Type is "oauth".
+	Type         string `json:"type"`
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret,omitempty"`
+	// RedirectPort is the local port the login waits on for the browser to
+	// come back, http://127.0.0.1:<port>/callback. The OAuth app must allow
+	// exactly that redirect URI. Default 8765.
+	RedirectPort int      `json:"redirect_port,omitempty"`
+	Scopes       []string `json:"scopes,omitempty"`
+	// AuthURL and TokenURL are the authorisation and token endpoints; empty
+	// discovers them from the server (RFC 9728 and RFC 8414).
+	AuthURL  string `json:"auth_url,omitempty"`
+	TokenURL string `json:"token_url,omitempty"`
+	// Resource is sent as the RFC 8707 resource parameter, which the MCP
+	// authorisation spec asks for. Empty sends the server URL; "-" sends
+	// none, for authorisation servers that reject it.
+	Resource string `json:"resource,omitempty"`
+}
+
+// Port is the redirect port, defaulted.
+func (a *MCPAuth) Port() int {
+	if a.RedirectPort > 0 {
+		return a.RedirectPort
+	}
+	return 8765
 }
 
 // TicketSource says how to turn a ticket identifier into ticket text.
@@ -215,6 +251,18 @@ func (c *Config) check() error {
 		if len(s.Headers) > 0 && s.URL == "" {
 			return fmt.Errorf("mcp server %q: headers apply to a url server only (a command server takes env)", name)
 		}
+		if a := s.Auth; a != nil {
+			switch {
+			case s.URL == "":
+				return fmt.Errorf("mcp server %q: auth applies to a url server only", name)
+			case a.Type != "oauth":
+				return fmt.Errorf("mcp server %q: auth type %q is not supported (want oauth)", name, a.Type)
+			case a.ClientID == "":
+				return fmt.Errorf("mcp server %q: oauth needs client_id (from the OAuth app registered for ASH)", name)
+			case a.RedirectPort < 0 || a.RedirectPort > 65535:
+				return fmt.Errorf("mcp server %q: redirect_port %d is not a port", name, a.RedirectPort)
+			}
+		}
 	}
 	return nil
 }
@@ -314,8 +362,17 @@ const Example = `{
   },
   "mcpServers": {
     "tickets": {
+      "url": "https://example.service-now.com/sncapps/mcp-server/mcp/<server>",
+      "auth": {
+        "type": "oauth",
+        "client_id": "<OAuth app client ID>",
+        "client_secret": "<OAuth app client secret>"
+      }
+    },
+    "tickets-by-key": {
       "url": "https://tickets.example.com/mcp",
-      "headers": {"x-sn-apikey": "<api key>"}
+      "headers": {"x-sn-apikey": "<api key>"},
+      "disabled": true
     },
     "tickets-local": {
       "command": "/usr/local/bin/percona-tickets-mcp",

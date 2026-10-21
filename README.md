@@ -938,8 +938,41 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
 ### The ticket server
 
 ASH reads tickets through an MCP server configured in `ash.json`. The server
-is either a local command (stdio) or a URL (streamable HTTP). A URL server
-that wants an API key gets it as a header on every request:
+is either a local command (stdio) or a URL (streamable HTTP).
+
+**OAuth login (ServiceNow's MCP servers).** These want an OAuth access
+token, and they offer only a person's login (authorisation code) and
+renewal (refresh token). The setup needs an OAuth app registered in
+ServiceNow for ASH, whose redirect URI is `http://127.0.0.1:8765/callback`
+(or another port, set as `redirect_port`):
+
+```json
+{
+  "mcpServers": {
+    "tickets": {
+      "url": "https://<instance>.service-now.com/sncapps/mcp-server/mcp/<server>",
+      "auth": {"type": "oauth", "client_id": "<client ID>", "client_secret": "<client secret>"}
+    }
+  }
+}
+```
+
+Then log in once. You can do it from the terminal with `ashx mcp login`, or
+from the web interface: *Ticket server: log in* in the header, or the panel
+on the Reply tab. Either way:
+- the ServiceNow login page opens in the browser, with PKCE;
+- the redirect comes back to `127.0.0.1`;
+- the tokens are stored in `~/.config/ash/tokens/`, readable only by you;
+- from then on ASH renews the access token by itself, storing a rotated
+  refresh token, and retries once when the server refuses a token.
+
+`ashx mcp logout` forgets the tokens. The authorisation and token endpoints
+are discovered from the server, or `auth_url` / `token_url` name them. The
+web login is offered only on loopback: the redirect comes back to the machine
+the browser runs on.
+
+**API key in a header.** A URL server that wants an API key gets it as a
+header on every request:
 
 ```json
 {

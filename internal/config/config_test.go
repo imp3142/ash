@@ -136,3 +136,18 @@ func TestHeadersNeedAURLServer(t *testing.T) {
 		t.Errorf("headers on a command server: %v", err)
 	}
 }
+
+func TestOAuthIsChecked(t *testing.T) {
+	for _, tc := range []struct{ server, want string }{
+		{`{"command": "x", "auth": {"type": "oauth", "client_id": "a"}}`, "url server only"},
+		{`{"url": "https://x", "auth": {"type": "oauth"}}`, "client_id"},
+		{`{"url": "https://x", "auth": {"type": "magic", "client_id": "a"}}`, "not supported"},
+		{`{"url": "https://x", "auth": {"type": "oauth", "client_id": "a", "redirect_port": 70000}}`, "not a port"},
+	} {
+		path := filepath.Join(t.TempDir(), "ash.json")
+		os.WriteFile(path, []byte(`{"mcpServers": {"tickets": `+tc.server+`}}`), 0o600)
+		if _, err := config.Load(path); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", tc.server, err, tc.want)
+		}
+	}
+}

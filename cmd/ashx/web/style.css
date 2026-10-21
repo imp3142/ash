@@ -263,3 +263,9 @@ svg.timeline .span.pmm-dump { fill: var(--muted); }
 .log-lines { margin: 4px 0 6px; font-size: 12px; overflow-x: auto; }
 .log-lines div { white-space: nowrap; }
 .inputs textarea { width: 100%; font: 13px var(--mono); resize: vertical; padding: 6px 8px; box-sizing: border-box; }
+
+/* logging in to the ticket server */
+.auth-badge { font-size: 12px; text-decoration: none; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--text-2); white-space: nowrap; }
+.auth-badge.out { border-color: var(--warning); color: var(--text); }
+.auth-panel { min-width: 420px; }
+.auth-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }

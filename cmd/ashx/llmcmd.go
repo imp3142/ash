@@ -162,6 +162,10 @@ func cmdMCP(o *options, args []string) error {
 	ctx, cancel := signalContext()
 	defer cancel()
 
+	if len(args) > 0 && (args[0] == "login" || args[0] == "logout") {
+		return mcpLogin(ctx, cfg, o, args)
+	}
+
 	var only []string
 	if o.server != "" {
 		only = strings.Split(o.server, ",")
@@ -715,4 +719,50 @@ func truncateTo(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// mcpLogin runs `ashx mcp login [server]` or `ashx mcp logout [server]` for a
+// server with OAuth configured. Without a name it takes the one server that
+// has auth.
+func mcpLogin(ctx context.Context, cfg *config.Config, o *options, args []string) error {
+	name := o.server
+	if len(args) > 1 {
+		name = args[1]
+	}
+	if name == "" {
+		var withAuth []string
+		for _, n := range cfg.ServerNames() {
+			if cfg.MCPServers[n].Auth != nil {
+				withAuth = append(withAuth, n)
+			}
+		}
+		switch len(withAuth) {
+		case 0:
+			return fmt.Errorf("no MCP server in %s has \"auth\" configured", orNone(cfg.Path))
+		case 1:
+			name = withAuth[0]
+		default:
+			return fmt.Errorf("several servers have auth (%s): name one, e.g. ashx mcp %s %s",
+				strings.Join(withAuth, ", "), args[0], withAuth[0])
+		}
+	}
+	spec, ok := cfg.MCPServers[name]
+	if !ok {
+		return fmt.Errorf("no MCP server %q (have: %s)", name, strings.Join(cfg.ServerNames(), ", "))
+	}
+	if spec.Auth == nil {
+		return fmt.Errorf("mcp server %q has no \"auth\" configured", name)
+	}
+	if args[0] == "logout" {
+		if err := mcpx.Logout(spec); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "Forgot the tokens for %s.\n", name)
+		return nil
+	}
+	if err := mcpx.Login(ctx, spec, func(s string) { fmt.Fprintln(os.Stderr, s) }); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "Logged in to %s. Tokens are stored for this user and renewed automatically; `ashx mcp` lists the tools.\n", name)
+	return nil
 }

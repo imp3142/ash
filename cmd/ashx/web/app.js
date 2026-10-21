@@ -879,6 +879,9 @@ function tabReply(an) {
       (an.obvious_actions || []).length ? el('p', {}, `The ${an.obvious_actions.length} obvious action(s) do not depend on precedents and are reported either way.`) : null));
   }
 
+  if ((state.auth && state.auth.servers || []).length) {
+    root.append(el('h3', {}, 'Ticket server'), authPanel());
+  }
   const canFetch = cfg.ticket_tool && cfg.mcp_servers.length;
   root.append(el('form', { style: 'margin-top:14px', onsubmit: (e) => { e.preventDefault(); solve(); } },
     el('div', { class: 'row' },
@@ -1825,6 +1828,75 @@ function clusterDiagram(c) {
 }
 
 // ---------------------------------------------------------------------------
+// Logging in to the ticket server (an MCP server that wants OAuth)
+// ---------------------------------------------------------------------------
+//
+// The same flow as `ashx mcp login`: the login page opens in a new tab, and
+// the page polls until the browser has come back and the tokens are stored.
+
+state.auth = null;
+
+async function refreshAuth() {
+  try { state.auth = await api('/api/mcp/auth'); } catch (e) { state.auth = { servers: [], error: e.message }; }
+  const box = $('#mcp-auth');
+  if (box) box.replaceChildren(authBadge());
+  return state.auth;
+}
+
+// authBadge is the header indicator: only shown when a server needs a login.
+function authBadge() {
+  const servers = (state.auth && state.auth.servers) || [];
+  if (!servers.length) return '';
+  const out = servers.filter((s) => !s.logged_in);
+  const label = out.length ? `Ticket server: log in` : `Ticket server: logged in`;
+  return el('a', { class: 'auth-badge' + (out.length ? ' out' : ''), href: '#', title: servers.map((s) => s.server + ' — ' + s.url).join('\n'),
+    onclick: (e) => { e.preventDefault(); dialog('Ticket server', authPanel()); } }, label);
+}
+
+// authPanel lists the servers that need a login, with Log in / Log out.
+function authPanel() {
+  const box = el('div', { class: 'auth-panel' });
+  const draw = () => {
+    const a = state.auth || { servers: [] };
+    box.replaceChildren(el('div', {},
+      a.error ? el('div', { class: 'note err' }, a.error) : null,
+      !a.servers.length ? el('p', { class: 'muted' }, 'No MCP server in ash.json asks for a login.') : null,
+      a.servers.map((s) => el('div', { class: 'auth-row' },
+        el('div', {}, el('strong', { class: 'mono' }, s.server), el('div', { class: 'dim mono' }, s.url)),
+        el('div', {}, s.in_progress ? [el('span', { class: 'spinner' }), 'waiting for the login in the other tab… ', el('a', { href: s.auth_url, target: '_blank', rel: 'noopener' }, 'open it again')]
+          : s.logged_in ? el('span', {}, '✓ logged in', s.can_renew ? el('span', { class: 'dim' }, ' — renewed automatically') : '')
+            : el('span', { class: 'dim' }, 'not logged in'),
+          s.error ? el('div', { class: 'note err' }, s.error) : null),
+        el('div', {}, !a.login_allowed ? el('span', { class: 'muted' }, `log in on the server: ashx mcp login ${s.server}`)
+          : s.logged_in ? el('button', { onclick: () => act(s.server, true) }, 'Log out')
+            : el('button', { class: 'primary', disabled: s.in_progress, onclick: () => act(s.server, false) }, 'Log in'))))));
+  };
+  const act = async (server, logout) => {
+    // Opened now, while the click still counts as the user's: a tab opened
+    // after the request returns is often blocked as a popup.
+    const tab = logout ? null : window.open('about:blank', '_blank');
+    try {
+      const r = await api('/api/mcp/login', { server, logout });
+      if (r.auth_url) {
+        if (tab) { tab.opener = null; tab.location = r.auth_url; } else window.open(r.auth_url, '_blank', 'noopener');
+      }
+    } catch (e) {
+      if (tab) tab.close();
+      state.auth = { ...(state.auth || {}), error: e.message }; draw(); return;
+    }
+    await refreshAuth(); draw();
+    // Poll while a login is under way in the other tab.
+    for (let i = 0; i < 150 && (state.auth.servers || []).some((s) => s.in_progress); i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      await refreshAuth(); draw();
+    }
+  };
+  refreshAuth().then(draw);
+  draw();
+  return box;
+}
+
+// ---------------------------------------------------------------------------
 // start
 // ---------------------------------------------------------------------------
 
@@ -1846,6 +1918,7 @@ window.addEventListener('hashchange', render);
   state.db = m.db !== 'ash.db' ? m.db : saved.db || m.db;
   $('#top-note').textContent = m.cwd;
   render();
+  refreshAuth();
   try {
     const cat = await api('/api/catalogue');
     indexCatalogue(cat);

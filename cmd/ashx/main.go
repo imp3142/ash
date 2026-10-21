@@ -322,6 +322,9 @@ stage #4, selecting the tickets needed to form a reply:
 stage #5, asking a model to draft the reply:
   ashx config    [-example]
   ashx mcp       [-server a,b] [-call server.tool -args '{"k":"v"}']
+  ashx mcp login [server]    log in to an MCP server that wants OAuth (opens
+                             the browser once; tokens are kept and renewed)
+  ashx mcp logout [server]   forget its tokens
   ashx ask       [-provider claude] [-tools] [-v] "question"
   ashx solve     -db cases.db [-ticket <id>] <input> [<input> ...] ["question"]
                  [-provider claude] [-tools] [-all-tools] [-ticket-file t.txt]
