@@ -92,6 +92,7 @@ func (c *anthropicClient) Chat(ctx context.Context, req Request) (*Response, err
 	out := &Response{Provider: c.name, Model: c.model}
 	limit := maxSteps(req.MaxSteps)
 	var text, thinking strings.Builder
+	final := false // the turn after the budget ran out, without tools
 
 	for turn := 0; ; turn++ {
 		emit(&req, Event{Kind: "turn", Turn: turn + 1, Calls: len(out.Steps), MaxSteps: limit})
@@ -129,7 +130,8 @@ func (c *anthropicClient) Chat(ctx context.Context, req Request) (*Response, err
 					emit(&req, Event{Kind: "thinking", Turn: turn + 1, Calls: len(out.Steps), MaxSteps: limit, Text: v.Thinking})
 				}
 			case anthropic.ToolUseBlock:
-				if len(out.Steps) >= limit {
+				if len(out.Steps) >= limit || final {
+					results = append(results, anthropic.NewToolResultBlock(block.ID, budgetSkipped, true))
 					continue
 				}
 				step := callTool(ctx, &req, turn+1, len(out.Steps)+1, limit, v.Name, v.JSON.Input.Raw())
@@ -142,19 +144,22 @@ func (c *anthropicClient) Chat(ctx context.Context, req Request) (*Response, err
 		if resp.StopReason != anthropic.StopReasonToolUse {
 			break
 		}
-		if len(results) == 0 {
-			// The model asked for tools but every call was over budget, so
-			// nothing can be returned and another turn would ask again.
+		if final {
+			// Asked to finish without tools, it still wanted one.
 			out.Truncated = true
 			break
+		}
+		// The budget is used up: answer every call, then give the model one
+		// last turn, tools disabled, to write the reply from what it has
+		// rather than stopping it mid-thought.
+		if len(out.Steps) >= limit {
+			results = append(results, anthropic.NewTextBlock(budgetNote))
+			params.ToolChoice = anthropic.ToolChoiceUnionParam{OfNone: &anthropic.ToolChoiceNoneParam{}}
+			final, out.BudgetUsed = true, true
 		}
 		// All results go back in one user turn: splitting them teaches the
 		// model to stop making parallel calls.
 		params.Messages = append(params.Messages, anthropic.NewUserMessage(results...))
-		if len(out.Steps) >= limit {
-			out.Truncated = true
-			break
-		}
 	}
 
 	out.Text = strings.TrimSpace(text.String())

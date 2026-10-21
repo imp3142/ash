@@ -277,3 +277,38 @@ func TestProgressFollowsTheRun(t *testing.T) {
 		t.Errorf("call input %q", callInput)
 	}
 }
+
+// When the budget runs out the model is not cut off: every pending call is
+// answered, and it gets one more turn, tools disabled, to write the reply.
+func TestBudgetEndsWithAFinalAnswer(t *testing.T) {
+	const twoCalls = `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,
+		"tool_calls":[{"id":"a","type":"function","function":{"name":"look","arguments":"{}"}},
+		              {"id":"b","type":"function","function":{"name":"look","arguments":"{}"}}]}}]}`
+	c, f := newFake(t, twoCalls, plainReply)
+	resp, err := c.Chat(context.Background(), llm.Request{
+		Prompt: "look", MaxSteps: 1,
+		Tools: []llm.Tool{{Name: "look", Call: func(context.Context, json.RawMessage) (string, error) { return "seen", nil }}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Truncated || !resp.BudgetUsed || resp.Text != "the answer" || len(resp.Steps) != 1 {
+		t.Fatalf("truncated %v, budget used %v, text %q, steps %d", resp.Truncated, resp.BudgetUsed, resp.Text, len(resp.Steps))
+	}
+	final := f.seen[1]
+	if final["tool_choice"] != "none" {
+		t.Errorf("the last turn must disable tools: tool_choice = %v", final["tool_choice"])
+	}
+	msgs := final["messages"].([]any)
+	var answered int
+	for _, m := range msgs {
+		mm := m.(map[string]any)
+		if mm["role"] == "tool" {
+			answered++
+		}
+	}
+	last := msgs[len(msgs)-1].(map[string]any)
+	if answered != 2 || last["role"] != "user" || !strings.Contains(fmt.Sprint(last["content"]), "budget") {
+		t.Errorf("%d tool results, last message %v", answered, last)
+	}
+}

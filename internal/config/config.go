@@ -388,7 +388,7 @@ const Example = `{
   "solve": {
     "provider": "claude",
     "allow_tools": true,
-    "max_steps": 8
+    "max_steps": 20
   }
 }
 `

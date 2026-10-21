@@ -282,9 +282,13 @@ func printReply(o *options, resp *llm.Response) error {
 		fmt.Println("--- reply ---")
 	}
 	fmt.Println(resp.Text)
-	if resp.Truncated {
-		fmt.Fprintln(os.Stderr, "\nwarning: the step budget ran out before the model finished; "+
-			"the answer above is incomplete (raise -max-steps)")
+	switch {
+	case resp.Truncated:
+		fmt.Fprintln(os.Stderr, "\nwarning: the model still wanted tools after its budget ran out; "+
+			"the answer above may be incomplete (raise -max-steps or solve.max_steps)")
+	case resp.BudgetUsed:
+		fmt.Fprintf(os.Stderr, "\nnote: the model used its whole budget of %d tool calls and was asked to finish; "+
+			"the reply is complete but may say what it could not check (raise -max-steps or solve.max_steps for more)\n", len(resp.Steps))
 	}
 	fmt.Fprintf(os.Stderr, "\n[%s/%s: %d in, %d out",
 		resp.Provider, resp.Model, resp.Usage.InputTokens, resp.Usage.OutputTokens)

@@ -774,6 +774,8 @@ type solveRequest struct {
 	Provider   string `json:"provider"`
 	Tools      bool   `json:"tools"`
 	Anyway     bool   `json:"anyway"`
+	// MaxSteps overrides solve.max_steps for this draft.
+	MaxSteps int `json:"max_steps"`
 
 	// ticketTool is the guarded ticket tool's name, once the tools are built.
 	ticketTool string
@@ -987,6 +989,9 @@ func (s *server) solve(ctx context.Context, ev *events, req *solveRequest) error
 		return err
 	}
 	llmReq := llm.Request{System: system, Prompt: b.Markdown(), MaxSteps: cfg.Solve.MaxSteps}
+	if req.MaxSteps > 0 {
+		llmReq.MaxSteps = req.MaxSteps
+	}
 	llmReq.Tools = tools
 	llmReq.Trace = func(step llm.Step) { ev.send("step", step) }
 	llmReq.Progress = func(e llm.Event) {

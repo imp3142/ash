@@ -73,6 +73,7 @@ type oaiRequest struct {
 	MaxTokens   int64        `json:"max_completion_tokens,omitempty"`
 	Temperature *float64     `json:"temperature,omitempty"`
 	Tools       []oaiTool    `json:"tools,omitempty"`
+	ToolChoice  string       `json:"tool_choice,omitempty"`
 }
 
 type oaiTool struct {
@@ -129,6 +130,7 @@ func (c *openAIClient) Chat(ctx context.Context, req Request) (*Response, error)
 	out := &Response{Provider: c.name, Model: c.model}
 	limit := maxSteps(req.MaxSteps)
 	var text strings.Builder
+	final := false // the turn after the budget ran out, without tools
 
 	for turn := 1; ; turn++ {
 		emit(&req, Event{Kind: "turn", Turn: turn, Calls: len(out.Steps), MaxSteps: limit})
@@ -138,6 +140,9 @@ func (c *openAIClient) Chat(ctx context.Context, req Request) (*Response, error)
 			MaxTokens:   maxTokens(req.MaxTokens, c.opts.MaxTokens),
 			Temperature: c.opts.Temperature,
 			Tools:       tools,
+		}
+		if final {
+			body.ToolChoice = "none"
 		}
 		resp, err := c.post(ctx, body)
 		if err != nil {
@@ -168,24 +173,28 @@ func (c *openAIClient) Chat(ctx context.Context, req Request) (*Response, error)
 		if len(choice.Message.ToolCalls) == 0 {
 			break
 		}
-		over := false
-		for _, call := range choice.Message.ToolCalls {
-			if len(out.Steps) >= limit {
-				over = true
-				break
-			}
-			step := callTool(ctx, &req, turn, len(out.Steps)+1, limit,
-				call.Function.Name, call.Function.Arguments)
-			out.Steps = append(out.Steps, step)
-			msgs = append(msgs, oaiMessage{
-				Role:       "tool",
-				ToolCallID: call.ID,
-				Content:    truncate(step.Output, ToolResultLimit),
-			})
-		}
-		if over || len(out.Steps) >= limit {
+		if final {
+			// Asked to finish without tools, it still wanted one.
 			out.Truncated = true
 			break
+		}
+		for _, call := range choice.Message.ToolCalls {
+			result := budgetSkipped
+			if len(out.Steps) < limit {
+				step := callTool(ctx, &req, turn, len(out.Steps)+1, limit,
+					call.Function.Name, call.Function.Arguments)
+				out.Steps = append(out.Steps, step)
+				result = truncate(step.Output, ToolResultLimit)
+			}
+			// Every call is answered, run or not, or the next request is
+			// invalid.
+			msgs = append(msgs, oaiMessage{Role: "tool", ToolCallID: call.ID, Content: result})
+		}
+		// The budget is used up: one last turn, tools disabled, to write the
+		// reply from what it has rather than stopping it mid-thought.
+		if len(out.Steps) >= limit {
+			msgs = append(msgs, oaiMessage{Role: "user", Content: budgetNote})
+			final, out.BudgetUsed = true, true
 		}
 	}
 

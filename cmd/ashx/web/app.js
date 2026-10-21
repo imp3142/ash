@@ -857,7 +857,9 @@ function classifierDetail(c) {
 
 function solveBody() {
   const an = state.an, f = state.form;
-  return { dir: an.dir, db: an.db, options: an.selection.options, ...f };
+  const body = { dir: an.dir, db: an.db, options: an.selection.options, ...f };
+  body.max_steps = parseInt(f.max_steps, 10) || 0;
+  return body;
 }
 
 function tabReply(an) {
@@ -889,6 +891,9 @@ function tabReply(an) {
       el('label', {}, 'Model', el('select', { onchange: bind('provider') },
         cfg.providers.map((p) => el('option', { value: p.name, selected: p.name === chosen },
           `${p.name} — ${p.model}${p.credentials ? '' : ' (no credentials)'}`)))),
+      el('label', { title: 'Tool calls the model may make in this draft (questions to ASH and the ticket system). When they run out it is asked to finish with what it has.' }, 'Max tool calls',
+        el('input', { type: 'number', min: 1, max: 100, style: 'width:6em', value: f.max_steps || '',
+          placeholder: String(cfg.solve.max_steps || 24), oninput: bind('max_steps') })),
       cfg.mcp_servers.length ? el('label', { class: 'check', title: 'MCP servers: ' + cfg.mcp_servers.join(', ') },
         el('input', { type: 'checkbox', checked: f.tools || cfg.solve.allow_tools, disabled: !!cfg.solve.allow_tools, onchange: bind('tools') }),
         'Let the model call MCP tools') : null,
@@ -969,7 +974,13 @@ function solveOutput(s) {
       el('button', { type: 'button', style: 'margin-left:auto', onclick: (e) => {
         navigator.clipboard.writeText(r.text).then(() => { e.target.textContent = 'Copied'; });
       } }, 'Copy')));
-    if (r.truncated) box.append(el('div', { class: 'note err' }, 'The step budget ran out before the model finished: the answer below is incomplete.'));
+    if (r.truncated) {
+      box.append(el('div', { class: 'note err' }, 'The model still wanted tools after its budget ran out: the answer below may be incomplete. ' +
+        'Raise “Max tool calls” below, or solve.max_steps in ash.json.'));
+    } else if (r.budget_used) {
+      box.append(el('div', { class: 'note' }, `The model used its whole budget of ${(r.steps || []).length} tool calls and was asked to finish with what it had. ` +
+        'The reply is complete, but may say what it could not check; raise “Max tool calls” for a deeper look.'));
+    }
     if (r.thinking) box.append(el('details', {}, el('summary', {}, 'Reasoning summary'), el('pre', {}, r.thinking)));
     box.append(markdown(r.text || ''));
     const required = (state.an && state.an.obvious_actions) || [];

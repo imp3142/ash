@@ -101,7 +101,20 @@ type Response struct {
 	// Truncated is set when the step budget ran out before the model was
 	// finished, which means the text below is a partial thought.
 	Truncated bool `json:"truncated,omitempty"`
+	// BudgetUsed is set when the model used its whole tool budget and was
+	// then asked to finish without tools: the reply is complete, but may say
+	// that something was left unchecked.
+	BudgetUsed bool `json:"budget_used,omitempty"`
 }
+
+// budgetSkipped answers a tool call that no longer fits the budget; every
+// call must be answered before the model can be asked anything else.
+const budgetSkipped = "Not run: the tool budget for this reply is used up."
+
+// budgetNote asks the model to finish once the tool budget is used up.
+const budgetNote = "The tool budget for this reply is used up, so no more tools can be called. " +
+	"Write the final reply now from what you have. Where something could not be checked, say so " +
+	"and say what the engineer should look at."
 
 // Client is one configured model.
 type Client interface {
@@ -113,7 +126,7 @@ type Client interface {
 }
 
 // DefaultMaxSteps bounds a tool loop that would otherwise not end.
-const DefaultMaxSteps = 12
+const DefaultMaxSteps = 24
 
 // DefaultMaxTokens is a reply ceiling large enough for a support answer and
 // small enough to stay inside the SDKs' non-streaming HTTP timeouts.
