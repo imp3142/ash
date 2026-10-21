@@ -332,3 +332,49 @@ Write the reply in this order, omitting any section you have nothing to put in:
 Be direct and specific. Use the engineer's vocabulary -- they know what a
 buffer pool is. Do not pad, do not restate the brief back, and do not end with
 an offer to help further.`
+
+// Brevity levels for the reply.
+const (
+	BrevityNormal = "normal"
+	BrevityBrief  = "brief"
+	BrevityTerse  = "terse"
+)
+
+// BrevityLevels lists the accepted levels, the default first.
+var BrevityLevels = []string{BrevityNormal, BrevityBrief, BrevityTerse}
+
+// BrevityRule is the instruction a brevity level adds to the system prompt.
+// The hard rules above still hold at every length: each obvious action is
+// listed, each step from a precedent is cited, a decline is still a
+// decline. Brevity cuts the telling, never the content those rules require.
+func BrevityRule(level string) (string, error) {
+	switch level {
+	case "", BrevityNormal:
+		return "", nil
+	case BrevityBrief:
+		return `## Length: brief
+
+Keep the reply short -- about 250 words, never more than 350:
+- open with the diagnosis in two or three sentences;
+- then the actions as a numbered list, one or two lines each, with the
+  evidence for each in one short clause (a value and its time window, a
+  precedent's number);
+- obvious actions follow as one line each, with severity;
+- no preamble, no restating of the brief, no section that only summarises,
+  no closing pleasantries.
+Every rule above still applies; say less about each point, not fewer of the
+points those rules require.`, nil
+	case BrevityTerse:
+		return `## Length: terse
+
+Reply in about 120 words, never more than 200:
+- one sentence of diagnosis;
+- at most five bullets of action, each a single line with its evidence in
+  brackets (a value, a window, a precedent's number);
+- obvious actions as one line each, with severity, after the bullets;
+- nothing else: no preamble, no explanation of method, no summary.
+Every rule above still applies; when they need more than this allows, keep
+the required items and drop everything else.`, nil
+	}
+	return "", fmt.Errorf("unknown brevity %q (want %s)", level, strings.Join(BrevityLevels, ", "))
+}

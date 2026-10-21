@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"ash/internal/config"
 	"ash/internal/llm"
 )
 
@@ -81,5 +82,22 @@ func TestASHToolsAnswerFromTheProblem(t *testing.T) {
 	// A bad request is the tool's error, for the model to correct.
 	if _, err := byName["ash__explain_cluster"].Call(context.Background(), json.RawMessage(`{"cluster": "nonexistent"}`)); err == nil {
 		t.Error("an unknown cluster should be an error")
+	}
+}
+
+// The length instruction rides at the end of the system prompt, from the
+// flag or, without one, from the config.
+func TestBrevityReachesTheSystemPrompt(t *testing.T) {
+	cfg := &config.Config{Solve: config.Solve{Brevity: "brief"}}
+	p, err := systemPrompt(cfg, &options{})
+	if err != nil || !strings.HasSuffix(strings.TrimSpace(p), "points those rules require.") {
+		t.Errorf("config brevity: %v\n…%s", err, p[max(0, len(p)-200):])
+	}
+	p, err = systemPrompt(cfg, &options{brevity: "terse"})
+	if err != nil || !strings.Contains(p, "## Length: terse") || strings.Contains(p, "## Length: brief") {
+		t.Errorf("the flag must win over the config: %v", err)
+	}
+	if p, _ := systemPrompt(&config.Config{}, &options{}); strings.Contains(p, "## Length") {
+		t.Error("normal adds nothing")
 	}
 }

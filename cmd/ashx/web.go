@@ -776,6 +776,8 @@ type solveRequest struct {
 	Anyway     bool   `json:"anyway"`
 	// MaxSteps overrides solve.max_steps for this draft.
 	MaxSteps int `json:"max_steps"`
+	// Brevity overrides solve.brevity for this draft.
+	Brevity string `json:"brevity"`
 
 	// ticketTool is the guarded ticket tool's name, once the tools are built.
 	ticketTool string
@@ -823,6 +825,7 @@ func (s *server) handleBrief(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	o.brevity = req.Brevity
 	system, err := systemPrompt(cfg, &o)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -973,6 +976,7 @@ func (s *server) solve(ctx context.Context, ev *events, req *solveRequest) error
 	// ASH's own tools are always there: they read only this problem.
 	tools = append(ashTools(s, a.p, &a.mu), tools...)
 	b := s.buildBrief(a, req, sel, ticketText)
+	o.brevity = req.Brevity
 	system, err := systemPrompt(cfg, &o)
 	if err != nil {
 		return err

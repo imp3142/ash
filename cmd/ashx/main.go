@@ -115,6 +115,7 @@ type options struct {
 
 	// archives and PMM dumps
 	unpackDir string
+	brevity   string
 	service   string
 	attach    string
 }
@@ -179,6 +180,7 @@ func run(args []string) error {
 	fl.StringVar(&o.ticketFile, "ticket-file", "", "solve: read the ticket text from a file instead of fetching it over MCP")
 	fl.BoolVar(&o.showPrompt, "show-prompt", false, "solve: print the system prompt and brief, and stop")
 	fl.BoolVar(&o.anyway, "anyway", false, "solve: ask the model even when stage #4 found no precedents")
+	fl.StringVar(&o.brevity, "brevity", "", "solve: reply length -- normal, brief (about 250 words) or terse (about 120); default solve.brevity")
 	fl.BoolVar(&o.noStore, "no-store", false, "solve: do not store the new ticket's captures and reply in -db")
 	fl.BoolVar(&o.verbose, "v", false, "ask/solve: trace tool calls as they happen")
 	fl.BoolVar(&o.thinking, "show-thinking", false, "ask/solve: print the model's reasoning summary before the reply")

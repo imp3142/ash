@@ -199,3 +199,20 @@ func TestObviousActionsSurviveADecline(t *testing.T) {
 		t.Error("the stage #5 instructions do not tell the model to report obvious actions")
 	}
 }
+
+func TestBrevityRules(t *testing.T) {
+	for _, level := range []string{"", "normal"} {
+		if r, err := brief.BrevityRule(level); err != nil || r != "" {
+			t.Errorf("%q: %q %v, want no rule", level, r, err)
+		}
+	}
+	for level, words := range map[string]string{"brief": "250 words", "terse": "120 words"} {
+		r, err := brief.BrevityRule(level)
+		if err != nil || !strings.Contains(r, words) || !strings.Contains(r, "Every rule above still applies") {
+			t.Errorf("%s: %q %v", level, r, err)
+		}
+	}
+	if _, err := brief.BrevityRule("short"); err == nil {
+		t.Error("an unknown level must be an error")
+	}
+}

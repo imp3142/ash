@@ -756,14 +756,28 @@ func systemPrompt(cfg *config.Config, o *options) (string, error) {
 	if path == "" {
 		path = cfg.Solve.SystemPromptFile
 	}
-	if path == "" {
-		return brief.SystemPrompt, nil
+	prompt := brief.SystemPrompt
+	if path != "" {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		prompt = string(b)
 	}
-	b, err := os.ReadFile(path)
+	// The length comes last, so it is the instruction the model reads
+	// closest to the brief.
+	level := o.brevity
+	if level == "" {
+		level = cfg.Solve.Brevity
+	}
+	rule, err := brief.BrevityRule(level)
 	if err != nil {
 		return "", err
 	}
-	return string(b), nil
+	if rule != "" {
+		prompt = strings.TrimRight(prompt, "\n") + "\n\n" + rule + "\n"
+	}
+	return prompt, nil
 }
 
 // ---------------------------------------------------------------------------

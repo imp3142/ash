@@ -153,6 +153,9 @@ type Solve struct {
 	AskWithoutPrecedents bool `json:"ask_without_precedents,omitempty"`
 	// SystemPromptFile replaces the built-in instructions.
 	SystemPromptFile string `json:"system_prompt_file,omitempty"`
+	// Brevity is how long the reply may be: normal, brief (about 250
+	// words) or terse (about 120).
+	Brevity string `json:"brevity,omitempty"`
 }
 
 // Filename is the name looked for in the working directory.
@@ -238,6 +241,11 @@ func (c *Config) check() error {
 		if _, ok := c.Providers[c.Default]; !ok {
 			return fmt.Errorf("default provider %q is not defined", c.Default)
 		}
+	}
+	switch c.Solve.Brevity {
+	case "", "normal", "brief", "terse":
+	default:
+		return fmt.Errorf("solve.brevity %q: want normal, brief or terse", c.Solve.Brevity)
 	}
 	if c.Solve.Provider != "" {
 		if _, ok := c.Providers[c.Solve.Provider]; !ok {
@@ -388,7 +396,8 @@ const Example = `{
   "solve": {
     "provider": "claude",
     "allow_tools": true,
-    "max_steps": 20
+    "max_steps": 20,
+    "brevity": "brief"
   }
 }
 `

@@ -891,6 +891,10 @@ function tabReply(an) {
       el('label', {}, 'Model', el('select', { onchange: bind('provider') },
         cfg.providers.map((p) => el('option', { value: p.name, selected: p.name === chosen },
           `${p.name} — ${p.model}${p.credentials ? '' : ' (no credentials)'}`)))),
+      el('label', { title: 'How long the reply may be. Brief is about 250 words, terse about 120; obvious actions and precedent citations are kept at every length.' }, 'Length',
+        el('select', { onchange: bind('brevity') },
+          [['', `default (${cfg.solve.brevity || 'normal'})`], ['normal', 'normal'], ['brief', 'brief — about 250 words'], ['terse', 'terse — about 120 words']]
+            .map(([v, label]) => el('option', { value: v, selected: (f.brevity || '') === v }, label)))),
       el('label', { title: 'Tool calls the model may make in this draft (questions to ASH and the ticket system). When they run out it is asked to finish with what it has.' }, 'Max tool calls',
         el('input', { type: 'number', min: 1, max: 100, style: 'width:6em', value: f.max_steps || '',
           placeholder: String(cfg.solve.max_steps || 24), oninput: bind('max_steps') })),

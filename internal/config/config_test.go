@@ -151,3 +151,11 @@ func TestOAuthIsChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestBrevityIsChecked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ash.json")
+	os.WriteFile(path, []byte(`{"solve": {"brevity": "short"}}`), 0o600)
+	if _, err := config.Load(path); err == nil || !strings.Contains(err.Error(), "brevity") {
+		t.Errorf("unknown brevity: %v", err)
+	}
+}

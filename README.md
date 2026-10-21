@@ -954,7 +954,17 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
    the data instead of being put to the engineer, and the instructions tell
    the model to ask ASH first and to quote its figures. Each call
    shows in the web interface's trace.
-8. **The ticket becomes history.** After the reply (or the decline) is
+8. **The reply can be short.** `brevity` sets how long it may be:
+   - `normal`: as long as the model sees fit;
+   - `brief`: about 250 words, the diagnosis in two or three sentences and
+     then a numbered list of actions with one line of evidence each;
+   - `terse`: about 120 words, one sentence and at most five bullets.
+
+   Set it in `ash.json` as `solve.brevity`, with `ashx solve -brevity`, or
+   per draft with *Length* on the Reply tab. The rules still hold at every
+   length: every obvious action is listed, one line each, and every step
+   from a precedent is cited. Brevity cuts the telling, not those items.
+9. **The ticket becomes history.** After the reply (or the decline) is
    printed, `solve` stores the ticket's captures and records the brief, the
    decision, the precedents and the reply (`-no-store` skips this). The Tickets
    page shows them. Once `ashx annotate` records how the ticket was resolved,
