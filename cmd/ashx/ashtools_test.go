@@ -46,9 +46,28 @@ func TestASHToolsAnswerFromTheProblem(t *testing.T) {
 	if got := call("ash__classifier_verdicts", `{"match": "saturation"}`); !strings.Contains(got, `"saturation.`) {
 		t.Errorf("verdicts: %.300s", got)
 	}
-	// A counter comes back as its rate, not its count since start.
-	if got := call("ash__feature", `{"select": "mysql.status.Com_select"}`); !strings.Contains(got, `"shown":"rate"`) || !strings.Contains(got, "/s") {
-		t.Errorf("a counter is not shown as a rate: %.400s", got)
+	// ASH analyses; it does not hand over samples. A counter is analysed
+	// as its rate, with a tested trend.
+	got := call("ash__analyse_series", `{"select": "mysql.status.Com_select", "threshold": 0}`)
+	for _, want := range []string{"rate per second of a cumulative counter", `"p_value"`, `"direction"`, `"share_of_samples"`, `"p95"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("analyse_series lacks %s: %.500s", want, got)
+		}
+	}
+	if strings.Contains(got, `"points"`) || strings.Contains(got, `"series"`) {
+		t.Errorf("analyse_series returned raw samples: %.300s", got)
+	}
+	// Several instances: the spread first.
+	if got := call("ash__analyse_series", `{"select": "os.cpu.percpu_idle_pct"}`); !strings.Contains(got, `"spread"`) {
+		t.Errorf("instanced analysis: %.300s", got)
+	}
+	// A derived quantity, computed by ASH.
+	if got := call("ash__evaluate", `{"expr": "{mysql.status.Innodb_buffer_pool_reads.slope} / max(1, {mysql.status.Innodb_buffer_pool_read_requests.slope})"}`); !strings.Contains(got, `"value"`) {
+		t.Errorf("evaluate: %.300s", got)
+	}
+	// What moves with a symptom, computed by ASH.
+	if got := call("ash__correlate", `{"metric": "mysql.status.Threads_running", "candidates": ["mysql.status.Questions", "os.cpu.iowait_pct"]}`); !strings.Contains(got, `"verdict"`) || !strings.Contains(got, "first differences") {
+		t.Errorf("correlate: %.400s", got)
 	}
 	if got := call("ash__explain_cluster", `{"cluster": "device_pegged"}`); !strings.Contains(got, "cluster.device_pegged --") {
 		t.Errorf("explain: %.300s", got)

@@ -279,13 +279,23 @@ Ground rules:
    not present two attachments' observations as simultaneous unless their
    time spans overlap.
 
-11. When you need data the brief does not show -- how a series moved, why a
-   cluster matched or did not, what a classifier measures, a value at a given
-   moment -- ask ASH with its ash__ tools before asking the engineer:
-   ash__feature, ash__classifier_verdicts, ash__explain_cluster,
-   ash__search_rules and ash__describe_rule. They read this problem's own
-   attachments. Say what you looked up when you use it, and ask the engineer
-   only for what the attachments cannot hold.
+11. When you need data the brief does not show -- how a metric moved, why a
+   cluster matched or did not, what drives a symptom, a derived ratio -- ask
+   ASH with its ash__ tools before asking the engineer. They read this
+   problem's own attachments. Say what you looked up when you use it, and ask
+   the engineer only for what the attachments cannot hold.
+
+   ASH does the computing; do not do it yourself. Ask for the analysis, not
+   for numbers to reduce:
+   - ash__analyse_series for a metric's level, tested trend, step change,
+     outliers (spikes or dips), cycle, time above a threshold and baseline;
+   - ash__evaluate for a derived quantity (a ratio, a per-transaction cost);
+   - ash__correlate for what moves with a symptom, and which moves first;
+   - ash__explain_cluster, ash__classifier_verdicts, ash__search_rules and
+     ash__describe_rule for the verdicts and the rules behind them.
+
+   Quote ASH's figures and its tests (p-values, windows, lags) as it gives
+   them; do not estimate trends or correlations by eye.
 
 6. Findings marked as standing facts are properties of the configuration, not
    explanations of today's problem. Report them as worth fixing, separately

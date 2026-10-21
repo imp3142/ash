@@ -933,14 +933,26 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
    own tools, always, with or without `-tools`:
    - `ash__classifier_verdicts`: the verdicts with their degrees and
      statistics;
-   - `ash__feature`: values and series, with counters as rates;
+   - `ash__analyse_series`: a metric's analysis, never its raw samples:
+     - its level;
+     - a tested trend (Mann-Kendall, corrected for autocorrelation);
+     - a step change with the levels before and after;
+     - outliers (spikes or dips), a cycle, time above a threshold;
+     - for a counter, its rate against the server's lifetime;
+     - for a metric with several instances, how unevenly they are loaded;
+   - `ash__evaluate`: a derived quantity in ASH's expression language,
+     computed and analysed;
+   - `ash__correlate`: which candidates move with a symptom, on changes, with
+     the lead or lag and a test against chance;
    - `ash__explain_cluster`: why any cluster matched or did not, down to the
      windows;
    - `ash__search_rules` and `ash__describe_rule`: the rule catalogue.
 
-   They read only this problem's attachments, in process. So a question the
-   data can answer is answered from the data instead of being put to the
-   engineer, and the instructions tell the model to ask ASH first. Each call
+   They read only this problem's attachments, in process. ASH does the
+   computing: no tool returns raw samples for the model to reduce, so a trend
+   is tested, not eyeballed. A question the data can answer is answered from
+   the data instead of being put to the engineer, and the instructions tell
+   the model to ask ASH first and to quote its figures. Each call
    shows in the web interface's trace.
 8. **The ticket becomes history.** After the reply (or the decline) is
    printed, `solve` stores the ticket's captures and records the brief, the

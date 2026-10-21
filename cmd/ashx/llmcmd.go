@@ -343,8 +343,22 @@ func describeCall(tool, input string) string {
 		where = " in " + a
 	}
 	switch tool {
-	case ashToolPrefix + "feature":
-		return "asks ASH for " + str("select") + where
+	case ashToolPrefix + "analyse_series":
+		d := "asks ASH to analyse " + str("select")
+		if t := str("threshold"); t != "" {
+			d += " (time above " + t + ")"
+		}
+		return d + where
+	case ashToolPrefix + "evaluate":
+		return "asks ASH to compute " + str("expr") + where
+	case ashToolPrefix + "correlate":
+		var cands []string
+		if c, ok := in["candidates"].([]any); ok {
+			for _, x := range c {
+				cands = append(cands, fmt.Sprint(x))
+			}
+		}
+		return "asks ASH what moves with " + str("metric") + ": " + strings.Join(cands, ", ") + where
 	case ashToolPrefix + "classifier_verdicts":
 		d := "asks ASH for the classifier verdicts"
 		if m := str("match"); m != "" {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"ash/internal/feature"
 	"ash/internal/llm"
 )
 
@@ -17,6 +18,12 @@ import (
 // matched, what a classifier means -- can ask ASH instead of asking the
 // engineer. Every tool reads the problem already analysed for this reply,
 // in this process: nothing outside it, no filesystem, no other ticket.
+//
+// ASH does the computing. No tool hands the model raw samples to reduce
+// itself: a model reading sixty numbers guesses at a trend, ASH tests it.
+// The tools return levels, tested trends, change points, outliers, cycles,
+// derived ratios and correlations, computed with the same statistics the
+// classifiers use.
 
 // ashToolPrefix names ASH's tools the way MCP tools are named,
 // "<server>__<tool>".
@@ -107,25 +114,25 @@ func ashTools(s *server, p *problem, lock sync.Locker) []llm.Tool {
 				return out, nil
 			}),
 
-		tool("feature",
-			"Stage #1 data for this problem: resolve a feature selector -- a name, optionally with an accessor "+
-				"(.avg, .p95, .max, .delta, .first) or a wildcard -- and return its values, statistics and the series "+
-				"as [seconds from the start, value]. Cumulative counters are returned as per-second rates.",
+		tool("analyse_series",
+			"ASH's analysis of one metric over the capture -- not its raw samples. Returns the level (avg, median, "+
+				"p95, max and when), a tested trend (Mann-Kendall p-value corrected for autocorrelation, slope per "+
+				"second and per hour), a step change with when it happened and the level before and after, outliers (spikes or dips) with "+
+				"when, a repeating cycle, the share of time above a threshold you give, and for a counter its rate "+
+				"against the server's lifetime rate. Counters are analysed as per-second rates. For a metric with "+
+				"several instances (devices, CPUs) it says how unevenly they are loaded and analyses the busiest.",
 			`{"type": "object", "required": ["select"], "properties": {
-				"select": {"type": "string", "description": "e.g. mysql.status.Threads_running, os.disk.util_pct, mysql.replication.seconds_behind.max"},
-				"max_points": {"type": "integer", "description": "thin each series to about this many points (default 60)"},
+				"select": {"type": "string", "description": "a feature, optionally with an instance: mysql.status.Threads_running, os.disk.util_pct, os.disk.util_pct{sda}"},
+				"threshold": {"type": "number", "description": "report the share of time above this value, and when"},
 				`+attachmentProp+`}}`,
 			func(_ context.Context, raw json.RawMessage) (any, error) {
 				var in struct {
 					Select     string
-					MaxPoints  int `json:"max_points"`
+					Threshold  *float64
 					Attachment string
 				}
 				if err := json.Unmarshal(raw, &in); err != nil {
 					return nil, err
-				}
-				if in.MaxPoints <= 0 {
-					in.MaxPoints = 60
 				}
 				q, err := pick(in.Attachment)
 				if err != nil {
@@ -133,11 +140,86 @@ func ashTools(s *server, p *problem, lock sync.Locker) []llm.Tool {
 				}
 				lock.Lock()
 				defer lock.Unlock()
-				total, vals, err := featureValues(q.res, in.Select, in.MaxPoints)
+				vals, err := q.res.Resolve(strings.Trim(in.Select, "{}"))
 				if err != nil {
 					return nil, err
 				}
-				return featureOut{in.Select, total, vals}, nil
+				return analyseValues(q.res, strings.Trim(in.Select, "{}"), vals, in.Threshold)
+			}),
+
+		tool("evaluate",
+			"Have ASH compute a derived quantity with its expression language and analyse the result: ratios, "+
+				"per-transaction costs, differences. Features are written in braces with an optional accessor: "+
+				"{mysql.status.Innodb_buffer_pool_reads.slope} / {mysql.status.Innodb_buffer_pool_read_requests.slope}. "+
+				"Accessors include avg, max, p95, last, delta, rate, slope (per second), first (lifetime value of a "+
+				"counter), per_s (a counter's rate as a series). A series result is analysed like analyse_series.",
+			`{"type": "object", "required": ["expr"], "properties": {
+				"expr": {"type": "string"},
+				"threshold": {"type": "number", "description": "for a series result: the share of time above this value"},
+				`+attachmentProp+`}}`,
+			func(_ context.Context, raw json.RawMessage) (any, error) {
+				var in struct {
+					Expr       string
+					Threshold  *float64
+					Attachment string
+				}
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return nil, err
+				}
+				q, err := pick(in.Attachment)
+				if err != nil {
+					return nil, err
+				}
+				lock.Lock()
+				defer lock.Unlock()
+				v, err := q.res.Eval(in.Expr)
+				if err != nil {
+					return nil, err
+				}
+				if v.Missing {
+					return nil, fmt.Errorf("cannot be computed on this attachment: %s", v.Note)
+				}
+				if !v.IsSeries {
+					return map[string]any{"expr": in.Expr, "value": round(v.Num)}, nil
+				}
+				fv := &feature.Value{Name: in.Expr, Type: feature.TypeSeries, Points: v.Points}
+				return analyseValue(q.res, fv, in.Threshold), nil
+			}),
+
+		tool("correlate",
+			"Which of several candidate metrics move with a given one, computed by ASH: correlation of first "+
+				"differences (so shared drift does not count), counters as rates, with the lead or lag that fits best "+
+				"and a test against chance. Use it to ask what drives a symptom, e.g. metric "+
+				"mysql.status.Threads_running against os.cpu.iowait_pct, os.disk.await_ms, mysql.status.Innodb_row_lock_current_waits.",
+			`{"type": "object", "required": ["metric", "candidates"], "properties": {
+				"metric": {"type": "string"},
+				"candidates": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
+				"max_lag": {"type": "integer", "description": "samples of lead or lag to search (default 3)"},
+				`+attachmentProp+`}}`,
+			func(_ context.Context, raw json.RawMessage) (any, error) {
+				var in struct {
+					Metric     string
+					Candidates []string
+					MaxLag     *int `json:"max_lag"`
+					Attachment string
+				}
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return nil, err
+				}
+				if len(in.Candidates) > 8 {
+					in.Candidates = in.Candidates[:8]
+				}
+				lag := 3
+				if in.MaxLag != nil && *in.MaxLag >= 0 && *in.MaxLag <= 30 {
+					lag = *in.MaxLag
+				}
+				q, err := pick(in.Attachment)
+				if err != nil {
+					return nil, err
+				}
+				lock.Lock()
+				defer lock.Unlock()
+				return correlate(q.res, in.Metric, in.Candidates, lag)
 			}),
 
 		tool("explain_cluster",
