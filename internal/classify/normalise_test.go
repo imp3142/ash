@@ -17,6 +17,8 @@ import (
 var rawCountUnits = map[string]bool{
 	"procs": true, "threads": true, "queries": true, "operations": true,
 	"waits": true, "waits/s": true, "connections/s": true, "writes": true,
+	// Retired by the relative-storage work: request rates are read as a share
+	// of what the device demonstrably sustains, and open read views per CPU.
 	"IO/s": true, "views": true,
 }
 
