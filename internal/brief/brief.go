@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"ash/internal/action"
+	"ash/internal/classify"
 	"ash/internal/cluster"
 	"ash/internal/derive"
 	"ash/internal/explain"
@@ -42,7 +43,9 @@ type Brief struct {
 	Precedents []Precedent        `json:"precedents,omitempty"`
 	Uncovered  []UncoveredCluster `json:"uncovered,omitempty"`
 	Corpus     selection.Corpus   `json:"corpus"`
-	Cutoff     float64            `json:"cutoff"`
+	// Glossary defines every rule name the brief uses without explaining it.
+	Glossary []Term  `json:"glossary,omitempty"`
+	Cutoff   float64 `json:"cutoff"`
 	// Captures names the new problem's captures when there are several.
 	Captures []string `json:"captures,omitempty"`
 	// TicketTool is the tool the model reads tickets with, as it is named to
@@ -113,6 +116,9 @@ type Input struct {
 	TicketText  string
 	Memberships []cluster.Membership
 	Clusters    *cluster.Registry
+	// Classifiers supply the glossary's classifier entries; nil leaves them
+	// out.
+	Classifiers *classify.Registry
 	Caveats     []string
 	Selection   *selection.Selection
 	Resolver    *derive.Resolver
@@ -225,6 +231,7 @@ func Build(in Input) *Brief {
 			})
 		}
 	}
+	b.Glossary = glossary(b, in.Clusters, in.Classifiers)
 	return b
 }
 

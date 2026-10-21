@@ -1006,7 +1006,18 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
    per draft with *Length* on the Reply tab. The rules still hold at every
    length: every obvious action is listed, one line each, and every step
    from a precedent is cited. Brevity cuts the telling, not those items.
-9. **The ticket becomes history.** After the reply (or the decline) is
+9. **The model names only rules it was given.** The brief ends with a
+   glossary: every cluster and classifier it names without explaining --
+   below the cut-off, shared with a precedent, agreed or differed on --
+   with its meaning and, for a modifier, when it holds in the units it is
+   judged in. After the draft, ASH checks every rule name in it against its
+   catalogue and against what the model was shown (the brief and the tool
+   results). A name ASH does not have, a modifier its classifier cannot
+   produce, or a real rule the model never saw defined sends the draft back
+   with the list, to be looked up and revised (at most twice). Whatever is
+   still unresolved is printed under the reply, and shown above it on the
+   web page, for the engineer to verify. `-no-check` skips it.
+10. **The ticket becomes history.** After the reply (or the decline) is
    printed, `solve` stores the ticket's captures and records the brief, the
    decision, the precedents and the reply (`-no-store` skips this). The Tickets
    page shows them. Once `ashx annotate` records how the ticket was resolved,

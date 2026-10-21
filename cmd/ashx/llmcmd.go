@@ -542,6 +542,7 @@ func cmdSolve(o *options, args []string) error {
 		TicketText:  ticketText,
 		Memberships: p.memberships,
 		Clusters:    p.clusters,
+		Classifiers: p.ce.Reg,
 		Caveats:     p.caveats,
 		Selection:   sel,
 		Resolver:    p.res,
@@ -600,17 +601,19 @@ func cmdSolve(o *options, args []string) error {
 
 	fmt.Fprintf(os.Stderr, "asking %s (%s) with %d symptom cluster(s), %d precedent(s), %d tool(s)...\n",
 		prov.Name, prov.Model, len(b.Symptoms), len(b.Precedents), len(req.Tools))
-	resp, err := c.Chat(ctx, req)
+	reply, err := checkedChat(ctx, c, req, namesFor(o, p, nil), !o.noCheck,
+		func(s string) { fmt.Fprintln(os.Stderr, s) })
 	if err != nil {
 		return err
 	}
+	resp := reply.Response
 	if o.format == "json" {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(struct {
-			Brief *brief.Brief  `json:"brief"`
-			Reply *llm.Response `json:"reply"`
-		}{b, resp}); err != nil {
+			Brief *brief.Brief `json:"brief"`
+			Reply *checked     `json:"reply"`
+		}{b, reply}); err != nil {
 			return err
 		}
 		return recordTicket(o, caps, b, body, resp)
@@ -619,6 +622,7 @@ func cmdSolve(o *options, args []string) error {
 	if err := printReply(o, resp); err != nil {
 		return err
 	}
+	printUnresolved(reply)
 	return recordTicket(o, caps, b, body, resp)
 }
 
@@ -854,4 +858,19 @@ func mcpLogin(ctx context.Context, cfg *config.Config, o *options, args []string
 	}
 	fmt.Fprintf(os.Stderr, "Logged in to %s. Tokens are stored for this user and renewed automatically; `ashx mcp` lists the tools.\n", name)
 	return nil
+}
+
+// printUnresolved warns about rule names the reply still has no basis for
+// after its revisions: the engineer is the last check, and has to know.
+func printUnresolved(r *checked) {
+	if len(r.Unresolved) == 0 {
+		return
+	}
+	fmt.Println()
+	fmt.Println(strings.Repeat("-", 72))
+	fmt.Printf("ASH's check: after %d revision(s) the reply still names rules it had no basis for.\n"+
+		"Verify these before sending it:\n", r.Revisions)
+	for _, p := range r.Unresolved {
+		fmt.Printf("  - %s: %s\n", p.Name, p.Detail)
+	}
 }

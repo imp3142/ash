@@ -781,6 +781,8 @@ type solveRequest struct {
 	MaxSteps int `json:"max_steps"`
 	// Brevity overrides solve.brevity for this draft.
 	Brevity string `json:"brevity"`
+	// NoCheck skips ASH's check of the reply's rule names.
+	NoCheck bool `json:"no_check"`
 
 	// ticketTool is the guarded ticket tool's name, once the tools are built.
 	ticketTool string
@@ -797,6 +799,7 @@ func (s *server) buildBrief(a *analysed, req *solveRequest, sel *selection.Selec
 		TicketText:  ticketText,
 		Memberships: p.memberships,
 		Clusters:    p.clusters,
+		Classifiers: p.ce.Reg,
 		Caveats:     p.caveats,
 		Selection:   sel,
 		Resolver:    p.res,
@@ -1015,12 +1018,13 @@ func (s *server) solve(ctx context.Context, ev *events, req *solveRequest) error
 
 	ev.status("asking %s (%s) with %d symptom cluster(s), %d precedent(s), %d tool(s)",
 		prov.Name, prov.Model, len(b.Symptoms), len(b.Precedents), len(llmReq.Tools))
-	resp, err := c.Chat(ctx, llmReq)
+	resp, err := checkedChat(ctx, c, llmReq, namesFor(&o, a.p, &a.mu), !req.NoCheck,
+		func(s string) { ev.status("%s", s) })
 	if err != nil {
 		return err
 	}
 	ev.send("reply", struct {
-		*llm.Response
+		*checked
 		Decision   selection.Decision `json:"decision"`
 		Precedents []brief.Precedent  `json:"precedents"`
 	}{resp, b.Decision, b.Precedents})

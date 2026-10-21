@@ -1016,6 +1016,16 @@ function solveOutput(s) {
       box.append(el('div', { class: 'note' }, `The model used its whole budget of ${(r.steps || []).length} tool calls and was asked to finish with what it had. ` +
         'The reply is complete, but may say what it could not check; raise “Max tool calls” for a deeper look.'));
     }
+    if ((r.unresolved || []).length) {
+      // The engineer is the last check: names the reply still has no basis
+      // for after its revisions are listed above it, not hidden.
+      box.append(el('div', { class: 'note err' },
+        el('strong', {}, `After ${r.revisions || 0} revision(s) the reply still names rules it had no basis for. `),
+        'Verify these before sending it:',
+        el('ul', {}, r.unresolved.map((p) => el('li', {}, el('span', { class: 'mono' }, p.name), ': ', p.detail)))));
+    } else if (r.revisions) {
+      box.append(el('div', { class: 'note' }, `ASH sent the draft back ${r.revisions} time(s) for rule names it had no basis for; this is the revised reply.`));
+    }
     if (r.thinking) box.append(el('details', {}, el('summary', {}, 'Reasoning summary'), el('pre', {}, r.thinking)));
     box.append(markdown(r.text || ''));
     const required = (state.an && state.an.obvious_actions) || [];

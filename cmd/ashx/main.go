@@ -106,6 +106,7 @@ type options struct {
 	showPrompt bool
 	anyway     bool
 	noStore    bool
+	noCheck    bool
 	verbose    bool
 	thinking   bool
 	example    bool
@@ -186,6 +187,7 @@ func run(args []string) error {
 	fl.BoolVar(&o.showPrompt, "show-prompt", false, "solve: print the system prompt and brief, and stop")
 	fl.BoolVar(&o.anyway, "anyway", false, "solve: ask the model even when stage #4 found no precedents")
 	fl.StringVar(&o.brevity, "brevity", "", "solve: reply length -- normal, brief (about 250 words) or terse (about 120); default solve.brevity")
+	fl.BoolVar(&o.noCheck, "no-check", false, "solve: do not check the reply's rule names, nor send a draft back that names rules it had no basis for")
 	fl.BoolVar(&o.noStore, "no-store", false, "solve: do not store the new ticket's captures and reply in -db")
 	fl.BoolVar(&o.verbose, "v", false, "ask/solve: trace tool calls as they happen")
 	fl.BoolVar(&o.thinking, "show-thinking", false, "ask/solve: print the model's reasoning summary before the reply")

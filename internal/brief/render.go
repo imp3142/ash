@@ -160,6 +160,7 @@ func (b *Brief) Markdown() string {
 		}
 		p("\n")
 	}
+	writeGlossary(&w, b.Glossary)
 	return w.String()
 }
 
@@ -296,6 +297,13 @@ Ground rules:
 
    Quote ASH's figures and its tests (p-values, windows, lags) as it gives
    them; do not estimate trends or correlations by eye.
+
+12. Name only rules ASH gave you. Every cluster and classifier the brief
+   uses is defined where it appears or in its Glossary; for any other, call
+   ash__describe_rule before writing about it, and do not explain a rule
+   from its name. ASH checks every rule name in your reply against its
+   catalogue and against what you were shown, and sends back a draft that
+   names one it does not have or one you never saw defined.
 
 6. Findings marked as standing facts are properties of the configuration, not
    explanations of today's problem. Report them as worth fixing, separately
