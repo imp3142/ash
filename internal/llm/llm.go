@@ -40,6 +40,41 @@ type Request struct {
 	// Trace receives a line per tool call as it happens, so a long run is not
 	// a silent one. Nil discards them.
 	Trace func(step Step)
+	// Progress receives everything that happens while the model works, as
+	// it happens: each turn it is asked, what it writes and summarises of
+	// its reasoning between calls, and each tool call as it starts and as
+	// it ends. Nil discards them.
+	Progress func(Event)
+}
+
+// Event is one moment of a run, for showing its progress.
+type Event struct {
+	// Kind is "turn" (the model is being asked), "text" (what it wrote),
+	// "thinking" (its reasoning summary), "call" (a tool call starting) or
+	// "result" (a tool call done).
+	Kind string `json:"kind"`
+	// Turn counts the model's turns from 1.
+	Turn int `json:"turn"`
+	// Calls is how many tool calls have been made so far, and MaxSteps the
+	// budget for them.
+	Calls    int    `json:"calls"`
+	MaxSteps int    `json:"max_steps"`
+	Text     string `json:"text,omitempty"`
+	Step     *Step  `json:"step,omitempty"`
+}
+
+func emit(req *Request, e Event) {
+	if req.Progress != nil {
+		req.Progress(e)
+	}
+}
+
+// callTool runs one tool call, telling Progress when it starts and ends.
+func callTool(ctx context.Context, req *Request, turn, n, limit int, name, input string) Step {
+	emit(req, Event{Kind: "call", Turn: turn, Calls: n - 1, MaxSteps: limit, Step: &Step{N: n, Tool: name, Input: input}})
+	step := runTool(ctx, req.Tools, n, name, input, req.Trace)
+	emit(req, Event{Kind: "result", Turn: turn, Calls: n, MaxSteps: limit, Step: &step})
+	return step
 }
 
 // Step is one tool call the model made.

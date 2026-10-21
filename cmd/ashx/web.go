@@ -989,6 +989,17 @@ func (s *server) solve(ctx context.Context, ev *events, req *solveRequest) error
 	llmReq := llm.Request{System: system, Prompt: b.Markdown(), MaxSteps: cfg.Solve.MaxSteps}
 	llmReq.Tools = tools
 	llmReq.Trace = func(step llm.Step) { ev.send("step", step) }
+	llmReq.Progress = func(e llm.Event) {
+		if e.Step != nil {
+			// What the page shows as the question, in words.
+			ev.send("progress", struct {
+				llm.Event
+				Question string `json:"question"`
+			}{e, describeCall(e.Step.Tool, e.Step.Input)})
+			return
+		}
+		ev.send("progress", e)
+	}
 
 	ev.status("asking %s (%s) with %d symptom cluster(s), %d precedent(s), %d tool(s)",
 		prov.Name, prov.Model, len(b.Symptoms), len(b.Precedents), len(llmReq.Tools))

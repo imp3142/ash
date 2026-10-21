@@ -269,3 +269,14 @@ svg.timeline .span.pmm-dump { fill: var(--muted); }
 .auth-badge.out { border-color: var(--warning); color: var(--text); }
 .auth-panel { min-width: 420px; }
 .auth-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+
+/* a draft in progress */
+.progress-view { margin: 10px 0; }
+.progress-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 0; }
+.timeline { list-style: none; padding: 0; margin: 6px 0; border-left: 2px solid var(--line); }
+.timeline li { padding: 4px 0 4px 12px; }
+.tl-turn { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.tl-text .said { white-space: pre-wrap; margin-top: 2px; }
+.tl-call .ok { color: var(--series); font-weight: 700; }
+.tl-call .bad { color: var(--warning); font-weight: 700; }
+.tl-call pre { max-height: 260px; overflow: auto; font-size: 12px; }

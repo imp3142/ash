@@ -94,6 +94,7 @@ func (c *anthropicClient) Chat(ctx context.Context, req Request) (*Response, err
 	var text, thinking strings.Builder
 
 	for turn := 0; ; turn++ {
+		emit(&req, Event{Kind: "turn", Turn: turn + 1, Calls: len(out.Steps), MaxSteps: limit})
 		resp, err := c.api.Messages.New(ctx, params)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", c.name, err)
@@ -119,14 +120,19 @@ func (c *anthropicClient) Chat(ctx context.Context, req Request) (*Response, err
 			switch v := block.AsAny().(type) {
 			case anthropic.TextBlock:
 				text.WriteString(v.Text)
+				if strings.TrimSpace(v.Text) != "" {
+					emit(&req, Event{Kind: "text", Turn: turn + 1, Calls: len(out.Steps), MaxSteps: limit, Text: v.Text})
+				}
 			case anthropic.ThinkingBlock:
 				thinking.WriteString(v.Thinking)
+				if strings.TrimSpace(v.Thinking) != "" {
+					emit(&req, Event{Kind: "thinking", Turn: turn + 1, Calls: len(out.Steps), MaxSteps: limit, Text: v.Thinking})
+				}
 			case anthropic.ToolUseBlock:
 				if len(out.Steps) >= limit {
 					continue
 				}
-				step := runTool(ctx, req.Tools, len(out.Steps)+1, v.Name,
-					v.JSON.Input.Raw(), req.Trace)
+				step := callTool(ctx, &req, turn+1, len(out.Steps)+1, limit, v.Name, v.JSON.Input.Raw())
 				out.Steps = append(out.Steps, step)
 				results = append(results, anthropic.NewToolResultBlock(
 					block.ID, truncate(step.Output, ToolResultLimit), step.Error != ""))

@@ -307,6 +307,61 @@ func traceStep(s llm.Step) {
 		s.N, s.Tool, oneLine(truncateTo(s.Input, 120)), status, s.Duration.Round(time.Millisecond))
 }
 
+// traceProgress prints a run as it happens, for `ashx solve -v`: each turn,
+// what the model says between calls, and each call with its outcome.
+func traceProgress(e llm.Event) {
+	switch e.Kind {
+	case "turn":
+		fmt.Fprintf(os.Stderr, "  [turn %d] asking the model (%d of %d tool calls used)\n", e.Turn, e.Calls, e.MaxSteps)
+	case "text":
+		fmt.Fprintf(os.Stderr, "  [model] %s\n", oneLine(truncateTo(e.Text, 300)))
+	case "thinking":
+		fmt.Fprintf(os.Stderr, "  [reasoning] %s\n", oneLine(truncateTo(e.Text, 300)))
+	case "call":
+		fmt.Fprintf(os.Stderr, "  [tool %d] %s\n", e.Step.N, describeCall(e.Step.Tool, e.Step.Input))
+	case "result":
+		traceStep(*e.Step)
+	}
+}
+
+// describeCall says what a tool call asks, in words.
+func describeCall(tool, input string) string {
+	var in map[string]any
+	_ = json.Unmarshal([]byte(input), &in)
+	str := func(k string) string {
+		if v, ok := in[k]; ok && v != nil {
+			return fmt.Sprint(v)
+		}
+		return ""
+	}
+	where := ""
+	if a := str("attachment"); a != "" {
+		where = " in " + a
+	}
+	switch tool {
+	case ashToolPrefix + "feature":
+		return "asks ASH for " + str("select") + where
+	case ashToolPrefix + "classifier_verdicts":
+		d := "asks ASH for the classifier verdicts"
+		if m := str("match"); m != "" {
+			d += " matching \"" + m + "\""
+		}
+		return d + where
+	case ashToolPrefix + "explain_cluster":
+		return "asks ASH why " + str("cluster") + " matched or not"
+	case ashToolPrefix + "search_rules":
+		return "searches ASH's rules for \"" + str("query") + "\""
+	case ashToolPrefix + "describe_rule":
+		return "asks ASH what " + str("name") + " is"
+	}
+	for _, k := range []string{"ticket_id", "ticket", "number", "id"} {
+		if v := str(k); v != "" {
+			return "reads ticket " + v + " (" + tool + ")"
+		}
+	}
+	return "calls " + tool + " " + oneLine(truncateTo(input, 160))
+}
+
 // ---------------------------------------------------------------------------
 // ashx solve
 // ---------------------------------------------------------------------------
@@ -522,7 +577,7 @@ func cmdSolve(o *options, args []string) error {
 	}
 	req.Tools = tools
 	if o.verbose {
-		req.Trace = traceStep
+		req.Progress = traceProgress
 	}
 
 	fmt.Fprintf(os.Stderr, "asking %s (%s) with %d symptom cluster(s), %d precedent(s), %d tool(s)...\n",

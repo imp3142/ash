@@ -239,3 +239,41 @@ func errorsAs(err error, target **llm.RefusalError) bool {
 	}
 	return false
 }
+
+// Progress tells the story of a run as it happens: the turn, what the model
+// says between calls, each call as it starts and ends, the final turn.
+func TestProgressFollowsTheRun(t *testing.T) {
+	const narrates = `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"Let me check the lag series.",
+		"tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"id\":\"T-1\"}"}}]}}],
+		"usage":{"prompt_tokens":5,"completion_tokens":5}}`
+	c, _ := newFake(t, narrates, plainReply)
+	var kinds []string
+	var callInput string
+	_, err := c.Chat(context.Background(), llm.Request{
+		Prompt: "look it up", MaxSteps: 4,
+		Tools: []llm.Tool{{Name: "lookup", Schema: json.RawMessage(`{"type":"object"}`),
+			Call: func(context.Context, json.RawMessage) (string, error) { return "found", nil }}},
+		Progress: func(e llm.Event) {
+			kinds = append(kinds, e.Kind)
+			if e.Kind == "call" {
+				callInput = e.Step.Input
+				if e.Calls != 0 || e.MaxSteps != 4 || e.Turn != 1 {
+					t.Errorf("call event %+v", e)
+				}
+			}
+			if e.Kind == "result" && (e.Step.Output != "found" || e.Calls != 1) {
+				t.Errorf("result event %+v", e)
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "turn text call result turn text"
+	if got := strings.Join(kinds, " "); got != want {
+		t.Errorf("events %q, want %q", got, want)
+	}
+	if callInput != `{"id":"T-1"}` {
+		t.Errorf("call input %q", callInput)
+	}
+}

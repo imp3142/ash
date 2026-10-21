@@ -928,9 +928,9 @@ async function showPrompt() {
 function solveOutput(s) {
   const box = el('div', {});
   box.append(el('div', { class: 'log' },
-    s.log.map((l) => el('div', { class: l.kind }, l.text)),
-    s.running && el('div', {}, el('span', { class: 'spinner' }), 'working…')));
-  if (s.steps.length) {
+    s.log.map((l) => el('div', { class: l.kind }, l.text))));
+  box.append(progressView(s));
+  if (s.steps.length && !s.timeline.length) {
     box.append(el('details', {}, el('summary', {}, `${s.steps.length} tool call(s)`),
       s.steps.map((st) => el('div', { class: 'card' },
         el('h4', {}, el('span', { class: 'muted' }, st.n + '.'), el('span', { class: 'mono' }, st.tool),
@@ -988,12 +988,28 @@ function solveOutput(s) {
 }
 
 async function solve() {
-  const s = state.solve = { running: true, log: [], steps: [], result: null, abort: new AbortController() };
+  const s = state.solve = { running: true, log: [], steps: [], timeline: [], calls: {}, progress: null,
+    started: Date.now(), result: null, abort: new AbortController() };
   render();
+  // While it runs, the elapsed time ticks.
+  const tick = setInterval(() => { if (s.running && state.solve === s) render(); }, 1000);
   const on = (event, data) => {
     if (event === 'status') s.log.push({ kind: '', text: data.text });
     else if (event === 'warning') s.log.push({ kind: 'warn', text: data.text });
     else if (event === 'step') s.steps.push(data);
+    else if (event === 'progress') {
+      s.progress = data;
+      if (data.kind === 'call') {
+        const item = { kind: 'call', n: data.step.n, tool: data.step.tool, input: data.step.input, question: data.question, at: Date.now() };
+        s.calls[item.n] = item;
+        s.timeline.push(item);
+      } else if (data.kind === 'result') {
+        const item = s.calls[data.step.n];
+        if (item) Object.assign(item, { done: true, output: data.step.output, error: data.step.error, duration: data.step.duration });
+      } else {
+        s.timeline.push({ kind: data.kind, turn: data.turn, text: data.text, at: Date.now() });
+      }
+    }
     else if (event === 'reply') s.result = { kind: 'reply', ...data };
     else if (event === 'declined') s.result = { kind: 'declined', ...data };
     else if (event === 'refused' || event === 'error') s.result = { kind: event, text: data.text };
@@ -1024,9 +1040,58 @@ async function solve() {
   } catch (e) {
     s.result = s.abort.signal.aborted ? { kind: 'stopped' } : { kind: 'error', text: e.message };
   } finally {
+    clearInterval(tick);
     s.running = false;
+    s.finished = Date.now();
     render();
   }
+}
+
+// progressView is the live account of a draft: where the run is, and every
+// question the model asked -- of ASH, of the ticket system -- with its answer.
+function progressView(s) {
+  const p = s.progress;
+  const secs = Math.round(((s.finished || Date.now()) - s.started) / 1000);
+  const last = s.timeline[s.timeline.length - 1];
+  let now = '';
+  if (s.running) {
+    now = last && last.kind === 'call' && !last.done ? `waiting for ASH: ${last.question}`
+      : p ? 'waiting for the model…' : 'preparing…';
+  }
+  const box = el('div', { class: 'progress-view' });
+  box.append(el('div', { class: 'progress-head' },
+    s.running && el('span', { class: 'spinner' }),
+    el('strong', {}, p ? `Turn ${p.turn}` : 'Starting'),
+    p && el('span', { class: 'dim' }, ` · ${p.calls} of ${p.max_steps} tool calls`),
+    el('span', { class: 'dim' }, ` · ${secs} s`),
+    now && el('span', { class: 'muted' }, ' — ' + now)));
+  const questions = s.timeline.filter((i) => i.kind === 'call');
+  if (!s.timeline.length) return box;
+  box.append(el('ol', { class: 'timeline' }, s.timeline.map((i) => {
+    switch (i.kind) {
+      case 'turn':
+        return i.turn > 1 ? el('li', { class: 'tl-turn' }, `turn ${i.turn}`) : null;
+      case 'text':
+        return el('li', { class: 'tl-text' }, el('span', { class: 'tag' }, 'model'), el('div', { class: 'said' }, i.text.trim()));
+      case 'thinking':
+        return el('li', { class: 'tl-text' }, el('details', {}, el('summary', { class: 'dim' }, 'reasoning summary'), el('div', { class: 'said' }, i.text.trim())));
+      case 'call':
+        return el('li', { class: 'tl-call' + (i.error ? ' failed' : '') },
+          el('div', {}, i.done ? el('span', { class: i.error ? 'bad' : 'ok' }, i.error ? '×' : '✓') : el('span', { class: 'spinner' }),
+            el('span', {}, ' ' + i.n + '. '), el('span', {}, i.question || i.tool),
+            i.done && el('span', { class: 'dim' }, ' — ' + (i.duration / 1e9).toFixed(1) + ' s')),
+          el('details', {}, el('summary', { class: 'dim' }, i.done ? (i.error ? 'error and request' : 'answer and request') : 'request'),
+            el('div', { class: 'dim' }, el('span', { class: 'mono' }, i.tool)),
+            el('pre', {}, i.input),
+            i.done && el('pre', {}, (i.error ? i.error : (i.output || '')).slice(0, 6000))));
+      default:
+        return null;
+    }
+  })));
+  if (!s.running && questions.length) {
+    box.append(el('p', { class: 'muted' }, `${questions.length} question(s) asked in ${secs} s.`));
+  }
+  return box;
 }
 
 // ---------------------------------------------------------------------------

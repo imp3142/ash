@@ -130,7 +130,8 @@ func (c *openAIClient) Chat(ctx context.Context, req Request) (*Response, error)
 	limit := maxSteps(req.MaxSteps)
 	var text strings.Builder
 
-	for {
+	for turn := 1; ; turn++ {
+		emit(&req, Event{Kind: "turn", Turn: turn, Calls: len(out.Steps), MaxSteps: limit})
 		body := oaiRequest{
 			Model:       c.model,
 			Messages:    msgs,
@@ -158,6 +159,9 @@ func (c *openAIClient) Chat(ctx context.Context, req Request) (*Response, error)
 		}
 		if s, ok := choice.Message.Content.(string); ok {
 			text.WriteString(s)
+			if strings.TrimSpace(s) != "" {
+				emit(&req, Event{Kind: "text", Turn: turn, Calls: len(out.Steps), MaxSteps: limit, Text: s})
+			}
 		}
 		msgs = append(msgs, choice.Message)
 
@@ -170,8 +174,8 @@ func (c *openAIClient) Chat(ctx context.Context, req Request) (*Response, error)
 				over = true
 				break
 			}
-			step := runTool(ctx, req.Tools, len(out.Steps)+1,
-				call.Function.Name, call.Function.Arguments, req.Trace)
+			step := callTool(ctx, &req, turn, len(out.Steps)+1, limit,
+				call.Function.Name, call.Function.Arguments)
 			out.Steps = append(out.Steps, step)
 			msgs = append(msgs, oaiMessage{
 				Role:       "tool",
