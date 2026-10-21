@@ -127,7 +127,7 @@ const state = {
   an: null,           // the analysed collection
   open: new Set(),    // expanded rows, by key
   clsFilter: { q: '', pack: '', status: '' },
-  catFilter: { q: '', pack: '', tag: '', type: '' },
+  catFilter: { q: '', pack: '', tag: '', type: '', input: '' },
   form: { ticket: '', ticket_text: '', question: '', provider: '', tools: false, anyway: false },
   solve: null,        // { running, log[], steps[], result, abort }
   prompt: null,
@@ -1249,6 +1249,7 @@ function viewCatalogue(r) {
     (!f.pack || !packs.includes(f.pack) || i.pack === f.pack) &&
     (!f.tag || !allTags.includes(f.tag) || (i.tags || i.labels || []).includes(f.tag)) &&
     (kind !== 'features' || !f.type || i.type === f.type) &&
+    (kind !== 'features' || !f.input || featureInputs(i).includes(f.input)) &&
     (!q || i.name.toLowerCase().includes(q) || (i.title || '').toLowerCase().includes(q) || (i.doc || i.why || '').toLowerCase().includes(q)));
   const set = (k) => (e) => { f[k] = e.target.value; refocus(e.target, render); };
   const pick = (k, label, values) => el('label', {}, label, el('select', { onchange: set(k) },
@@ -1257,12 +1258,13 @@ function viewCatalogue(r) {
     el('label', {}, 'Search', el('input', { id: 'cat-q', value: f.q, placeholder: 'name or description', oninput: set('q') })),
     pick('pack', 'Pack', packs), pick('tag', 'Tag', allTags),
     kind === 'features' && pick('type', 'Type', ['bool', 'numeric', 'string', 'timeseries', 'enum']),
+    kind === 'features' && pick('input', 'Reads from', ['pt-stalk', 'PMM', 'computed']),
     el('span', { class: 'muted' }, `${rows.length} of ${items.length} from ${cat.sources[kind]}`)));
 
   const list = el('div', { class: 'cat-list' }, rows.map((i) =>
     el('a', { href: `#/catalogue/${kind}/${encodeURIComponent(i.name)}`, class: i.name === r.b ? 'on' : '' },
       el('span', { class: 'mono' }, i.name),
-      el('small', {}, kind === 'features' ? `${i.type}${i.unit ? ', ' + i.unit : ''}` : i.title))),
+      el('small', {}, kind === 'features' ? `${i.type}${i.unit ? ', ' + i.unit : ''} · ${featureInputs(i).join(' + ')}` : i.title))),
     !rows.length && el('div', { class: 'more' }, 'Nothing matches.'));
   const item = r.b && cat[{ features: 'feat', classifiers: 'cls', clusters: 'clu', actions: 'act' }[kind]].get(r.b);
   const detail = el('div', { class: 'cat-detail' },
@@ -1277,6 +1279,26 @@ const kvTable = (pairs) => el('table', { class: 'kv' }, el('tbody', {}, pairs.fi
   .map(([k, v]) => el('tr', {}, el('th', {}, k), el('td', {}, v)))));
 const show = (v) => (typeof v === 'object' ? el('code', {}, JSON.stringify(v)) : el('code', {}, String(v)));
 
+// sourceInput names what kind of capture a source reads.
+const sourceInput = (s) => (s.kind === 'vm' ? 'PMM' : s.kind === 'expr' ? 'computed' : 'pt-stalk');
+
+// featureInputs lists the capture kinds a feature can be read from.
+function featureInputs(f) {
+  const kinds = [f.source, ...(f.sources || [])].filter(Boolean).map(sourceInput);
+  return [...new Set(kinds)];
+}
+
+// sourcesView shows every recipe a feature has: the primary first, then the
+// alternatives tried in order when it yields nothing.
+function sourcesView(f) {
+  const all = [f.source, ...(f.sources || [])].filter(Boolean);
+  return [el('h3', {}, all.length > 1 ? `Sources (${all.length}, tried in order)` : 'Source'),
+    all.map((src, i) => el('div', { class: 'card source' },
+      el('h4', {}, el('span', { class: 'tag' }, sourceInput(src)),
+        el('span', { class: 'dim' }, i === 0 ? 'primary' : 'used when the sources above yield nothing')),
+      kvTable(Object.entries(src).map(([k, v]) => [k, show(v)]))))];
+}
+
 function featureDetail(f) {
   const cat = state.cat, usedBy = [...(cat.featUsedBy.get(f.name) || [])].sort();
   return el('div', {}, el('h2', {}, f.name), f.doc && el('p', {}, f.doc), el('div', {}, tags(f.tags)),
@@ -1284,8 +1306,7 @@ function featureDetail(f) {
       ['Bulk', f.bulk && 'yes — a wildcard rule, skipped unless selected explicitly'],
       ['Counter', f.counter && 'yes — the signal is its derivative, ' + f.name + '.rate'],
       ['Enum', f.enum && `${f.enum.name}: ${(f.enum.values || []).join(', ')}${f.enum.multi ? ' (set-valued)' : ''}`]]),
-    el('h3', {}, 'Source'),
-    kvTable(Object.entries(f.source || {}).map(([k, v]) => [k, show(v)])),
+    sourcesView(f),
     f.type === 'timeseries' && [el('h3', {}, 'Reducers'),
       el('p', { class: 'dim' }, 'Resolved on demand as ', el('code', {}, f.name + '.<reducer>'), ': ', (cat.accessors || []).join(', '), ', pNN.')],
     el('h3', {}, `Read by ${usedBy.length} classifier(s)`),
@@ -1343,6 +1364,7 @@ function clusterDef(c) {
       ['Decisive', c.decisive && 'yes — its required members settle the matter on their own'],
       ['Discovered', c.discovered && `${c.discovered.method}, from ${c.discovered.runs} run(s)`],
       ['In ' + (state.an ? state.an.dir : ''), now && `${pct(now.degree)} membership, ${pct(now.confidence)} confidence`]]),
+    el('h3', {}, 'How it decides'), clusterDiagram(c),
     el('h3', {}, 'Members'), members(c.members || []),
     (c.excludes || []).length ? [el('h3', {}, 'Excludes'), members(c.excludes)] : null);
 }
@@ -1360,6 +1382,220 @@ function actionDef(a) {
     el('h3', {}, 'Why'), el('p', { class: 'dim' }, a.why),
     a.cost && [el('h3', {}, 'Cost'), el('p', {}, a.cost)],
     (a.evidence || []).length ? [el('h3', {}, 'Evidence shown'), el('div', {}, a.evidence.map((e) => el('span', { class: 'chip' }, e)))] : null);
+}
+
+// ---------------------------------------------------------------------------
+// Cluster diagram: how a cluster decides, drawn as a flow
+// ---------------------------------------------------------------------------
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs, ...kids) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) n.setAttribute(k, v);
+  for (const k of kids.flat()) if (k != null && k !== false) n.append(typeof k === 'string' ? document.createTextNode(k) : k);
+  return n;
+}
+
+// fitText shortens s with an ellipsis until it fits width pixels in the
+// font the diagram draws it with: measured, not estimated, so a long name
+// never runs out of its box.
+const fitCanvas = document.createElement('canvas').getContext('2d');
+function fitText(s, width, cls) {
+  const cs = getComputedStyle(document.documentElement);
+  const family = (cls || '').includes('mono') ? cs.getPropertyValue('--mono') : cs.getPropertyValue('--sans');
+  const size = (cls || '').includes('mono') ? '11.5px' : '12px';
+  fitCanvas.font = `${(cls || '').includes('strong') ? '600 ' : ''}${size} ${family || 'sans-serif'}`;
+  if (fitCanvas.measureText(s).width <= width) return s;
+  let lo = 0, hi = s.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fitCanvas.measureText(s.slice(0, mid) + '…').width <= width) lo = mid; else hi = mid - 1;
+  }
+  return s.slice(0, lo) + '…';
+}
+
+// bandText says in a few words when a modifier holds.
+function bandText(m, unit) {
+  const u = unit ? ' ' + unit : '';
+  if (!m) return '';
+  if (m.up) return `rises ${fmt(m.up[0])} → ${fmt(m.up[1])}${u}`;
+  if (m.down) return `holds below ${fmt(m.down[0])} → ${fmt(m.down[1])}${u}`;
+  if (m.band) return `${fmt(m.band[0])}→${fmt(m.band[1])} … ${fmt(m.band[2])}→${fmt(m.band[3])}${u}`;
+  if (m.at) return `peaks at ${fmt(m.at[1])}${u}`;
+  if (m.eq != null) return `equals ${fmt(m.eq)}${u}`;
+  if (m.complement) return 'none of the others holds';
+  if (m.match) return 'matches ' + m.match.join(' | ');
+  if (m.when) return m.when;
+  return '';
+}
+
+function modifierDef(cls, name) {
+  for (const g of (cls && cls.groups) || []) {
+    for (const m of g.modifiers || []) if (m.name === name) return { g, m };
+  }
+  return {};
+}
+
+const AGG_TEXT = {
+  weighted_min: 'min of 1 − w·(1 − μ)',
+  min: 'min of μ',
+  product: 'Π 1 − w·(1 − μ)',
+  lukasiewicz: 'max(0, Σμ − (n − 1))',
+  weighted_mean: 'Σ w·μ ÷ Σ w',
+};
+
+// clusterDiagram draws how a cluster turns classifier verdicts into its
+// membership: what each member reads, the condition it tests, the gate it
+// passes through (required, supporting or against), and the aggregate. With a
+// collection analysed it also shows each member's degree on the edges, which
+// gates held, and which member set the score.
+function clusterDiagram(c) {
+  const cat = state.cat;
+  const live = state.an && state.an.clusters.find((x) => x.cluster === c.name);
+  const agg = c.aggregate || 'weighted_min';
+  const keyOf = (m) => [m.classifier + '.' + m.modifier, ...(m.or || []).map((o) => m.classifier + '.' + o)].join('|');
+  const scoreOf = (m, list) => (list || []).find((x) => x.key === keyOf(m));
+  const rows = [
+    ...(c.members || []).filter((m) => m.required).map((m) => ({ m, role: 'required' })),
+    ...(c.members || []).filter((m) => !m.required).map((m) => ({ m, role: 'supporting' })),
+    ...(c.excludes || []).map((m) => ({ m, role: 'against' })),
+  ];
+  for (const r of rows) {
+    r.w = r.m.weight || 1;
+    r.score = live && scoreOf(r.m, r.role === 'against' ? live.excluded : live.members);
+    r.mu = r.score && r.score.supported ? r.score.degree : null;
+    r.term = r.mu == null ? null : r.role === 'against' ? 1 - r.w * r.mu : 1 - r.w * (1 - r.mu);
+  }
+  // The member that set the score: for the min-type aggregates, the smallest term.
+  let binding = null;
+  if (live && !live.vetoed && (agg === 'weighted_min' || agg === 'min')) {
+    for (const r of rows) {
+      if (r.role === 'against' || r.term == null) continue;
+      if (!binding || r.term < binding.term) binding = r;
+    }
+  }
+
+  const ROW = 80, TOP = 30, W = 736;
+  const X = { cond: 2, gate: 372, clu: 560 };
+  const WID = { cond: 276, gate: 170, clu: 174 };
+  const H = TOP + rows.length * ROW + 16;
+  const root = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'diagram', role: 'img',
+    'aria-label': `How ${c.name} is decided` });
+  const header = (x, t) => svgEl('text', { class: 'dg-head', x, y: 16 }, t);
+  root.append(header(X.cond, 'CONDITION, AND WHAT IT READS'), header(X.gate, 'GATE'), header(X.clu, 'CLUSTER'));
+
+  const node = (x, y, w, h, cls, href, lines, tip) => {
+    const g = svgEl('g', { class: 'dg-node ' + cls });
+    g.append(svgEl('rect', { x, y, width: w, height: h, rx: 6 }));
+    lines.forEach((ln, i) => g.append(svgEl('text', { x: x + 10, y: y + 18 + i * 15, class: ln.cls || '' },
+      fitText(ln.t, w - 18, ln.cls))));
+    if (tip) g.append(svgEl('title', {}, tip));
+    if (!href) return g;
+    const a = svgEl('a', { href });
+    a.append(g);
+    return a;
+  };
+  // Labels sit at the start of their edge, one per row, so the edges can
+  // converge on a gate without their labels colliding.
+  const edge = (x1, y1, x2, y2, cls, label, width) => {
+    const mx = (x1 + x2) / 2;
+    const g = svgEl('g', {});
+    g.append(svgEl('path', { d: `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`, class: 'dg-edge ' + (cls || ''),
+      'stroke-width': width || 1.5 }));
+    if (label) g.append(svgEl('text', { class: 'dg-label', x: x1 + 6, y: y1 - 5 }, label));
+    return g;
+  };
+
+  // gates sit centred on the rows they collect
+  const gates = {};
+  rows.forEach((r, i) => {
+    const g = gates[r.role] || (gates[r.role] = { first: i, last: i });
+    g.last = i;
+  });
+  const rowY = (i) => TOP + i * ROW;
+  const gateY = (g) => (rowY(g.first) + rowY(g.last) + ROW) / 2;
+  const cluY = TOP + (rows.length * ROW) / 2;
+
+  const edges = svgEl('g', {}), nodes = svgEl('g', {});
+  rows.forEach((r, i) => {
+    const y = rowY(i), mid = y + (ROW - 12) / 2;
+    const cls = cat && cat.cls.get(r.m.classifier);
+    const feats = cls ? cls.refs.features.map((f) => f.feature) : [];
+    const uniq = [...new Set(feats)];
+    const reads = uniq.length ? 'reads ' + uniq.map((f) => f.replace(/^(mysql|os)\./, '')).join(', ') :
+      cls ? 'reads other classifiers' : 'unknown classifier';
+
+    const mods = [r.m.modifier, ...(r.m.or || [])];
+    const def = modifierDef(cls, r.m.modifier);
+    const condLines = [
+      { t: r.m.classifier, cls: 'mono strong' },
+      { t: (r.role === 'against' ? 'is not ' : 'is ') + mods.join(' | ') },
+      { t: bandText(def.m, cls && cls.unit), cls: 'dim' },
+      { t: reads, cls: 'muted' },
+    ];
+    nodes.append(node(X.cond, y, WID.cond, ROW - 12, 'dg-cond ' + (r === binding ? 'binding' : ''),
+      '#/catalogue/classifiers/' + encodeURIComponent(r.m.classifier), condLines,
+      `${r.m.classifier}.${mods.join('|')}\n${bandText(def.m, cls && cls.unit)}\nreads: ${uniq.join(', ') || '—'}` +
+      (r.m.doc ? '\n\n' + r.m.doc : '')));
+
+    // condition -> gate, labelled with the weight and, live, the degree
+    const gy = gateY(gates[r.role]);
+    let label = r.role === 'required' ? `≥ ${fmt(r.m.min || 0.05)}` : `w ${fmt(r.w)}`;
+    let cls2 = '', width = 1.5;
+    if (live) {
+      if (r.mu == null) { label += ' · not decided'; cls2 = 'unknown'; }
+      else {
+        label += ` · μ ${r.mu.toFixed(2)}`;
+        width = 1 + 4 * (r.role === 'against' ? r.mu : r.mu);
+        cls2 = r === binding ? 'binding' : r.role === 'against' && r.mu > 0 ? 'against' : '';
+      }
+    }
+    edges.append(edge(X.cond + WID.cond, mid, X.gate, gy, cls2, label, width));
+  });
+
+  const gateText = {
+    required: ['REQUIRED', 'all must reach floor', 'or the score is 0'],
+    supporting: ['SUPPORTING', 'vetoes by weight w', AGG_TEXT[agg] || agg],
+    against: ['AGAINST', 'each scales the score', 'by × (1 − w·μ)'],
+  };
+  for (const [role, g] of Object.entries(gates)) {
+    const gy = gateY(g), h = 62;
+    const lines = gateText[role].map((t, i) => ({ t, cls: i === 0 ? 'strong' : 'dim' }));
+    let state2 = '';
+    if (live && role === 'required') state2 = live.vetoed ? 'failed' : 'held';
+    if (live && role === 'against') {
+      const f = rows.filter((r) => r.role === 'against' && r.term != null).reduce((p, r) => p * r.term, 1);
+      lines[2] = { t: `× ${fmt(f)} now`, cls: 'dim' };
+    }
+    nodes.append(node(X.gate, gy - h / 2, WID.gate, h, 'dg-gate ' + role + ' ' + state2, null, lines,
+      role === 'required' && live && live.vetoed ? 'Vetoed: ' + live.vetoed : null));
+    if (state2) nodes.append(svgEl('text', { class: 'dg-status ' + state2, x: X.gate + WID.gate - 10, y: gy - h / 2 + 18,
+      'text-anchor': 'end' }, state2 === 'held' ? '✓ held' : '✗ failed'));
+    edges.append(edge(X.gate + WID.gate, gy, X.clu, cluY, role === 'against' ? 'against' : ''));
+  }
+
+  const cluLines = [
+    { t: c.name.replace(/^cluster\./, ''), cls: 'mono strong' },
+    { t: c.title || '', cls: 'dim' },
+    { t: (c.kind || 'symptom') + (c.decisive ? ', decisive' : ''), cls: 'muted' },
+    { t: agg, cls: 'muted' },
+  ];
+  if (live) {
+    cluLines.push({ t: live.vetoed ? 'membership 0% (vetoed)' : `membership ${pct(live.degree)}`, cls: 'strong' });
+    if (binding) cluLines.push({ t: 'set by ' + binding.m.classifier, cls: 'dim' });
+  }
+  const ch = 22 + cluLines.length * 15;
+  nodes.append(node(X.clu, cluY - ch / 2, WID.clu, ch, 'dg-cluster', null, cluLines,
+    `${c.name}\n${AGG_TEXT[agg] || agg}${live && live.vetoed ? '\nVetoed: ' + live.vetoed : ''}`));
+
+  root.append(edges, nodes);
+  const legend = el('p', { class: 'muted' },
+    live ? `Read left to right. Each edge shows the member's weight (or required floor) and its degree μ in ${state.an.dir}; ` +
+      'thicker edges carry more. ' + (binding ? 'The highlighted member set the score. ' : '')
+      : 'Read left to right: the condition each member tests and what it reads, the gate it passes, and how the gates combine. ' +
+        'Analyse a collection to see its degrees on the edges. ',
+    'Click a condition for its classifier; hover for the full definition.');
+  return el('div', { class: 'diagram-wrap' }, root, legend);
 }
 
 // ---------------------------------------------------------------------------
