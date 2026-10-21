@@ -1,0 +1,711 @@
+{
+  "pack": "os-proc",
+  "description": "Host views rebuilt from the /proc captures pt-stalk always takes -- procstat, diskstats, interrupts, meminfo, procvmstat, netstat_s, pmap, top -- so a collection without sysstat (no iostat, no mpstat) is not blind; plus the cross-layer quantities that only make sense with MySQL beside them: whether the database's I/O reaches the block layer at all, the storage latency InnoDB itself experiences, and how much of the host's memory is locked up in huge pages.",
+  "features": [
+    {
+      "name": "os.cpu.proc_total_per_s",
+      "type": "timeseries",
+      "unit": "jiffies/s",
+      "doc": "Every CPU-time jiffy accounted per second across all CPUs, from /proc/stat. USER_HZ is fixed at 100 in the /proc ABI, so this is 100 x the number of CPUs; it is the denominator for the shares below.",
+      "tags": ["os", "cpu", "procstat"],
+      "source": { "kind": "expr", "expr": "diff({os.cpu.jiffies_user}) + diff({os.cpu.jiffies_nice}) + diff({os.cpu.jiffies_system}) + diff({os.cpu.jiffies_idle}) + diff({os.cpu.jiffies_iowait}) + diff({os.cpu.jiffies_irq}) + diff({os.cpu.jiffies_softirq}) + diff({os.cpu.jiffies_steal})" }
+    },
+    {
+      "name": "os.cpu.proc_busy_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "CPU busy (everything but idle and iowait) from /proc/stat, sample by sample. The same quantity as 100 - mpstat %idle, available on every pt-stalk collection whether or not sysstat is installed.",
+      "tags": ["os", "cpu", "procstat"],
+      "source": { "kind": "expr", "expr": "100 * div({os.cpu.proc_total_per_s} - diff({os.cpu.jiffies_idle}) - diff({os.cpu.jiffies_iowait}), {os.cpu.proc_total_per_s}, 0)" }
+    },
+    {
+      "name": "os.cpu.proc_idle_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "CPU idle (excluding iowait) from /proc/stat: the mpstat %idle equivalent.",
+      "tags": ["os", "cpu", "procstat"],
+      "source": { "kind": "expr", "expr": "100 * div(diff({os.cpu.jiffies_idle}), {os.cpu.proc_total_per_s}, 0)" }
+    },
+    {
+      "name": "os.cpu.proc_iowait_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "CPU idle with a block I/O outstanding, from /proc/stat. Only block-device I/O counts: a thread waiting on NFS, a socket or a lock is not iowait, so a datadir on network storage can be I/O-bound with iowait at zero.",
+      "tags": ["os", "cpu", "procstat", "io"],
+      "source": { "kind": "expr", "expr": "100 * div(diff({os.cpu.jiffies_iowait}), {os.cpu.proc_total_per_s}, 0)" }
+    },
+    {
+      "name": "os.cpu.proc_steal_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Time the hypervisor ran something else while this guest wanted the CPU, from /proc/stat. Some hypervisors (VMware in particular) never report steal to the guest, so zero here is not proof of an uncontended host.",
+      "tags": ["os", "cpu", "procstat", "virtualization"],
+      "source": { "kind": "expr", "expr": "100 * div(diff({os.cpu.jiffies_steal}), {os.cpu.proc_total_per_s}, 0)" }
+    },
+    {
+      "name": "os.cpu.proc_softirq_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "CPU spent in softirq context -- network receive/transmit, block completion, timers, RCU -- as a share of all CPU, from /proc/stat. On a database host this is mostly network receive, which on network storage includes every page InnoDB reads.",
+      "tags": ["os", "cpu", "procstat", "net"],
+      "source": { "kind": "expr", "expr": "100 * div(diff({os.cpu.jiffies_softirq}), {os.cpu.proc_total_per_s}, 0)" }
+    },
+    {
+      "name": "os.cpu.proc_irq_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "CPU spent in hard interrupt handlers, from /proc/stat.",
+      "tags": ["os", "cpu", "procstat"],
+      "source": { "kind": "expr", "expr": "100 * div(diff({os.cpu.jiffies_irq}), {os.cpu.proc_total_per_s}, 0)" }
+    },
+    {
+      "name": "os.cpu.proc_sys_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "CPU in kernel mode (system), from /proc/stat. Interrupt and softirq time are counted separately.",
+      "tags": ["os", "cpu", "procstat"],
+      "source": { "kind": "expr", "expr": "100 * div(diff({os.cpu.jiffies_system}), {os.cpu.proc_total_per_s}, 0)" }
+    },
+    {
+      "name": "os.cpu.proc_usr_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "CPU in user mode, including niced processes, from /proc/stat.",
+      "tags": ["os", "cpu", "procstat"],
+      "source": { "kind": "expr", "expr": "100 * div(diff({os.cpu.jiffies_user}) + diff({os.cpu.jiffies_nice}), {os.cpu.proc_total_per_s}, 0)" }
+    },
+    {
+      "name": "os.cpu.percpu_idle_jiffies",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "counter": true,
+      "doc": "Idle jiffies per CPU from /proc/stat, one instance per CPU. Because USER_HZ is 100, the .rate accessor of an instance is that CPU's idle percentage over the window.",
+      "tags": ["os", "cpu", "procstat", "percpu"],
+      "source": { "kind": "columnar", "file": "*-procstat", "time": "ts_line", "require": "^cpu\\d+\\s", "row_key_field": 0, "row_key": "*", "field": 4 }
+    },
+    {
+      "name": "os.cpu.percpu_softirq_jiffies",
+      "type": "timeseries",
+      "unit": "jiffies",
+      "counter": true,
+      "doc": "Softirq jiffies per CPU from /proc/stat. The .rate of an instance is that CPU's softirq percentage. Network receive processing runs on the CPU that took the interrupt, so one hot CPU here usually means one hot NIC queue.",
+      "tags": ["os", "cpu", "procstat", "percpu", "net"],
+      "source": { "kind": "columnar", "file": "*-procstat", "time": "ts_line", "require": "^cpu\\d+\\s", "row_key_field": 0, "row_key": "*", "field": 7 }
+    },
+    {
+      "name": "os.cpu.proc_count",
+      "type": "numeric",
+      "unit": "cpus",
+      "doc": "Online CPUs counted from the per-CPU lines of /proc/stat, for collections without pt-summary or sysstat.",
+      "tags": ["os", "cpu", "capacity"],
+      "source": { "kind": "expr", "expr": "sum({os.cpu.percpu_idle_jiffies.rate} >= 0)" }
+    },
+    {
+      "name": "os.cpu.count_any",
+      "type": "numeric",
+      "unit": "cpus",
+      "doc": "Virtual CPUs: pt-summary's count when there is one, else the /proc/stat count.",
+      "tags": ["os", "cpu", "capacity"],
+      "source": { "kind": "expr", "expr": "coalesce({os.cpu.virtual}, {os.cpu.proc_count})" }
+    },
+    {
+      "name": "os.cpu.scale_count",
+      "type": "numeric",
+      "unit": "cpus",
+      "doc": "The CPU count classifiers divide by, so that a count of threads, waits or connections reads the same on a 4-CPU and a 128-CPU host. It is os.cpu.count_any, and 8 when the collection has no OS side at all (a MySQL-only capture): 8 is the host size the per-CPU bands were calibrated against, so a missing count reproduces the old absolute thresholds exactly instead of turning every such classifier unknown.",
+      "tags": ["os", "cpu", "capacity", "derived"],
+      "source": { "kind": "expr", "expr": "coalesce({os.cpu.count_any}, 8)" }
+    },
+    {
+      "name": "os.cpu.min_core_idle_proc_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Idle percentage of the busiest CPU over the window, from /proc/stat. The average across CPUs hides a single pinned core; this does not.",
+      "tags": ["os", "cpu", "procstat", "percpu"],
+      "source": { "kind": "expr", "expr": "min({os.cpu.percpu_idle_jiffies.rate})" }
+    },
+    {
+      "name": "os.cpu.max_core_softirq_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Softirq percentage of the CPU doing the most softirq work. When this approaches 100 that CPU cannot take more network or block completions, however idle the others are.",
+      "tags": ["os", "cpu", "procstat", "percpu", "net"],
+      "source": { "kind": "expr", "expr": "max({os.cpu.percpu_softirq_jiffies.rate})" }
+    },
+    {
+      "name": "os.cpu.softirq_total_per_s",
+      "type": "numeric",
+      "unit": "percent of one CPU",
+      "doc": "Softirq time summed over every CPU, in percent of one CPU. The floor below which per-CPU concentration of softirq work is noise.",
+      "tags": ["os", "cpu", "procstat", "net"],
+      "source": { "kind": "expr", "expr": "sum({os.cpu.percpu_softirq_jiffies.rate})" }
+    },
+    {
+      "name": "os.softirq.total",
+      "type": "timeseries",
+      "unit": "events",
+      "counter": true,
+      "doc": "Softirq events of every kind since boot, from the softirq line of /proc/stat.",
+      "tags": ["os", "cpu", "procstat"],
+      "source": { "kind": "columnar", "file": "*-procstat", "time": "ts_line", "row_key_field": 0, "row_key": "softirq", "field": 1 }
+    },
+    {
+      "name": "os.softirq.net_rx",
+      "type": "timeseries",
+      "unit": "events",
+      "counter": true,
+      "doc": "NET_RX softirqs since boot: network receive processing.",
+      "tags": ["os", "cpu", "procstat", "net"],
+      "source": { "kind": "columnar", "file": "*-procstat", "time": "ts_line", "row_key_field": 0, "row_key": "softirq", "field": 5 }
+    },
+    {
+      "name": "os.softirq.block",
+      "type": "timeseries",
+      "unit": "events",
+      "counter": true,
+      "doc": "BLOCK softirqs since boot: block-device I/O completions. Next to NET_RX it shows which path the host's I/O actually takes.",
+      "tags": ["os", "cpu", "procstat", "io"],
+      "source": { "kind": "columnar", "file": "*-procstat", "time": "ts_line", "row_key_field": 0, "row_key": "softirq", "field": 6 }
+    },
+    {
+      "name": "os.softirq.net_rx_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of softirq events in the window that were network receive.",
+      "tags": ["os", "cpu", "net"],
+      "source": { "kind": "expr", "expr": "{os.softirq.net_rx.rate} / max(0.001, {os.softirq.total.rate})" }
+    },
+    {
+      "name": "os.irq.nic_queue",
+      "type": "timeseries",
+      "unit": "interrupts",
+      "counter": true,
+      "doc": "Interrupts per NIC queue since boot, summed over CPUs, one instance per queue (vmxnet3 ens192-rxtx-0, ixgbe eth0-TxRx-0, virtio0-input.0, ...). Receive-side scaling hashes each TCP flow to one queue, so the spread across queues shows how many flows carry the traffic.",
+      "tags": ["os", "net", "irq"],
+      "source": { "kind": "columnar", "file": "*-interrupts", "time": "ts_line", "require": "(rxtx|TxRx|[-_](rx|tx)[-_]?\\d+\\s*$|input\\.\\d+|output\\.\\d+|mlx\\d+_comp\\d+|-Tx-Rx-)", "skip": "(event|config|ctrl|async|fdir|-mgmt)", "row_key_field": -1, "row_key": "*", "reduce": "sum", "field": 1, "field_to": -2 }
+    },
+    {
+      "name": "os.irq.nic_interrupts_per_s",
+      "type": "numeric",
+      "unit": "interrupts/s",
+      "doc": "NIC queue interrupts per second over the window, all queues together.",
+      "tags": ["os", "net", "irq"],
+      "source": { "kind": "expr", "expr": "sum({os.irq.nic_queue.rate})" }
+    },
+    {
+      "name": "os.irq.nic_active_queues",
+      "type": "numeric",
+      "unit": "queues",
+      "doc": "NIC queues taking more than 10 interrupts a second. Two or three active queues out of sixteen on a busy host is the signature of traffic carried by one or two TCP flows.",
+      "tags": ["os", "net", "irq"],
+      "source": { "kind": "expr", "expr": "sum({os.irq.nic_queue.rate} > 10)" }
+    },
+    {
+      "name": "os.irq.nic_busiest_queue_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of all NIC interrupts taken by the single busiest queue.",
+      "tags": ["os", "net", "irq"],
+      "source": { "kind": "expr", "expr": "max({os.irq.nic_queue.rate}) / max(1, sum({os.irq.nic_queue.rate}))" }
+    },
+    {
+      "name": "os.irq.function_call",
+      "type": "timeseries",
+      "unit": "interrupts",
+      "counter": true,
+      "doc": "Function-call inter-processor interrupts (CAL) since boot, summed over CPUs. One CPU asking another to run something: cross-CPU cache and TLB maintenance, membarrier, smp_call_function from kernel modules and agents. On a virtual machine each one is a VM exit.",
+      "tags": ["os", "cpu", "irq"],
+      "source": { "kind": "columnar", "file": "*-interrupts", "time": "ts_line", "row_key_field": 0, "row_key": "CAL", "reduce": "sum", "field": 1, "field_to": -1 }
+    },
+    {
+      "name": "os.irq.tlb_shootdown",
+      "type": "timeseries",
+      "unit": "interrupts",
+      "counter": true,
+      "doc": "TLB shootdown IPIs since boot. Raised when a process changes its address space (munmap, madvise, mprotect, page migration) while its threads run on several CPUs; a large multithreaded mysqld returning memory to the kernel produces them.",
+      "tags": ["os", "cpu", "irq", "memory"],
+      "source": { "kind": "columnar", "file": "*-interrupts", "time": "ts_line", "row_key_field": 0, "row_key": "TLB", "reduce": "sum", "field": 1, "field_to": -1 }
+    },
+    {
+      "name": "os.irq.rescheduling",
+      "type": "timeseries",
+      "unit": "interrupts",
+      "counter": true,
+      "doc": "Rescheduling IPIs since boot: one CPU waking a thread on another.",
+      "tags": ["os", "cpu", "irq"],
+      "source": { "kind": "columnar", "file": "*-interrupts", "time": "ts_line", "row_key_field": 0, "row_key": "RES", "reduce": "sum", "field": 1, "field_to": -1 }
+    },
+    {
+      "name": "os.irq.function_call_per_cpu_s",
+      "type": "numeric",
+      "unit": "interrupts/s per CPU",
+      "doc": "Function-call IPIs per second per CPU over the window.",
+      "tags": ["os", "cpu", "irq"],
+      "source": { "kind": "expr", "expr": "{os.irq.function_call.rate} / max(1, {os.cpu.count_any})" }
+    },
+    {
+      "name": "os.irq.tlb_shootdown_per_cpu_s",
+      "type": "numeric",
+      "unit": "interrupts/s per CPU",
+      "doc": "TLB shootdowns per second per CPU over the window.",
+      "tags": ["os", "cpu", "irq", "memory"],
+      "source": { "kind": "expr", "expr": "{os.irq.tlb_shootdown.rate} / max(1, {os.cpu.count_any})" }
+    },
+    {
+      "name": "os.disk.whole_reads",
+      "type": "timeseries",
+      "unit": "reads",
+      "counter": true,
+      "doc": "Reads completed since boot, summed over whole disks only. Partitions, device-mapper and md devices are left out because each of their I/Os is also counted on the disk underneath.",
+      "tags": ["os", "io", "diskstats"],
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 3 }
+    },
+    {
+      "name": "os.disk.whole_read_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "counter": true,
+      "doc": "Milliseconds spent on reads since boot, summed over whole disks.",
+      "tags": ["os", "io", "diskstats"],
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 6 }
+    },
+    {
+      "name": "os.disk.whole_writes",
+      "type": "timeseries",
+      "unit": "writes",
+      "counter": true,
+      "doc": "Writes completed since boot, summed over whole disks.",
+      "tags": ["os", "io", "diskstats"],
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 7 }
+    },
+    {
+      "name": "os.disk.whole_write_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "counter": true,
+      "doc": "Milliseconds spent on writes since boot, summed over whole disks.",
+      "tags": ["os", "io", "diskstats"],
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 10 }
+    },
+    {
+      "name": "os.disk.whole_sectors_read",
+      "type": "timeseries",
+      "unit": "sectors",
+      "counter": true,
+      "doc": "512-byte sectors read since boot, summed over whole disks. diskstats always counts in 512-byte units whatever the device's sector size.",
+      "tags": ["os", "io", "diskstats"],
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 5 }
+    },
+    {
+      "name": "os.disk.whole_sectors_written",
+      "type": "timeseries",
+      "unit": "sectors",
+      "counter": true,
+      "doc": "512-byte sectors written since boot, summed over whole disks.",
+      "tags": ["os", "io", "diskstats"],
+      "source": { "kind": "columnar", "file": "*-diskstats", "time": "ts_line", "require": "^\\s*\\d+\\s+\\d+\\s+(nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+)\\s", "agg": "sum", "field": 9 }
+    },
+    {
+      "name": "os.disk.block_read_await_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Average read latency across whole disks, sample by sample, from diskstats -- the iostat r_await equivalent for collections without sysstat. A sample with no reads reads 0.",
+      "tags": ["os", "io", "diskstats", "latency"],
+      "source": { "kind": "expr", "expr": "div(diff({os.disk.whole_read_ms}), diff({os.disk.whole_reads}), 0)" }
+    },
+    {
+      "name": "os.disk.block_write_await_ms",
+      "type": "timeseries",
+      "unit": "ms",
+      "doc": "Average write latency across whole disks, sample by sample, from diskstats -- the iostat w_await equivalent. A sample with no writes reads 0.",
+      "tags": ["os", "io", "diskstats", "latency"],
+      "source": { "kind": "expr", "expr": "div(diff({os.disk.whole_write_ms}), diff({os.disk.whole_writes}), 0)" }
+    },
+    {
+      "name": "os.disk.block_iops",
+      "type": "timeseries",
+      "unit": "IO/s",
+      "doc": "Reads plus writes per second across whole disks, from diskstats.",
+      "tags": ["os", "io", "diskstats"],
+      "source": { "kind": "expr", "expr": "diff({os.disk.whole_reads}) + diff({os.disk.whole_writes})" }
+    },
+    {
+      "name": "os.disk.busiest_queue_depth",
+      "type": "numeric",
+      "unit": "requests",
+      "doc": "Average queue (iostat aqu-sz) of the single busiest device, from /proc/diskstats: weighted I/O time per second divided by 1000. The deepest one device, never a sum, because a dm or md device and the disks beneath it hold the same requests, and adding them counts each request twice.",
+      "tags": ["os", "disk", "io"],
+      "source": { "kind": "expr", "expr": "max({os.diskstats.weighted_io_ms.rate}) / 1000" }
+    },
+    {
+      "name": "os.disk.busiest_util_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Utilisation of the busiest block device over the window (time with at least one I/O in flight), from diskstats. Includes device-mapper volumes, which can be busy while each disk under them is not.",
+      "tags": ["os", "io", "diskstats"],
+      "source": { "kind": "expr", "expr": "max({os.diskstats.io_ms.rate}) / 10" }
+    },
+    {
+      "name": "os.storage.block_bytes_per_s",
+      "type": "numeric",
+      "unit": "bytes/s",
+      "doc": "Bytes per second read and written by whole disks over the window.",
+      "tags": ["os", "io", "diskstats"],
+      "source": { "kind": "expr", "expr": "({os.disk.whole_sectors_read.rate} + {os.disk.whole_sectors_written.rate}) * 512" }
+    },
+    {
+      "name": "mysql.innodb.io_bytes_per_s",
+      "type": "numeric",
+      "unit": "bytes/s",
+      "doc": "Bytes per second InnoDB read and wrote to its data files over the window (Innodb_data_read + Innodb_data_written, doublewrite included).",
+      "tags": ["mysql", "innodb", "io"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_data_read.rate} + {mysql.status.Innodb_data_written.rate}" }
+    },
+    {
+      "name": "os.storage.block_coverage",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Block-device bytes per InnoDB data byte over the window. With O_DIRECT every InnoDB I/O reaches a block device, so on local storage this is about 1 or more (the block layer also carries redo, binlog, temp files and swap). Far below 1 while InnoDB is busy means the database's I/O goes where iostat and diskstats cannot see: a network filesystem, or the OS page cache when the flush method is buffered.",
+      "tags": ["os", "io", "cross_layer"],
+      "source": { "kind": "expr", "expr": "{os.storage.block_bytes_per_s} / max(1, {mysql.innodb.io_bytes_per_s})" }
+    },
+    {
+      "name": "os.storage.net_rx_per_innodb_read",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Bytes received on the network per byte InnoDB read from its data files. Around 1 or above, with block coverage near zero, means InnoDB's reads arrive over the network: the datadir is on network storage, and the NIC is the storage path.",
+      "tags": ["os", "net", "io", "cross_layer"],
+      "source": { "kind": "expr", "expr": "{os.net.in_octets.rate} / max(1, {mysql.status.Innodb_data_read.rate})" }
+    },
+    {
+      "name": "ash.corr_innodb_read_net_rx",
+      "type": "numeric",
+      "unit": "pearson r",
+      "doc": "Sample-by-sample correlation between InnoDB data-read bytes and network bytes received. Strongly positive corroborates that InnoDB's reads travel over the network.",
+      "tags": ["correlation", "cross_layer"],
+      "source": { "kind": "expr", "expr": "corr(diff({mysql.status.Innodb_data_read}), diff({os.net.in_octets}))" }
+    },
+    {
+      "name": "os.fs.network_mounts",
+      "type": "timeseries",
+      "unit": "mounts",
+      "doc": "Filesystems in df whose source is host:/path -- NFS and its relatives. Counted from df, which every pt-stalk iteration captures, rather than from nfsiostat, which few hosts have installed.",
+      "tags": ["os", "io", "nfs", "inventory"],
+      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^[^\\s/]+:\\S*\\s+\\d+", "agg": "count", "field": -2 }
+    },
+    {
+      "name": "os.fs.network_max_used_pct",
+      "type": "timeseries",
+      "unit": "percent",
+      "doc": "Fullest network filesystem in df. The local-disk capacity check reads /dev/ devices only, and a datadir on NFS would otherwise never be checked.",
+      "tags": ["os", "io", "nfs", "capacity"],
+      "source": { "kind": "columnar", "file": "*-df", "time": "ts_line", "require": "^[^\\s/]+:\\S*\\s+\\d+", "agg": "max", "field": -2 }
+    },
+    {
+      "name": "os.nfs.nconnect",
+      "type": "bool",
+      "doc": "Whether any NFS mount uses nconnect=. Without it a mount is one TCP connection to its server, so all of its traffic is one flow: one NIC queue, one softirq CPU, one TCP window.",
+      "tags": ["os", "io", "nfs", "config"],
+      "source": { "kind": "regex", "file": "pt-summary.out", "pattern": "\\snfs4?\\s+\\S*nconnect=", "true_match": "nconnect" }
+    },
+    {
+      "name": "os.nfs.version",
+      "type": "string",
+      "doc": "NFS protocol version of the first NFS mount pt-summary lists (vers=3, vers=4.1, ...).",
+      "tags": ["os", "io", "nfs", "config"],
+      "source": { "kind": "regex", "file": "pt-summary.out", "pattern": "\\snfs4?\\s+\\S*\\bvers=([\\d.]+)", "group": 1, "mode": "first" }
+    },
+    {
+      "name": "mysql.innodb.read_latency_ms_est",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "Average data-file read latency as InnoDB experiences it, by Little's law: reads in flight (Innodb_data_pending_reads, sampled each second) divided by the read rate. It measures the storage from the database's side, so it works on NFS, iSCSI or cloud volumes that host tools cannot see -- but it rests on point samples of the pending count, so at low read rates it is noise, and it is a lower bound when much of the reading is asynchronous read-ahead, which the pending count does not include.",
+      "tags": ["mysql", "innodb", "io", "latency", "cross_layer"],
+      "source": { "kind": "expr", "expr": "1000 * {mysql.status.Innodb_data_pending_reads.avg} / max(0.001, {mysql.status.Innodb_data_reads.rate})" }
+    },
+    {
+      "name": "mysql.innodb.fsync_latency_ms_est",
+      "type": "numeric",
+      "unit": "ms",
+      "doc": "Average data-file fsync latency as InnoDB experiences it, by Little's law over Innodb_data_pending_fsyncs and the fsync rate. It includes the time an fsync waits behind earlier fsyncs of the same file, so it can be ten times the device's own flush latency on a busy write workload; where both exist, that gap is the queueing InnoDB pays for.",
+      "tags": ["mysql", "innodb", "io", "latency", "cross_layer"],
+      "source": { "kind": "expr", "expr": "1000 * {mysql.status.Innodb_data_pending_fsyncs.avg} / max(0.001, {mysql.status.Innodb_data_fsyncs.rate})" }
+    },
+    {
+      "name": "mysql.innodb.physical_reads_per_s",
+      "type": "numeric",
+      "unit": "reads/s",
+      "doc": "Data-file reads InnoDB issued per second over the window: buffer pool misses plus read-ahead.",
+      "tags": ["mysql", "innodb", "io"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_data_reads.rate}" }
+    },
+    {
+      "name": "mysql.innodb.physical_reads_per_query",
+      "type": "numeric",
+      "unit": "reads/query",
+      "doc": "Data-file reads per client statement. A hit ratio of 99.9% can still mean dozens of storage round trips per query when the queries touch millions of rows; this says how much each statement waits on storage, which is what the client feels.",
+      "tags": ["mysql", "innodb", "io", "workload"],
+      "source": { "kind": "expr", "expr": "{mysql.status.Innodb_data_reads.rate} / max(0.001, {mysql.status.Questions.rate})" }
+    },
+    {
+      "name": "mysql.var.large_pages",
+      "type": "bool",
+      "doc": "large_pages: whether InnoDB asked for the buffer pool in static huge pages (hugetlbfs).",
+      "tags": ["mysql", "config", "memory"],
+      "source": { "kind": "kv", "file": "*-variables", "sep": "tab", "key": "large_pages" }
+    },
+    {
+      "name": "os.mem.hugetlb_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Memory reserved for static huge pages of every size (meminfo Hugetlb, kernel 4.16 and later). This memory is gone from the rest of the system whether or not anything uses it.",
+      "tags": ["os", "memory", "hugepages"],
+      "source": { "kind": "ts_kv", "file": "*-meminfo", "key": "Hugetlb", "value_field": 1, "scale": 1024 }
+    },
+    {
+      "name": "os.mem.huge_reserved_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Static huge page reservation: meminfo Hugetlb where the kernel reports it, else HugePages_Total x Hugepagesize.",
+      "tags": ["os", "memory", "hugepages"],
+      "source": { "kind": "expr", "expr": "coalesce({os.mem.hugetlb_bytes.last}, {os.mem.huge_pages_total.last} * {os.mem.huge_page_size_bytes.last})" }
+    },
+    {
+      "name": "os.mem.huge_reserved_pct_of_ram",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Share of installed RAM reserved as static huge pages.",
+      "tags": ["os", "memory", "hugepages"],
+      "source": { "kind": "expr", "expr": "100 * {os.mem.huge_reserved_bytes} / max(1, {os.mem.total_bytes.last})" }
+    },
+    {
+      "name": "os.mem.huge_used_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Share of the default-size huge pages in use at the emptiest moment of the window. A reservation nobody uses is RAM taken from everything else for nothing.",
+      "tags": ["os", "memory", "hugepages"],
+      "source": { "kind": "expr", "expr": "100 * (1 - {os.mem.huge_pages_free.max} / max(1, {os.mem.huge_pages_total.last}))" }
+    },
+    {
+      "name": "os.mem.non_huge_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "RAM left for everything that cannot use static huge pages: the kernel, the page cache, mysqld's memory outside the buffer pool, every other process.",
+      "tags": ["os", "memory", "hugepages"],
+      "source": { "kind": "expr", "expr": "{os.mem.total_bytes.last} - {os.mem.huge_reserved_bytes}" }
+    },
+    {
+      "name": "os.mem.available_pct_of_non_huge",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "MemAvailable at its lowest, as a share of the RAM outside the huge page reservation. MemAvailable never includes huge pages, so against total RAM a host with a large reservation always looks full; against the memory that is actually in play it says whether the rest of the system is short.",
+      "tags": ["os", "memory", "hugepages"],
+      "source": { "kind": "expr", "expr": "100 * {os.mem.available_bytes.min} / max(1, {os.mem.non_huge_bytes})" }
+    },
+    {
+      "name": "os.mem.buffer_pool_vs_huge",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "innodb_buffer_pool_size divided by the huge page reservation. Above 1 with large_pages on, the pool cannot fit: InnoDB falls back to ordinary pages for what does not fit, and the reservation is held as well -- the same memory budgeted twice.",
+      "tags": ["mysql", "memory", "hugepages"],
+      "source": { "kind": "expr", "expr": "{mysql.var.innodb_buffer_pool_size} / max(1, {os.mem.huge_reserved_bytes})" }
+    },
+    {
+      "name": "os.proc.mysqld_hugetlb_kib",
+      "type": "numeric",
+      "unit": "KiB",
+      "doc": "Size of mysqld's huge page mappings (anon_hugepage in pmap). pmap reports their RSS as 0 and RSS excludes them, so this is the only process-side evidence that the buffer pool really sits in huge pages.",
+      "tags": ["os", "memory", "hugepages", "mysqld"],
+      "source": { "kind": "columnar", "file": "*-pmap", "time": "single", "require": "anon_hugepage", "agg": "sum", "field": 1 }
+    },
+    {
+      "name": "os.proc.mysqld_resident_kib",
+      "type": "numeric",
+      "unit": "KiB",
+      "doc": "mysqld resident memory: ps RSS where the capture has it, else the pmap RSS total. Neither includes huge pages or what has been swapped out.",
+      "tags": ["os", "memory", "mysqld"],
+      "source": { "kind": "expr", "expr": "coalesce({os.proc.mysqld_rss_kib}, {os.proc.mysqld_pmap_rss_kib})" }
+    },
+    {
+      "name": "os.proc.mysqld_cwd_on_network_fs",
+      "type": "bool",
+      "doc": "Whether mysqld's working directory -- which mysqld sets to its datadir at startup -- is on a network filesystem, as lsof reports it (the mount's host:/export is printed beside the path). Direct evidence of where the datadir lives, where the other storage features only infer it.",
+      "tags": ["os", "io", "nfs", "mysqld"],
+      "source": { "kind": "regex", "file": "*-lsof", "pattern": "^\\S*mysqld\\s+\\d+\\s+\\S+\\s+cwd\\s+.*\\([^()\\s]+:[^()\\s]*\\)\\s*$", "true_match": "." }
+    },
+    {
+      "name": "os.proc.mysqld_deleted_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Bytes held by files mysqld has open after they were deleted, from lsof: temporary files, purged binary logs or rotated logs still held by a handle. The space is not returned to the filesystem until the handle closes, which is why df can report a filesystem full that du cannot account for. InnoDB's own unlinked temporary files are normal and small.",
+      "tags": ["os", "io", "capacity", "mysqld"],
+      "source": { "kind": "columnar", "file": "*-lsof", "time": "single", "require": "\\(deleted\\)\\s*$", "agg": "sum", "field": -4 }
+    },
+    {
+      "name": "os.mem.swap_used_bytes",
+      "type": "timeseries",
+      "unit": "bytes",
+      "doc": "Swap in use: SwapTotal - SwapFree.",
+      "tags": ["os", "memory", "swap"],
+      "source": { "kind": "expr", "expr": "{os.mem.swap_total_bytes} - {os.mem.swap_free_bytes}" }
+    },
+    {
+      "name": "os.mem.swap_used_pct_of_ram",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Swap in use as a share of installed RAM. Read against RAM rather than against the swap device: 4 GB swapped is a lot on a 16 GB host and little on a 512 GB one.",
+      "tags": ["os", "memory", "swap"],
+      "source": { "kind": "expr", "expr": "100 * {os.mem.swap_used_bytes.max} / max(1, {os.mem.total_bytes.last})" }
+    },
+    {
+      "name": "os.mem.swap_cached_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "SwapCached as a share of swap in use: pages that were swapped out and have since been read back while keeping their swap slot. A high share means the memory pushed to swap is still being used.",
+      "tags": ["os", "memory", "swap"],
+      "source": { "kind": "expr", "expr": "{os.mem.swap_cached_bytes.avg} / max(1, {os.mem.swap_used_bytes.avg})" }
+    },
+    {
+      "name": "os.uptime_days",
+      "type": "numeric",
+      "unit": "days",
+      "doc": "Whole days of host uptime, from the top header.",
+      "tags": ["os", "meta"],
+      "source": { "kind": "regex", "file": "*-top", "pattern": "\\bup\\s+(\\d+)\\s+days?", "group": 1, "mode": "first", "default": "0" }
+    },
+    {
+      "name": "os.uptime_hours_part",
+      "type": "numeric",
+      "unit": "hours",
+      "doc": "The hours part of host uptime, from the top header.",
+      "tags": ["os", "meta"],
+      "source": { "kind": "regex", "file": "*-top", "pattern": "\\bup\\s+(?:\\d+\\s+days?,\\s+)?(\\d+):\\d+", "group": 1, "mode": "first", "default": "0" }
+    },
+    {
+      "name": "os.uptime_hours",
+      "type": "numeric",
+      "unit": "hours",
+      "doc": "Host uptime in hours, at least one. Since-boot counters are divided by this to say how often something happened, not just whether it ever did.",
+      "tags": ["os", "meta"],
+      "source": { "kind": "expr", "expr": "max(1, 24 * {os.uptime_days} + {os.uptime_hours_part})" }
+    },
+    {
+      "name": "os.mem.swapped_out_since_boot_pct_of_ram",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Pages written to swap since boot (pswpout x 4 KiB) as a share of RAM. History rather than the present: a host that swapped heavily last week reads high here and zero in the window.",
+      "tags": ["os", "memory", "swap", "history"],
+      "source": { "kind": "expr", "expr": "100 * {os.mem.swap_pages_out.first} * 4096 / max(1, {os.mem.total_bytes.last})" }
+    },
+    {
+      "name": "os.mem.allocstalls_since_boot",
+      "type": "numeric",
+      "unit": "stalls",
+      "doc": "Allocation stalls since boot: times a process had to reclaim memory itself before its allocation could succeed. Every one is a thread that stopped to wait for memory.",
+      "tags": ["os", "memory", "reclaim", "history"],
+      "source": { "kind": "expr", "expr": "sum({os.mem.allocstalls.first})" }
+    },
+    {
+      "name": "os.mem.allocstalls_per_hour_since_boot",
+      "type": "numeric",
+      "unit": "stalls/hour",
+      "doc": "Allocation stalls per hour of uptime.",
+      "tags": ["os", "memory", "reclaim", "history"],
+      "source": { "kind": "expr", "expr": "{os.mem.allocstalls_since_boot} / {os.uptime_hours}" }
+    },
+    {
+      "name": "os.mem.allocstalls_per_s",
+      "type": "numeric",
+      "unit": "stalls/s",
+      "doc": "Allocation stalls per second inside the window.",
+      "tags": ["os", "memory", "reclaim"],
+      "source": { "kind": "expr", "expr": "sum({os.mem.allocstalls.rate})" }
+    },
+    {
+      "name": "os.mem.pressure_now_score",
+      "type": "numeric",
+      "unit": "degree",
+      "doc": "How strongly the window itself shows memory pressure, 0 to 1: sustained swap traffic (procvmstat, and vmstat averaged over the window), direct reclaim, allocation stalls. A single second of swap-in does not make it high; memory.swap_in_events says how often that happens. Kept as one number so that 'now' and 'only in the past' are judged from the same evidence.",
+      "tags": ["os", "memory", "reclaim"],
+      "source": { "kind": "expr", "expr": "probor(ramp(nz({os.mem.swap_pages_per_s}), 1, 50), ramp(nz({os.vmstat.swap_in.avg}) + nz({os.vmstat.swap_out.avg}), 16, 1024), ramp(nz({os.mem.direct_reclaim_pages_per_s}), 10, 1000), ramp(nz({os.mem.allocstalls_per_s}), 0.01, 1))" }
+    },
+    {
+      "name": "os.mem.pressure_history_score",
+      "type": "numeric",
+      "unit": "degree",
+      "doc": "How strongly the since-boot counters show memory pressure at some point, 0 to 1: swap written relative to RAM, allocation stalls per hour.",
+      "tags": ["os", "memory", "reclaim", "history"],
+      "source": { "kind": "expr", "expr": "probor(ramp(nz({os.mem.swapped_out_since_boot_pct_of_ram}), 1, 10), ramp(nz({os.mem.allocstalls_per_hour_since_boot}), 0.5, 10))" }
+    },
+    {
+      "name": "os.net.tcp_dsack_recv",
+      "type": "timeseries",
+      "unit": "events",
+      "counter": true,
+      "doc": "Duplicate SACKs received: the peer telling us it got the same data twice, i.e. one of our retransmissions was unnecessary.",
+      "tags": ["os", "net", "tcp"],
+      "source": { "kind": "ts_kv", "file": "*-netstat_s", "sep": "netstat", "section": "^TcpExt$", "key": "TCPDSACKRecv", "default": "0" }
+    },
+    {
+      "name": "os.net.tcp_loss_probes",
+      "type": "timeseries",
+      "unit": "events",
+      "counter": true,
+      "doc": "Tail loss probes sent: a retransmission fired because no ACK arrived within about two round trips, before any loss was known.",
+      "tags": ["os", "net", "tcp"],
+      "source": { "kind": "ts_kv", "file": "*-netstat_s", "sep": "netstat", "section": "^TcpExt$", "key": "TCPLossProbes", "default": "0" }
+    },
+    {
+      "name": "os.net.spurious_retrans_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of retransmissions the peer reported as duplicates (DSACK). Near 1 the retransmissions were spurious -- ACKs arriving late, not packets lost -- which points at round-trip jitter (a busy peer such as a filer, a VM descheduled, a congested path) rather than a lossy link.",
+      "tags": ["os", "net", "tcp"],
+      "source": { "kind": "expr", "expr": "clamp({os.net.tcp_dsack_recv.rate} / max(0.001, {os.net.segs_retransmitted.rate}), 0, 1)" }
+    },
+    {
+      "name": "os.proc.other_cpu_pct",
+      "type": "timeseries",
+      "unit": "percent of one CPU",
+      "doc": "CPU used by processes other than mysqld and pt-stalk's own collectors, summed from each top snapshot: security agents, backup and monitoring tools, other services. A snapshot, not an average: top runs once per iteration.",
+      "tags": ["os", "cpu", "process"],
+      "source": { "kind": "columnar", "file": "*-top", "time": "delim", "sample_delim": "^top - ", "require": "^\\s*\\d+\\s+\\S+\\s+\\S+\\s+-?\\d+\\s", "skip": "(mysqld|\\btop|lsof|pmap|\\bps|mysqladmin|\\bmysql|pt-stalk|pt-summ|pt-mysql|sleep|\\bcat|\\bgdb|tcpdump|\\bdate)\\S*\\s*$", "agg": "sum", "field": -4 }
+    },
+    {
+      "name": "os.proc.other_cpu_share_of_host",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Average CPU of processes other than mysqld and the collectors, as a share of the whole host.",
+      "tags": ["os", "cpu", "process"],
+      "source": { "kind": "expr", "expr": "{os.proc.other_cpu_pct.avg} / max(1, {os.cpu.count_any})" }
+    },
+    {
+      "name": "collection.has_iostat",
+      "type": "bool",
+      "doc": "Whether pt-stalk captured iostat. Without sysstat installed it captures nothing in its place, and per-device latency and queueing come only from diskstats.",
+      "tags": ["collection", "quality"],
+      "source": { "kind": "file_state", "file": "*-iostat", "state": "exists" }
+    },
+    {
+      "name": "collection.has_mpstat",
+      "type": "bool",
+      "doc": "Whether pt-stalk captured mpstat.",
+      "tags": ["collection", "quality"],
+      "source": { "kind": "file_state", "file": "*-mpstat", "state": "exists" }
+    },
+    {
+      "name": "collection.has_kernel_log",
+      "type": "bool",
+      "doc": "Whether the collection holds a kernel log (dmesg). pt-stalk run without root usually has none, and then OOM kills, hung tasks and storage errors cannot be seen.",
+      "tags": ["collection", "quality"],
+      "source": { "kind": "file_state", "file": "*dmesg*", "state": "exists" }
+    },
+    {
+      "name": "collection.has_nfs_stats",
+      "type": "bool",
+      "doc": "Whether the collection holds NFS client statistics (nfsiostat). Without them NFS latency is visible only through InnoDB's own pending counts.",
+      "tags": ["collection", "quality", "nfs"],
+      "source": { "kind": "file_state", "file": "*nfsiostat*", "state": "exists" }
+    }
+  ]
+}

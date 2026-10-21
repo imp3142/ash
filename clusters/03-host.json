@@ -1,0 +1,606 @@
+{
+  "pack": "host",
+  "description": "Shapes that sit on the boundary between the host and the database: storage the host cannot see, memory partitioned by static huge pages, swap left over from an earlier episode, network and interrupt work concentrated on one CPU, and collections whose host side is too blind to rule anything out.",
+  "clusters": [
+    {
+      "name": "cluster.network_storage_read_bound",
+      "title": "Reads bound to network storage",
+      "doc": "The working set does not fit the buffer pool and the misses are served by network storage: several storage round trips per statement, each one a request to the filer and its answer arriving through the NIC. The host looks idle -- no iowait, idle disks, low CPU -- because nothing on the host counts NFS waits as I/O, which is why a host-only reading of this collection finds nothing. Different from cluster.buffer_pool_undersized, which keys on a poor hit ratio (here the ratio can stay above 98% because each query requests thousands of pages), and from cluster.random_read_bound, which is a local device at its limit.",
+      "tags": [
+        "io",
+        "nfs",
+        "innodb",
+        "cross_layer"
+      ],
+      "members": [
+        {
+          "classifier": "innodb.storage_dependence",
+          "modifier": "storage_bound",
+          "or": [
+            "heavy"
+          ],
+          "weight": 1.0,
+          "required": true,
+          "doc": "Several data-file reads per client statement."
+        },
+        {
+          "classifier": "io.datadir_location",
+          "modifier": "network_storage",
+          "or": [
+            "network_storage_suspected"
+          ],
+          "weight": 1.0,
+          "required": true,
+          "doc": "Those reads travel over the network."
+        },
+        {
+          "classifier": "innodb.physical_read_rate",
+          "modifier": "high",
+          "or": [
+            "very_high",
+            "moderate"
+          ],
+          "weight": 0.7,
+          "doc": "Enough of them to matter in absolute terms."
+        },
+        {
+          "classifier": "innodb.buffer_pool_hit",
+          "modifier": "marginal",
+          "or": [
+            "poor"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "cpu.iowait",
+          "modifier": "none",
+          "or": [
+            "low"
+          ],
+          "weight": 0.3,
+          "doc": "The tell: waiting on storage that iowait does not count."
+        },
+        {
+          "classifier": "saturation.cpu",
+          "modifier": "none",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.network_storage_latency",
+      "title": "Network storage responding slowly",
+      "doc": "InnoDB's own view of its storage says reads take milliseconds, and the storage is on the network. The latency belongs to the filer or the path to it -- its cache, its disks, its other clients, the switches -- none of which this collection can see; the host's disk tools report idle devices throughout. Spurious TCP retransmissions on the same host are the network-side trace of a filer pausing before it answers.",
+      "tags": [
+        "io",
+        "nfs",
+        "latency",
+        "infrastructure"
+      ],
+      "members": [
+        {
+          "classifier": "io.datadir_location",
+          "modifier": "network_storage",
+          "or": [
+            "network_storage_suspected"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "innodb.observed_io_latency",
+          "modifier": "poor",
+          "or": [
+            "severe"
+          ],
+          "weight": 1.0,
+          "required": true,
+          "doc": "Read latency from InnoDB's side, by Little's law."
+        },
+        {
+          "classifier": "innodb.storage_dependence",
+          "modifier": "heavy",
+          "or": [
+            "storage_bound"
+          ],
+          "weight": 0.7,
+          "doc": "Statements depend on storage enough for the latency to reach clients."
+        },
+        {
+          "classifier": "innodb.observed_fsync_latency",
+          "modifier": "slow",
+          "or": [
+            "very_slow"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "net.retransmission_kind",
+          "modifier": "spurious",
+          "or": [
+            "mixed"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.hugepage_memory_squeeze",
+      "title": "Huge pages squeezing the rest of memory",
+      "doc": "Most of RAM is reserved as static huge pages holding the buffer pool, and everything else -- the kernel, the page cache that binlogs, redo and temporary files rely on, mysqld's own memory outside the pool (connections, sort and join buffers, temporary tables, the dictionary), and every agent on the host -- shares what is left. Huge pages cannot be swapped or reclaimed, so all memory pressure lands in that remainder, and what gets swapped out is mysqld's heap rather than its cache. The buffer pool looks safe; the server around it is not.",
+      "tags": [
+        "memory",
+        "hugepages",
+        "swap"
+      ],
+      "members": [
+        {
+          "classifier": "memory.huge_pages",
+          "modifier": "dominant",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "memory.non_huge_headroom",
+          "modifier": "critical",
+          "or": [
+            "tight"
+          ],
+          "weight": 1.0,
+          "required": true,
+          "doc": "Little available outside the reservation."
+        },
+        {
+          "classifier": "memory.swap_residue",
+          "modifier": "heavy",
+          "or": [
+            "some"
+          ],
+          "weight": 0.7,
+          "doc": "The pressure has already pushed memory to swap."
+        },
+        {
+          "classifier": "memory.pressure_timeline",
+          "modifier": "now",
+          "or": [
+            "past_only"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "memory.huge_page_fit",
+          "modifier": "pool_in_huge_pages",
+          "weight": 0.3
+        },
+        {
+          "classifier": "memory.buffer_pool_sizing",
+          "modifier": "aggressive",
+          "or": [
+            "oversubscribed"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.hugepage_misfit",
+      "title": "Huge page reservation and buffer pool disagree",
+      "doc": "Static huge pages are reserved but do not hold the buffer pool: the pool is larger than the reservation, large_pages is off, or most reserved pages are free. Either way the reservation is RAM the rest of the system cannot use, and when the pool does not fit it is allocated from ordinary memory as well, so the same memory is budgeted twice. Shows up as memory pressure on a host whose numbers seem to add up.",
+      "kind": "context",
+      "tags": [
+        "memory",
+        "hugepages",
+        "config"
+      ],
+      "members": [
+        {
+          "classifier": "memory.huge_page_fit",
+          "modifier": "pool_exceeds_reservation",
+          "or": [
+            "reserved_but_not_used_by_mysql",
+            "unused_reservation"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "memory.huge_pages",
+          "modifier": "dominant",
+          "or": [
+            "partial"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "memory.non_huge_headroom",
+          "modifier": "tight",
+          "or": [
+            "critical"
+          ],
+          "weight": 0.4
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.swap_aftermath",
+      "title": "Swapped earlier, not now",
+      "doc": "The host went through memory pressure since boot -- pages written to swap, allocation stalls -- and the window itself is calm. What is left is memory sitting in swap, part of which is being read back: a thread touching a swapped page waits for a disk read, which shows as occasional latency outliers that no MySQL counter explains. Useful for a ticket about an incident that is over: the collection does not contain it, but it contains its marks.",
+      "tags": [
+        "memory",
+        "swap",
+        "history"
+      ],
+      "members": [
+        {
+          "classifier": "memory.pressure_timeline",
+          "modifier": "past_only",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "memory.swap_residue",
+          "modifier": "heavy",
+          "or": [
+            "some"
+          ],
+          "weight": 0.8
+        },
+        {
+          "classifier": "memory.swap_residue",
+          "modifier": "read_back",
+          "weight": 0.4,
+          "doc": "The swapped memory is still in use."
+        },
+        {
+          "classifier": "memory.swap_in_events",
+          "modifier": "rarely",
+          "or": [
+            "intermittently"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.single_flow_storage_network",
+      "title": "Storage traffic on a single TCP flow",
+      "doc": "Network storage reaches the host over one TCP connection per server (NFS without nconnect), so receive-side scaling sends all of it to one NIC queue, and its packets are processed by one CPU's softirq. That CPU and one TCP window are the ceiling on storage throughput, independent of the NIC's bandwidth and the host's other CPUs. A configuration fact today; a bottleneck once the hottest CPU's softirq share grows.",
+      "kind": "context",
+      "tags": [
+        "net",
+        "nfs",
+        "irq",
+        "config"
+      ],
+      "members": [
+        {
+          "classifier": "io.nfs_client_config",
+          "modifier": "single_connection",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "net.nic_queue_balance",
+          "modifier": "concentrated",
+          "or": [
+            "severe"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "cpu.softirq_concentration",
+          "modifier": "concentrated",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.6
+        },
+        {
+          "classifier": "io.datadir_location",
+          "modifier": "network_storage",
+          "weight": 0.6
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.softirq_bound_core",
+      "title": "One CPU saturated by packet processing",
+      "doc": "One CPU spends most of its time in softirq -- receiving and transmitting packets -- while the rest of the host is idle. Whatever traffic hashes to that CPU (storage, replication, a large client) is limited by it, and packets queue or drop there. Host CPU averages cannot show it; per-CPU softirq does.",
+      "tags": [
+        "cpu",
+        "net",
+        "irq",
+        "saturation"
+      ],
+      "members": [
+        {
+          "classifier": "cpu.softirq_concentration",
+          "modifier": "core_saturated",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "net.nic_queue_balance",
+          "modifier": "concentrated",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "cpu.usage",
+          "modifier": "low",
+          "or": [
+            "moderate",
+            "idle"
+          ],
+          "weight": 0.4,
+          "doc": "The host as a whole is not busy."
+        },
+        {
+          "classifier": "net.throughput",
+          "modifier": "heavy",
+          "or": [
+            "moderate"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.ipi_storm",
+      "title": "Inter-processor interrupt storm",
+      "doc": "CPUs are interrupting each other hundreds of times a second each on a host that is otherwise quiet: function-call IPIs for cross-CPU TLB and cache maintenance, membarrier, or work kernel modules and agents push to every CPU. Each one stops whatever the target CPU was running, and on a virtual machine each is a VM exit. The rate is the finding; the source is what to look for next (kernel modules, security agents, a process remapping memory on many CPUs).",
+      "tags": [
+        "cpu",
+        "irq",
+        "virtualization"
+      ],
+      "members": [
+        {
+          "classifier": "cpu.ipi_load",
+          "modifier": "storm",
+          "or": [
+            "elevated"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "cpu.usage",
+          "modifier": "idle",
+          "or": [
+            "low"
+          ],
+          "weight": 0.7,
+          "doc": "The host is otherwise quiet, so the interrupts are not explained by the work it is doing."
+        },
+        {
+          "classifier": "cpu.virtualization",
+          "modifier": "virtual",
+          "weight": 0.4
+        },
+        {
+          "classifier": "cpu.host_agents",
+          "modifier": "significant",
+          "or": [
+            "dominant",
+            "minor"
+          ],
+          "weight": 0.3
+        },
+        {
+          "classifier": "cpu.ipi_load",
+          "modifier": "tlb_shootdowns_heavy",
+          "weight": 0.3
+        },
+        {
+          "classifier": "cpu.time_split",
+          "modifier": "system_dominated",
+          "or": [
+            "mixed"
+          ],
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.host_agent_overhead",
+      "title": "Host agents competing with MySQL",
+      "doc": "Processes that are neither mysqld nor pt-stalk -- security and monitoring agents, backup tools, other services -- use a material share of the host's CPU, in the snapshot as much as or more than mysqld itself. Before attributing host load or latency to MySQL, it belongs to them. Different from cluster.load_is_not_mysql, which infers the same from MySQL's share of a busy host; this one measures the other processes directly and applies on an idle host too.",
+      "tags": [
+        "cpu",
+        "process",
+        "attribution"
+      ],
+      "members": [
+        {
+          "classifier": "cpu.host_agents",
+          "modifier": "significant",
+          "or": [
+            "dominant"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "cpu.host_agents",
+          "modifier": "exceeds_mysqld",
+          "weight": 0.7
+        },
+        {
+          "classifier": "cpu.usage",
+          "modifier": "moderate",
+          "or": [
+            "high",
+            "saturated"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "attribution.cpu_owner",
+          "modifier": "shared",
+          "or": [
+            "elsewhere"
+          ],
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "cluster.host_blind_spots",
+      "title": "Host side of the collection incomplete",
+      "doc": "The collection cannot see parts of the host that matter here: the database's storage is not on a block device and no NFS statistics were captured, or sysstat and the kernel log are missing. ASH rebuilds CPU and block views from /proc, but network-storage latency (beyond InnoDB's own estimate), per-device queue sizes and kernel error reports are not in the data. An idle-looking host is then not evidence of a healthy one; the right next step is a capture with sysstat and nfsiostat installed and pt-stalk run with enough privilege to read dmesg.",
+      "kind": "context",
+      "tags": [
+        "quality",
+        "observability",
+        "non_finding"
+      ],
+      "members": [
+        {
+          "classifier": "incident.host_coverage",
+          "modifier": "storage_unobserved",
+          "or": [
+            "sysstat_missing"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "incident.host_coverage",
+          "modifier": "kernel_log_missing",
+          "weight": 0.5
+        },
+        {
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "or": [
+            "partial"
+          ],
+          "weight": 0.4
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.network_fs_filling",
+      "title": "Network filesystem filling",
+      "doc": "A network filesystem is nearly full. The local capacity checks read /dev/ devices only, so on a host whose datadir, binlogs or backups live on NFS this is the space that runs out unseen. The fullest mount is named in the evidence; it may be a backup target rather than the datadir.",
+      "tags": [
+        "io",
+        "nfs",
+        "capacity"
+      ],
+      "members": [
+        {
+          "classifier": "io.network_filesystem_capacity",
+          "modifier": "critical",
+          "or": [
+            "tight"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "io.nfs_storage",
+          "modifier": "present",
+          "weight": 0.5
+        },
+        {
+          "classifier": "io.datadir_location",
+          "modifier": "network_storage",
+          "weight": 0.3
+        }
+      ],
+      "decisive": true,
+      "kind": "context"
+    },
+    {
+      "name": "cluster.spurious_retransmits",
+      "title": "Retransmissions from round-trip jitter",
+      "doc": "TCP is retransmitting, and the peers report most retransmitted segments as duplicates: nothing was lost, the acknowledgements were late. The path is jittery rather than lossy -- a peer that stalls before it answers (a busy filer or replica), a VM descheduled, a queue filling somewhere -- which is a latency finding, not a link-quality one. Different from cluster.network_degradation, which is real loss.",
+      "tags": [
+        "net",
+        "tcp",
+        "latency"
+      ],
+      "members": [
+        {
+          "classifier": "net.retransmission_kind",
+          "modifier": "spurious",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "net.retransmission",
+          "modifier": "elevated",
+          "or": [
+            "low",
+            "high"
+          ],
+          "weight": 0.7
+        },
+        {
+          "classifier": "io.datadir_location",
+          "modifier": "network_storage",
+          "weight": 0.3
+        },
+        {
+          "classifier": "cpu.virtualization",
+          "modifier": "virtual",
+          "weight": 0.3
+        }
+      ]
+    },
+    {
+      "name": "cluster.space_held_by_deleted_files",
+      "title": "Disk space held by deleted files",
+      "doc": "mysqld holds gigabytes in files that have already been deleted -- a running query's on-disk temporary table or sort, binary logs purged while something still reads them -- and a filesystem is filling. Removing files does not help because the space is not released until mysqld closes the handle; the query finishing, the reader disconnecting or FLUSH LOGS does. Different from cluster.disk_full, where the space is in files that exist.",
+      "tags": [
+        "io",
+        "capacity",
+        "mysqld"
+      ],
+      "members": [
+        {
+          "classifier": "io.deleted_files_held",
+          "modifier": "large",
+          "or": [
+            "some"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "io.filesystem_capacity",
+          "modifier": "tight",
+          "or": [
+            "critical"
+          ],
+          "weight": 0.7,
+          "doc": "A local filesystem is filling."
+        },
+        {
+          "classifier": "mysql.temp_table_pressure",
+          "modifier": "high",
+          "or": [
+            "moderate"
+          ],
+          "weight": 0.4
+        },
+        {
+          "classifier": "io.network_filesystem_capacity",
+          "modifier": "tight",
+          "or": [
+            "critical"
+          ],
+          "weight": 0.4
+        }
+      ]
+    }
+  ]
+}

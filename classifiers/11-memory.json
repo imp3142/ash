@@ -421,13 +421,13 @@
     {
       "name": "memory.mysqld_overhead",
       "title": "MySQL Memory Overhead",
-      "doc": "Resident memory beyond the buffer pool, relative to the pool. Everything else MySQL allocates lives here: sort and join buffers per thread, the data dictionary, performance_schema, and allocator slack. A ratio well above 1 on a large pool usually means per-thread buffers are oversized.",
+      "doc": "Resident memory beyond the buffer pool, relative to the pool. Everything else MySQL allocates lives here: sort and join buffers per thread, the data dictionary, performance_schema, and allocator slack. A ratio well above 1 on a large pool usually means per-thread buffers are oversized. With large_pages the part of the pool in huge pages is not in RSS, so only the rest of the pool -- all of it, none of it, or the chunks that did not fit the reservation -- is subtracted; either way, what has been swapped out is not included.",
       "tags": [
         "memory",
         "mysql",
         "sizing"
       ],
-      "metric": "max(0, {os.proc.mysqld_rss_kib} * 1024 - {mysql.var.innodb_buffer_pool_size}) / max(1, {mysql.var.innodb_buffer_pool_size})",
+      "metric": "max(0, {os.proc.mysqld_resident_kib} * 1024 - max(0, {mysql.var.innodb_buffer_pool_size} - nz({os.proc.mysqld_hugetlb_kib}) * 1024)) / max(1, {mysql.var.innodb_buffer_pool_size})",
       "unit": "ratio",
       "groups": [
         {

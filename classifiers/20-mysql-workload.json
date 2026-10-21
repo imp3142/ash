@@ -380,56 +380,6 @@
       ]
     },
     {
-      "name": "mysql.concurrency_absolute",
-      "title": "Threads Running",
-      "doc": "Threads_running in absolute terms, for the cases where the raw number is what a reader expects to see. mysql.concurrency is the normalised version and is the one to reason with.",
-      "tags": [
-        "mysql",
-        "concurrency"
-      ],
-      "metric": "{mysql.status.Threads_running}",
-      "unit": "threads",
-      "groups": [
-        {
-          "name": "level",
-          "modifiers": [
-            {
-              "name": "low",
-              "down": [
-                4,
-                10
-              ]
-            },
-            {
-              "name": "moderate",
-              "band": [
-                4,
-                10,
-                32,
-                64
-              ]
-            },
-            {
-              "name": "high",
-              "band": [
-                32,
-                64,
-                128,
-                256
-              ]
-            },
-            {
-              "name": "very_high",
-              "up": [
-                128,
-                512
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
       "name": "mysql.connection_load",
       "title": "Connection Load",
       "doc": "Open connections against max_connections. Connections cost memory whether or not they are running, which is what makes the ceiling a memory question as much as a concurrency one.",
@@ -484,13 +434,13 @@
     {
       "name": "mysql.connection_churn",
       "title": "Connection Churn",
-      "doc": "New connections per second. Without a pool, each one costs a TCP handshake, an authentication round trip and possibly a DNS lookup -- work that never appears in a slow query log.",
+      "doc": "New connections per second. Without a pool, each one costs a TCP handshake, an authentication round trip and possibly a DNS lookup -- work that never appears in a slow query log. Normalised by CPU count ({os.cpu.scale_count}): what a new connection costs -- a thread, authentication, a possible DNS lookup -- is paid in CPU time, so a rate that saturates a small host is routine on a large one. The bands match the old absolute thresholds on an 8-CPU host.",
       "tags": [
         "mysql",
         "connections"
       ],
-      "metric": "{mysql.connections_per_s}",
-      "unit": "connections/s",
+      "metric": "{mysql.connections_per_s} / {os.cpu.scale_count}",
+      "unit": "connections/s per cpu",
       "groups": [
         {
           "name": "level",
@@ -498,34 +448,34 @@
             {
               "name": "negligible",
               "down": [
-                1,
-                5
+                0.125,
+                0.6
               ]
             },
             {
               "name": "low",
               "band": [
-                1,
-                5,
-                50,
-                150
+                0.125,
+                0.6,
+                6,
+                19
               ]
             },
             {
               "name": "high",
               "band": [
-                50,
-                150,
-                500,
-                1500
+                6,
+                19,
+                62,
+                190
               ]
             },
             {
               "name": "extreme",
               "doc": "At this rate connection setup is a workload in its own right.",
               "up": [
-                500,
-                2000
+                62,
+                250
               ]
             }
           ]
@@ -1018,14 +968,14 @@
     {
       "name": "mysql.query_pileup",
       "title": "Query Pile-Up",
-      "doc": "Statements running longer than a second, as a count. Distinguishes a server doing many fast queries from one accumulating slow ones -- the same Threads_running can mean either.",
+      "doc": "Statements running longer than a second, as a count. Distinguishes a server doing many fast queries from one accumulating slow ones -- the same Threads_running can mean either. Normalised by CPU count ({os.cpu.scale_count}): the threads that produce it scale with cores, so the same count is a pile-up on a small host and background noise on a large one. The bands match the old absolute thresholds on an 8-CPU host.",
       "tags": [
         "mysql",
         "concurrency",
         "saturation"
       ],
-      "metric": "{mysql.processlist.queries_over_1s}",
-      "unit": "threads",
+      "metric": "{mysql.processlist.queries_over_1s} / {os.cpu.scale_count}",
+      "unit": "threads per cpu",
       "groups": [
         {
           "name": "level",
@@ -1033,33 +983,33 @@
             {
               "name": "none",
               "down": [
-                0.5,
-                2
+                0.06,
+                0.25
               ]
             },
             {
               "name": "few",
               "band": [
-                0.5,
-                2,
-                10,
-                25
+                0.06,
+                0.25,
+                1.25,
+                3
               ]
             },
             {
               "name": "many",
               "band": [
-                10,
-                25,
-                50,
-                150
+                1.25,
+                3,
+                6,
+                19
               ]
             },
             {
               "name": "severe",
               "up": [
-                50,
-                200
+                6,
+                25
               ]
             }
           ]

@@ -1,0 +1,1000 @@
+# ASH — stages #1 to #4
+
+Turns a `pt-stalk` collection directory into named, typed **features**
+(stage #1), then into graded **classifiers** over them (stage #2), stores both
+against a **ticket** in SQLite, places an unseen collection in **cluster**
+space (stage #3), and decides which past tickets — if any — are the evidence
+needed to form a reply (stage #4). Beside stage #4 sits a layer of **obvious
+actions**: violations of good practice and dead-clear remedies, reported
+whether or not a precedent is found. The rule layers are declared in JSON —
+[`features/`](features/), [`classifiers/`](classifiers/),
+[`clusters/`](clusters/), [`actions/`](actions/).
+
+The LLM step (#5) consumes what `ashx select` produces. Nothing here tries to
+solve a ticket.
+
+```
+$ ./ashx extract -dir notek -select 'mysql.status.Threads_running,os.cpu.iowait_pct' -stats
+FEATURE                       TYPE        VALUE                                                    UNIT
+mysql.status.Threads_running  timeseries  n=60 avg=2.0167 min=2 max=3 p95=2 slope=0.001/s           threads
+os.cpu.iowait_pct             timeseries  n=60 avg=0.0978 min=0 max=0.29 p95=0.22 slope=-0.0002/s   percent
+
+$ ./ashx classify -dir notek -select 'cpu.usage,io.latency_stability,saturation.headline'
+CLASSIFIER            VERDICT                       VALUE   DEGREES
+cpu.usage             low, peak_low, steady         5.2543  peak_low=1.00 steady=0.89 low=0.81 idle=0.19
+io.latency_stability  fluctuating, bimodal, bursty          fluctuating=1.00 bursty=1.00 bimodal=0.74
+saturation.headline   insufficient_evidence                 insufficient_evidence=1.00 healthy=0.67
+```
+
+## Build and run
+
+```sh
+go build -o ashx ./cmd/ashx
+go test ./...                                  # needs a collection at notek/
+ASH_TEST_COLLECTION=mycase go test ./...       # or point it at your own
+
+./ashx info    -dir notek                     # what the collection contains
+./ashx list    -tags io,saturation            # what features can be extracted
+./ashx describe mysql.innodb.checkpoint_age   # show a rule or a classifier
+./ashx extract -dir notek -pack derived
+./ashx extract -dir notek -tags galera -format json -stats -series > features.json
+
+./ashx classifiers -tags composite            # what classifiers exist
+./ashx classify -dir notek                    # the stage #2 verdicts
+./ashx classify -dir notek -pack innodb -evidence
+./ashx classify -dir notek -vector -format json > classified.json
+
+./ashx store -dir notek -ticket TICKET-4711   # persist this ticket's analysis
+./ashx runs                                   # what is stored
+./ashx show -ticket TICKET-4711               # everything recorded about one ticket
+./ashx sql "SELECT * FROM verdict LIMIT 5"    # query the history
+
+./ashx match  -dir /new/capture -db cases.db  # where it sits in cluster space
+./ashx select -dir /new/capture -db cases.db  # The Selected Tickets, or a decline
+./ashx clusters                               # the cluster definitions
+./ashx cluster -db cases.db                   # coverage, and proposals from history
+./ashx annotate -ticket T-1 -resolution "..."  # record how a ticket was solved
+
+./ashx serve -db cases.db                     # the web interface, on localhost
+./ashx mcp-server -db cases.db                # ASH as MCP tools for Claude
+
+./ashx validate -dir notek                    # lint both layers
+./ashx accessors                              # list the reducers
+```
+
+The only dependency outside the standard library is `modernc.org/sqlite`, the
+pure-Go SQLite driver — no cgo, no system library, so `go build` still works
+anywhere.
+
+Packs load from `./features` and `./classifiers` when those directories exist,
+otherwise from the copies embedded in the binary. Editing a rule therefore
+takes effect without a rebuild; `-rules DIR` and `-classifiers DIR` point
+somewhere else.
+
+### Selecting features
+
+```sh
+-select 'os.cpu.*'                           # glob on the name
+-select 'mysql.status.Queries.slope'         # a reducer, resolved dynamically
+-select 'os.disk.util_pct{nvme0n1}.p95'      # one instance, one reducer
+-tags saturation,anomaly                     # by tag (any match)
+-pack mysql-innodb                           # by rule pack
+-type enum                                   # by feature type
+-all                                         # include the bulk wildcard rules
+```
+
+`-stats` adds the derived accessors to every time-series; `-series` includes
+the raw points (`-format csv -series` writes one row per sample, ready for a
+plot).
+
+## The five feature types
+
+| type | shape | example |
+|------|-------|---------|
+| `bool` | true / false | `os.dmesg.oom_kill`, `mysql.innodb.long_semaphore_wait` |
+| `timeseries` | `[{i, t, v}]` | `mysql.status.Threads_running`, `os.disk.util_pct{nvme0n1}` |
+| `numeric` | one float | `mysql.var.innodb_buffer_pool_size`, `mysql.qps` |
+| `string` | one string | `mysql.var.version`, `collection.mysqld_argv` |
+| `enum` | `{enum_name, [values]}` + observed member(s) | `os.io_scheduler`, `mysql.processlist.states` |
+
+Every `timeseries` named `A` also answers to `A.avg`, `A.min_value`,
+`A.max_value`, `A.p95`, `A.slope`, `A.delta`, `A.diff` and about twenty more —
+resolved on demand, not declared. So the extendability the design asks for
+costs nothing here: adding one series adds twenty numeric features with it.
+`features/SCHEMA.md` lists them all.
+
+Enums carry their declared domain (`{enum_name, [values]}`), so a classifier
+can reason about what the value could have been. `multi: true` makes an enum
+set-valued, which is how `mysql.processlist.states` reports every thread state
+seen anywhere in the collection.
+
+## What is extracted
+
+1007 rules across 12 packs. On the reference collection in `notek/` they
+produce 1300 values, of which 1235 extract and 65 are correctly absent.
+
+| pack | features | sources |
+|------|---------:|---------|
+| `collection` | 15 | pt-stalk trigger and invocation, capture completeness |
+| `os-cpu` | 59 | mpstat, /proc/stat, vmstat, top, ps, pmap, lsof |
+| `os-memory` | 73 | /proc/meminfo, /proc/vmstat, numastat, slabinfo, /proc/interrupts |
+| `os-disk` | 57 | iostat, /proc/diskstats, df, nfsiostat, dmesg |
+| `os-net` | 49 | netstat -s (section-scoped), netstat -antp, pt-summary |
+| `os-kernel` | 74 | sysctl, ulimit, lsblk, pt-summary system report |
+| `mysql-status` | 182 | SHOW GLOBAL STATUS, as time-series |
+| `mysql-variables` | 162 | SHOW GLOBAL VARIABLES |
+| `mysql-innodb` | 77 | SHOW ENGINE INNODB STATUS |
+| `mysql-workload` | 106 | processlist, P_S threads, metadata locks, transactions, replica status, error log |
+| `mysql-inventory` | 44 | pt-mysql-summary, samples/ |
+| `derived` | 109 | ratios, derivatives, correlations |
+
+Twelve wildcard rules (`mysql.status.all`, `mysql.var.all`, `os.sysctl`,
+`os.mem.meminfo`, `os.mem.procvmstat`, `os.net.netstat_s`, `os.mem.slab_objs`,
+…) are tagged `bulk`: they expose *every* key in their source — around 500
+status series, 1000 variables, 1000 sysctls, 300 vmstat counters, one series
+per slab cache — and are skipped unless selected explicitly or with `-all`. The
+exhaustive extraction is there when you want it, without drowning the default
+output.
+
+## Stage #2: classifiers
+
+A classifier is a named **dimension** with graded **modifiers** — not a flag.
+`cpu.usage` is one classifier whose modifiers are `idle / low / moderate /
+high / saturated` on one axis and `steady / fluctuating / spiky / rising /
+falling / step` on another, so a problem can be *high and fluctuating* at once.
+Every modifier carries a membership degree in `[0,1]`, which is what stages #3
+and #4 need: the fuzziness starts here rather than being invented later.
+
+178 classifiers over 911 modifiers, in 11 packs:
+
+| pack | classifiers | modifiers |
+|------|------------:|----------:|
+| `cpu` | 15 | 96 |
+| `memory` | 24 | 105 |
+| `io` | 18 | 122 |
+| `net` | 9 | 35 |
+| `mysql-workload` | 28 | 160 |
+| `innodb` | 27 | 119 |
+| `galera` | 13 | 58 |
+| `replication` | 9 | 35 |
+| `config` | 11 | 42 |
+| `incident` | 11 | 63 |
+| `saturation` | 13 | 76 |
+
+A group of modifiers is produced in one of five ways, and
+`classifiers/SCHEMA.md` documents each:
+
+**`bands`** — trapezoid fuzzy sets over a scalar. Adjacent bands overlap on
+purpose, so a value near a boundary reports `high=0.6 moderate=0.4` instead of
+flipping.
+
+**`algo`** — the classifications that are procedures rather than thresholds:
+`shape` (Mann-Kendall τ, Theil–Sen slope, MAD outliers and a two-run split,
+combined so a trend and a fluctuation damp each other), `trend`,
+`variability`, `burstiness`, `duty_cycle`, `bimodality`, `changepoint`,
+`imbalance` (compares the *instances* of a feature against each other),
+`correlate` (ranks candidate causes by how well each tracks the metric), and
+`scalability` (bins throughput by concurrency quartile — throughput falling as
+concurrency rises *is* saturation, whatever the utilisation says).
+
+**`match`** — regex over a string, enum or set feature.
+
+**`rules` / `fuzzy`** — expressions, which may reference *other classifiers'*
+memberships as `{@name.modifier}`. That is how a composite stays declarative:
+
+```json
+{ "name": "severe",
+  "when": "probor(min({@io.write_latency.severe}, {@io.queue_depth.deep}), min({@io.blocked_processes.many}, {@cpu.iowait.high}))" }
+```
+
+Available operators are `min` (t-norm), `max`, `*` (product t-norm),
+`probor(a,b,…)` (probabilistic sum), `fnot(x)` and `ramp(x,a,b)`.
+
+### Normalisation lives in the metric
+
+A load average means nothing without knowing how wide the machine is, so the
+metric is written normalised and the bands read the normalised quantity:
+
+```json
+{ "name": "cpu.load_average", "metric": "{os.load.1m} / max(1, {os.cpu.virtual})" }
+{ "name": "mysql.concurrency", "metric": "{mysql.status.Threads_running} / max(1, {os.cpu.virtual})" }
+{ "name": "memory.utilization", "metric": "100 * (1 - {os.mem.available_bytes} / max(1, {os.mem.total_bytes.last}))" }
+```
+
+The same applies to buffer pool sizing (share of RAM), checkpoint age (share of
+the maximum) and every per-transaction and per-query ratio.
+
+A count that the host's size drives is normalised by what drives it:
+
+| classifier | measured against |
+|---|---|
+| `io.blocked_processes`, `innodb.internal_concurrency`, `mysql.query_pileup`, `innodb.io_pressure` | CPUs: the threads that produce them scale with cores |
+| `innodb.mutex_contention`, `innodb.semaphore_contention`, `mysql.connection_churn`, `net.client_connection_rate` | CPUs, as a rate per second |
+| `innodb.change_buffer` | the buffer pool it is allocated from |
+| `innodb.pool_instance_balance` | `innodb_lru_scan_depth`, the free-page target per instance |
+| `innodb.redo_durability_lag` | `innodb_log_buffer_size` |
+| `innodb.flush_backlog` | the observed flush rate (Little's law: how long the backlog takes to drain) |
+
+The CPU count comes from `os.cpu.scale_count`, which falls back to 8 when a
+capture has no OS side. The per-CPU bands were set so that an 8-CPU host gets
+exactly the old absolute thresholds, so a MySQL-only capture reads as it did
+before rather than going unknown.
+
+Some counts stay absolute on purpose. In each case the bad number is the same
+on any host:
+- a lock queue behind one blocker;
+- log-buffer waits, where the healthy rate is zero;
+- `TIME_WAIT` sockets against a fixed port range;
+- latencies.
+
+Device queue depth and `%util` also stay absolute, because no collection says
+how many requests a device serves at once. Nothing reads them alone:
+`io.saturation` counts them only alongside poor latency. A test
+(`TestSizeDependentCountsAreNormalised`) fails when a new classifier bands a raw
+count of threads, processes, operations, waits or connections without
+normalising it or giving a reason.
+
+### Three outcomes, not two
+
+`decided` / **`not applicable`** / **`unknown`** are kept apart. On the
+reference collection 152 of 178 classifiers are decided, 26 are not applicable
+(Galera on a node whose provider is `none`, replication lag on a non-replica,
+per-transaction ratios on a server with no transactions) and none are unknown.
+Conflating either with "healthy" would be an invented finding.
+
+A ratio also needs a gate: `innodb.fsync_amplification` on an idle server
+divides by nothing and reads "extreme", so every per-transaction ratio carries
+an `applies_when` on its denominator. Modifiers of inapplicable or unknown
+classifiers are omitted from the `-vector` output rather than zeroed, so a
+cluster can never be matched on evidence that was never collected.
+
+### The output stage #3 consumes
+
+```
+$ ./ashx classify -dir notek -vector
+...
+saturation.dominant.none_saturated          0.667
+saturation.dominant.storage                 0.333
+saturation.headline.insufficient_evidence   1.000
+```
+
+That last line is the hook for stage #4's ability to decline: the collection
+was forced by hand, on a server that had been up four minutes, with the slow
+log off — and the classifier layer says so rather than reporting a healthy
+server.
+
+## Stage #2½: storage
+
+Stage #3 compares The Selected Tickets against each other, so it needs a
+history. `ashx store` runs both earlier stages and writes the result to SQLite
+(`ash.db` by default):
+
+```sh
+./ashx store -dir notek -ticket TICKET-4711
+./ashx store -db cases.db /captures/*/            # one ticket per directory
+./ashx store -dir notek -ticket T-1 -series       # keep the raw samples too
+./ashx store -dir notek -ticket T-1 -replace      # re-analyse after a rule change
+```
+
+With no `-ticket`, the ticket is the directory's own name — or its parent's
+when the directory is a bare timestamp, which is how pt-stalk output is usually
+filed.
+
+### Three identities, not one
+
+A stored run is keyed by `(ticket, collection_id, pack_id)`:
+
+| identity | what it is | why |
+|---|---|---|
+| `ticket` | the label a human cares about | answers "which case was this" |
+| `collection_id` | fingerprint of the captured data | re-importing the same directory is a no-op, and the same capture filed under two case numbers is detectable |
+| `pack_id` | fingerprint of the rule and classifier packs | ASH's feature list is meant to grow, and extending it means re-scanning every stored ticket — `pack_id` is what tells you which runs are stale |
+
+The packs themselves are stored too, once per fingerprint, so a run from six
+months ago can still be interpreted after `features/` has moved on.
+
+### What is stored
+
+| table | holds |
+|---|---|
+| `run` | one row per analysis: ticket, host, collection time, MySQL version, pt-stalk trigger, counts |
+| `feature` | every feature's value, type, unit, source file — and its `missing` flag with the reason |
+| `feature_stat` | the reducers of every time-series (`avg`, `max`, `p95`, `slope`, …), so clustering never has to re-read a capture |
+| `feature_member` | members of set-valued enums (processlist states, plugins, error codes) as joinable rows |
+| `feature_point` | raw samples, only with `-series` |
+| `classifier` | verdict, label, confidence, and the three-way outcome with its reason |
+| `classifier_group` | each axis: its scalar, top modifier and human-readable evidence |
+| `modifier` | **the stage #3 input** — one row per `classifier.modifier` with its degree |
+| `classifier_stat` | the statistics the algorithms computed (τ, step score, correlations) |
+| `action` | every obvious action as evaluated when the run was stored — fired or not, its degree, the text shown and the evidence quoted |
+| `pack` | the feature, classifier and action packs, verbatim |
+
+The `action` table is newer than schema version 2. It's created the first
+time a run is stored, not when a database is opened, so an older database keeps
+working and reading it never changes it. Its earlier runs report "not recorded"
+(on the Tickets page and in `ashx show`) rather than "nothing fired"; re-store
+them to fill it. Unlike clusters, stored actions aren't recomputed when a
+ticket is read, because most of them read raw measurements the history doesn't
+keep in full.
+
+Four views do the joining: `vector`, `latest_run`, `verdict`, `run_pack`,
+plus `ticket_summary` for the annotations.
+
+### Reading one ticket back
+
+```sh
+./ashx show -ticket CASE-1001                       # metadata, clusters, classifiers
+./ashx show -ticket CASE-1001 -evidence             # with the algorithms' reasoning
+./ashx show -ticket CASE-1001 -all                  # including n/a and unknown classifiers
+./ashx show -ticket CASE-1001 -features             # and all 1300 features
+./ashx show -ticket CASE-1001 -select 'os.cpu.*,mysql.concurrency'
+./ashx show -ticket CASE-1001 -format json          # or csv, one row per fact
+./ashx show -run 7                                  # a specific run rather than the latest
+```
+
+Classifier verdicts come back **as they were recorded** — that is the point of
+storing them. Cluster memberships are *recomputed* from the stored vector with
+whatever cluster packs are loaded now, because clusters are a rule layer rather
+than data; the output says so, and flags the run if the packs it was imported
+with are no longer the current ones:
+
+```
+packs:  sha256:9ae0045b...  (STALE: the newest run used 3c1f90ab -- re-store to compare like with like)
+```
+
+```sh
+# which tickets showed severe lock contention, strongest first
+./ashx sql "SELECT ticket, degree FROM vector
+             WHERE key = 'saturation.locking.severe' AND degree > 0.4
+             ORDER BY degree DESC"
+
+# co-occurrence: what else is true when locking saturation is — stage #3 in one query
+./ashx sql "SELECT b.key, COUNT(*) n, ROUND(AVG(b.degree),3) d
+              FROM vector a JOIN vector b ON a.run_id = b.run_id
+             WHERE a.key = 'saturation.locking.severe' AND a.degree > 0.5
+               AND b.degree > 0.5 AND b.key <> a.key
+             GROUP BY b.key ORDER BY n DESC LIMIT 20"
+
+# every ticket's peak concurrency
+./ashx sql "SELECT r.ticket, s.value FROM feature_stat s JOIN run r ON r.id = s.run_id
+             WHERE s.name = 'mysql.status.Threads_running' AND s.stat = 'max'"
+
+# what needs re-scanning after a rule change
+./ashx sql "SELECT ticket, pack_id FROM run
+             WHERE pack_id <> (SELECT pack_id FROM run ORDER BY id DESC LIMIT 1)"
+```
+
+`ashx sql` with no argument prints these as a starting point. `ashx vector
+-ticket T-1` reads a stored vector back.
+
+### The invariant the storage layer enforces
+
+**Modifiers of inapplicable or unknown classifiers are not written.** The
+`classifier` row survives with its reason — knowing that Galera was checked and
+found absent is worth keeping — but nothing enters the `modifier` table, so no
+later stage can match a cluster on evidence nobody collected. There is a test
+for exactly this.
+
+Size, for the reference collection: about 1.3 MB per run without `-series`
+(1300 features, 14 000 reducers, 1600 modifiers), 1.4 MB with, plus ~460 kB
+once for the packs.
+
+## Stage #3: clusters and matching
+
+A cluster is a **minimal set of classifiers that forms a logical entity**.
+"Storage saturated, threads piling up, CPU idle" is one shape a MySQL problem
+takes; `clusters/00-core.json` names 37 of them, from `cluster.io_bound_pileup`
+through `cluster.galera_flow_control` to `cluster.insufficient_evidence`.
+
+A new collection is parsed in memory and **never stored** — it is a question,
+not a record:
+
+```sh
+$ ./ashx match -dir /captures/incoming -db cases.db
+new problem: /captures/incoming
+corpus:      2 run(s), 2 ticket(s), 2 with a recorded resolution
+cut-off:     40% membership
+
+CLUSTER                           MEMBERSHIP  CONFIDENCE  SUPPORT  TITLE
+-> cluster.row_lock_contention    87%         100%        100%     Row lock contention
+-> cluster.insufficient_evidence  60%         100%        100%     Collection cannot support a conclusion
+-> cluster.temp_table_pressure    50%         100%        100%     Temporary table spill
+   cluster.io_bound_pileup        30%         100%        100%     IO-bound thread pile-up
+
+precedents (2):
+
+ 1. CASE-1001  score 89%  (similarity 100%, coverage 100%)
+    shares cluster.row_lock_contention: new 87%, stored 87%
+    agrees on: mysql.concurrency.high, innodb.row_lock_contention.frequent, ...
+    summary: Row lock pile-up on orders table
+    resolution: Application retry loop held an open transaction on orders; added
+                an index on (customer_id, created_at) ...
+```
+
+Membership is fuzzy and many-to-many on purpose: the answer is the whole
+profile — 87% of one cluster, 60% of another — not its argmax.
+
+### Three numbers per cluster
+
+- **membership** — how well the shape fits, via a t-norm over the members, so a
+  cluster is at most as strong as its weakest required part.
+- **support** — the share of member weight that could be evaluated at all.
+- **confidence** — support × the confidence of the classifiers behind it. A
+  cluster resting on classifiers that did not apply can score a high degree on
+  thin evidence, and `-min-confidence` rejects those.
+
+A member that was never evaluated is **not a zero**: it leaves the aggregate
+and counts against support, and if it was `required` the cluster is vetoed with
+a reason. Same invariant as the storage layer — no conclusion from evidence
+nobody collected.
+
+### Ranking precedents
+
+Stored tickets are ranked by how strongly they share the matched clusters,
+weighted by how **distinctive** each shared cluster is in the corpus. A cluster
+every ticket belongs to cannot help choose between them — "all these hosts have
+THP enabled" is true and useless — so it is discounted like a stop word
+(`log((N+1)/(1+n))/log(N+1)`, floored at 0.1 because with few tickets the
+frequency estimate is noisy). Overall profile similarity breaks ties, computed
+as a cosine over the modifiers *both* collections decided, reported with its
+coverage.
+
+Each proposal comes with the modifiers it **agrees** and **differs** on, so it
+can be checked by eye rather than trusted.
+
+### Declining
+
+```
+No precedents proposed.
+the closest cluster reached 22%, below the 40% cut-off: this problem does not
+match a known shape well enough to propose precedents
+```
+
+A first-class outcome. Two curated clusters exist so it can be reached
+explicitly instead of by failing to match anything: `cluster.healthy` (nothing
+is wrong here; if the customer is unhappy the cause is somewhere this
+collection cannot see) and `cluster.insufficient_evidence` (forced collect,
+truncated window, just-restarted server, missing instrumentation — ask for a
+better capture). The reference collection scores 60% on the latter.
+
+### Discovering clusters from history
+
+```sh
+./ashx cluster -db cases.db -save clusters/discovered.json
+```
+
+Reports how well the curated clusters cover the stored history, then proposes
+new ones: k-medoids over cosine distance of the stored vectors, and for each
+group the modifiers most common inside it and least common outside. Medoids
+rather than means, so a cluster's centre is an actual ticket.
+
+The output is a **hypothesis**, tagged `discovered` and written with its
+provenance — method, member tickets, medoid — to be read, renamed, pruned and
+committed. With fewer than six stored runs it refuses rather than describing an
+artefact of the sample:
+
+```
+discovery: only 2 stored run(s): clustering needs at least 6 to say anything
+that is not an artefact of the sample. Import more tickets, or write the
+clusters by hand in clusters/*.json
+```
+
+### Recording how a ticket was solved
+
+A matched precedent is only useful if you can see what it turned out to be:
+
+```sh
+./ashx annotate -ticket CASE-1001 \
+  -summary "Row lock pile-up on orders table" \
+  -resolution "Application retry loop held an open transaction; added an index on (customer_id, created_at)."
+```
+
+Stored per ticket rather than per run, because the resolution outlives any
+re-scan. `match` prints it with each proposal, or says `(none recorded)`.
+
+## Stage #4: The Selected Tickets
+
+Stage #3 says *where* a new problem sits. Stage #4 decides whether that is
+enough to answer with, and on what evidence:
+
+```sh
+$ ./ashx select -dir /captures/incoming -db cases.db
+new problem: /captures/incoming
+corpus:      2 run(s), 2 ticket(s), 2 with a recorded resolution
+operators:   min / max   cut-offs: cluster 40%, ticket 50%, coverage 60%
+
+cluster profile (single_cluster):
+  [87% of cluster.row_lock_contention, 60% of cluster.insufficient_evidence,
+  50% of cluster.temp_table_pressure, 40% of cluster.thp_stall]
+  below the cut-off: 30% of cluster.disk_full, 30% of cluster.io_bound_pileup
+
+coverage of the new problem by the selected tickets: 100%
+  CLUSTER                        NEW  SELECTED  ACCOUNTED  BY
+  cluster.row_lock_contention    87%  87%       100%       CASE-1001
+  cluster.insufficient_evidence  60%  60%       100%       CASE-1001
+
+DECISION: ANSWERABLE WITH CAVEATS
+  ! collection quality: forced collection
+  ! only 1 precedent(s) selected, fewer than the 2 a well-supported reply wants
+
+The Selected Tickets (1):
+ 1. CASE-1001  relevance 100%
+    accounts for 100% of the new problem; 100% of this ticket is relevant here
+    shares cluster.row_lock_contention: new 87%, stored 87% (distinctiveness 0.37)
+    resolution: Application retry loop held an open transaction on orders; ...
+```
+
+The profile is printed in the design's own notation. Everything here is fuzzy
+set arithmetic over cluster space — the new problem and each stored ticket are
+both fuzzy sets, so the tools are t-norms, t-conorms and the inclusion measures
+built from them. Both operators are selectable (`-tnorm min|product|lukasiewicz`,
+`-tconorm max|probor|lukasiewicz`) because which pair is right is empirical.
+
+### Three numbers per precedent
+
+| number | question it answers |
+|---|---|
+| **relevance** | How much do the two cluster profiles overlap, in *both* directions, weighted by how distinctive each shared cluster is? |
+| **inclusion** | How much of the new problem does this ticket account for? |
+| **reverse inclusion** | How much of what this ticket was about is relevant here? |
+
+The asymmetry is the point. A ticket that covers the new problem *and three
+other problems* has inclusion 1.0 and reverse inclusion 0.33 — it is a weaker
+precedent than an exact match, and only the reverse direction says so.
+Relevance is the harmonic mean of the two, which is rank-equivalent to the
+weighted fuzzy Jaccard index (`J = F/(2-F)`) but reads on the same scale as the
+inclusions printed beside it.
+
+Both profiles are thresholded at the same cluster cut-off before they are
+compared. That matters more than it sounds: a collection has some weak
+membership in most of the 37 clusters, and on the reference collection that
+sub-cut-off tail sums to more mass than the clusters that actually describe the
+problem. Comparing a thresholded profile against an unthresholded one made a
+collection score barely half a match against *itself*.
+
+### The question stage #4 exists to ask
+
+Not "which ticket is closest" but **do the selected tickets, taken together,
+account for the new problem?** Cluster by cluster, the union (a t-conorm, so
+two tickets each partly matching one cluster do jointly cover more of it) is
+compared against the new problem's membership, weighted by how strongly the
+problem belongs there.
+
+A selection that misses the dominant cluster is not a weaker answer, it is the
+wrong one — so falling below `-require-coverage` is a decline, not a caveat.
+That gate is reachable independently of relevance: the distinctiveness
+weighting can make a ticket look highly relevant for sharing a *rare* cluster
+while the cluster the problem belongs to most strongly goes unaccounted for.
+
+### The cut-off cascade
+
+1. **cluster cut-off** (`-cutoff`, 0.4) — the design's figure; below it a
+   cluster is not part of the problem's shape.
+2. **cluster confidence** (`-min-confidence`) — rejects a high degree resting
+   on classifiers that barely applied.
+3. **ticket relevance** (`-ticket-cutoff`, 0.5).
+4. **coverage** (`-require-coverage`, 0.6).
+5. **enough precedents** (`-min-tickets`, 2) — a caveat rather than a refusal.
+
+Every rejection keeps its reason; `-rejected` lists the tickets that were
+considered and why each was passed over.
+
+### Three outcomes
+
+`answerable` / `answerable_with_caveats` / `declined`. Caveats are inherited
+from the collection itself as well as from the selection: if
+`incident.collection_quality` says the capture was forced by hand on a
+just-restarted server with the slow log off, that travels with the reply.
+
+```
+DECISION: DECLINED
+  I'm sorry Dave, I'm afraid I can't do that.
+  - the new problem matches 1 known shape(s), but no stored ticket reaches
+    50% relevance
+
+The analysis above is complete and worth attaching: what is missing is a
+basis for a reply, not the data. This one needs Organic Intelligence.
+```
+
+That last line is the design's own point: a decline still hands over a full
+analysis. What is missing is a precedent, not evidence.
+
+## Obvious actions
+
+Some findings need no precedent. A writable replica, an account without a
+password, the general log left on, a datadir at 99%, huge pages leaving a few
+gigabytes for everything else. Each one breaks a rule applied to every server,
+or has one remedy nobody would argue with. `actions/*.json` declares 52 of
+them: fuzzy expressions over the classifiers and cluster memberships, each
+with what to do, why, what it costs (online, restart, remount) and which
+measurements to quote. See [`actions/SCHEMA.md`](actions/SCHEMA.md).
+
+They are kept in two kinds. A **violation** is true of the configuration, not
+an explanation of today's problem. A **remedy** is one step from evidence in
+the collection. A stronger action can supersede a weaker one (THP stalling the
+host supersedes "THP is on"), so a reply doesn't say the same thing twice.
+
+Because they don't depend on the precedents, they're reported whatever stage
+#4 decides. `match` and `select` print them, the web interface has a tab for
+them, the brief carries them, the stage #5 instructions require every one in
+the reply, and the "Sorry Dave" decline still lists them:
+
+```
+$ ./ashx solve -dir am-icnlnkt-d002 -db cases.db
+decision: declined
+I'm sorry Dave, I'm afraid I can't do that.
+  ...
+None of that stops these from being worth doing. ...
+ 1. [high remedy] Huge pages leave too little ordinary memory, and the host has swapped
+    do:   Shrink vm.nr_hugepages and innodb_buffer_pool_size together, ...
+    cost: restart, and a sysctl change
+    seen: os.mem.non_huge_bytes = 7.29 GiB
+    seen: os.mem.swap_used_bytes.last = 4.01 GiB
+ 2. [medium violation] The general query log is on
+ ...
+```
+
+`ashx actions` lists the declared ones.
+
+### Profile shape
+
+`single_cluster`, `multi_cluster`, `diffuse` or `none`. Two strong memberships
+are a **normal** outcome, not a sign the clustering is wrong — the design says
+so explicitly, so `multi_cluster` carries no warning. `diffuse` (nothing above
+70%, several things above the cut-off) does get one: each precedent may explain
+only part of the problem.
+
+### Tests need a real collection
+
+The end-to-end suite runs against a pt-stalk directory, by default `notek/`.
+Without one **every end-to-end test skips, and a suite that skips prints `ok`
+exactly like one that passes** — so `ASH_TEST_COLLECTION` exists to point the
+suite at any collection you have. Assertions pinned to specific values in the
+default fixture stand aside when it is overridden, rather than failing.
+
+The distinction matters because the bugs that have actually occurred here were
+all invisible to hand-built fixtures: a weak membership tail across dozens of
+clusters, a classifier gated out on an idle server, a locale that writes
+`1,91` for `1.91`. At least one test has to run on real data.
+
+### Two ways a fuzzy composite goes wrong
+
+Both of these were found on real collections, and both are now rejected by
+`ashx validate`.
+
+**Negating one band excludes only that band.** `fnot({@cpu.usage.high})` reads
+as "CPU is not high", but at 95% CPU the `high` band is zero — the value has
+moved on to `saturated` — so the negation is satisfied and the composite
+asserts there is no CPU saturation. 28 expressions across the packs had this
+shape, which is why every `saturation.*.none` could fire alongside `severe`.
+The fix is `{@cpu.usage.high+}`: that band or any worse one, as a clamped sum
+over the group from that band upwards.
+
+**A hand-written `none` enumerates the evidence twice, and the two copies
+drift.** `saturation.locking` reported `none=1.00 severe=0.80` because `none`
+checked row-lock contention while `severe` also read the metadata-lock queue.
+`"complement": true` defines a modifier as `1 - max(its siblings)`, so it
+cannot contradict them; 32 modifiers were converted. A test asserts every
+complement and its strongest sibling sum to 1.
+
+### A cluster must not fire on its preconditions
+
+`weighted_min` has a trap: an unsatisfied member of weight `w` contributes
+`1-w`, so a cluster's floor — what it scores with only its required members
+satisfied — is `1 - max(supporting weight)`. A cluster whose strongest
+supporting member carries 0.6 therefore scores exactly 0.40 for free, which is
+the default cut-off.
+
+That is how `cluster.thp_stall` came to match every collection from a
+default-configured host: it required *THP being enabled* (true almost
+everywhere) and treated the symptoms as optional. Seven of the curated clusters
+had the same shape. `ashx validate` now computes each cluster's floor and
+refuses any that clears 0.40 unmarked:
+
+```
+cluster.thp_stall [core]: scores 0.40 on its required members alone, at or above
+the 0.40 cut-off: it will match whenever those hold, with no supporting
+evidence. Raise the strongest supporting weight above 0.60, add a second
+required member, or set "decisive": true if one fact really does settle it
+```
+
+`"decisive": true` is for the clusters where one fact genuinely settles it — an
+OOM kill, reported page corruption. For everything else the floor is a bug.
+
+## A ticket, end to end
+
+```sh
+# history: every past ticket's captures, archives or directories, several per ticket
+./ashx store -db cases.db CS0036004_node1.tar.gz CS0036004_node2.tar.gz CS0036004_node3.tar.gz
+./ashx annotate -db cases.db -ticket CS0036004 -resolution "..."
+
+# a new ticket: analyse, select precedents, draft a reply, and record it
+./ashx solve -db cases.db -tools CS0048820_db01.tar.gz CS0048820_db02.tar.gz
+```
+
+1. **Inputs.** A capture is a pt-stalk directory or an archive (`.tar.gz`, `.tgz`,
+   `.tar.bz2`, `.tar`, `.zip`), and a pt-summary / pt-mysql-summary capture counts
+   too. One archive may hold several captures. Archives are unpacked once per
+   content hash into the user cache (`-unpack-dir` moves it). Unpacking is
+   defensive: no member may land outside the destination, links and devices
+   are skipped, and size limits stop a decompression bomb.
+2. **Ticket identifiers** come from `-ticket`, else from the name:
+   `CS0036004_for-percona-collection-1.tar.gz` is `CS0036004`. They have to be
+   the real ticket numbers, because the model reads precedents by them.
+3. **Several captures per ticket.** Each capture is analysed and stored on its
+   own. A ticket's position in cluster space is their fuzzy union: each cluster
+   at its strongest in any capture. The union is taken over clusters, not
+   classifier degrees, so one node's CPU saturation and another's storage
+   latency never combine into a shape no capture showed. Classifier-level
+   similarity uses the best-matching pair of captures. Every shared cluster
+   names the capture it came from, on both sides.
+4. **The model's access is bounded.** With `-tools` the model gets the
+   configured ticket tool (`ticket.tool` in ash.json) and nothing else
+   (`-all-tools` adds the rest). That tool is wrapped so that it serves only
+   the new ticket and the precedents stage #4 selected, and refuses any other
+   ticket with an error that says what it may read. The brief names those
+   tickets, tells the model to read each precedent before using it, and the
+   instructions require every step drawn from a precedent to cite it. A
+   ticket is never its own precedent.
+5. **The ticket becomes history.** After the reply (or the decline) is
+   printed, `solve` stores the ticket's captures and records the brief, the
+   decision, the precedents and the reply (`-no-store` skips this). The Tickets
+   page shows them. Once `ashx annotate` records how the ticket was resolved,
+   it is a precedent with a resolution for the next one.
+
+## The web interface
+
+```sh
+./ashx serve -db cases.db                     # http://127.0.0.1:8347/
+./ashx serve -db cases.db -listen 127.0.0.1:9000 -dir /captures/CS0012345
+```
+
+The same five stages behind a browser, for one engineer on their own machine.
+It calls the functions the CLI calls and adds no logic of its own, so a figure
+on the page is the figure `ashx select` prints.
+
+**Analyse** takes a pt-stalk directory by path (typed, or picked with
+*Browse…*, which marks the directories that hold iteration files) and shows:
+
+| tab | stage | what it is |
+|---|---|---|
+| Clusters | #3 | symptom clusters against the cut-off, standing facts kept apart, each one opening to its member scores |
+| Selected tickets | #4 | the decision and its reasons, coverage per cluster, The Selected Tickets, and the ones considered and rejected |
+| Classifiers | #2 | every verdict with its degrees, evidence and statistics; a feature it reads opens as a chart of the captured series |
+| Reply | #5 | the ticket text and question, *Preview the brief* (`solve -show-prompt`), and *Draft reply* |
+
+Stages #1 to #3 take seconds per collection, so their result is kept in memory
+(the last six directories). Moving a cut-off or changing a t-norm re-runs only
+stage #4 and is immediate; *Re-read* reads the directory and the rule packs
+again, which is what to press after editing a rule. Nothing is written to the
+history database: a new problem is a question, not a record.
+
+*Draft reply* streams what is happening -- MCP connections, the ticket fetch,
+each tool call -- and ends in exactly one of a reply, ASH's own decline, the
+model's refusal, or an error. When stage #4 declined, no model is called unless
+*Ask anyway* is ticked, exactly as `solve -anyway`. MCP servers are started
+only when the request needs them: pasting the ticket text and leaving tools off
+needs none.
+
+**Tickets** shows the shape of every stored ticket: its position in cluster
+space, which is what stage #4 compares a new problem against. A heat map has
+one row per ticket and one column per cluster that some ticket reaches,
+symptoms and standing facts apart. A cell is blue in proportion to the
+membership when it is at or above the cut-off, and grey below it. Each row
+ends with the shape (`single_cluster`, `multi_cluster`, `diffuse` or `none`,
+as in stage #4). When a collection has been analysed, *Compare with* adds it as
+the top row, with each ticket's stage #4 relevance to it. Picking a ticket
+shows its metadata, summary and resolution, and its cluster memberships with
+the member scores behind them, as `ashx show` does. As there, memberships are
+recomputed from the stored vector with the cluster packs loaded now, and a
+ticket stored with older packs is marked *stale*. Only the latest run of each
+ticket is shown.
+
+**Rule catalogue** is `list`, `classifiers`, `clusters` and `describe` with the
+cross-references followed: which classifiers read a feature, which features and
+classifiers a classifier reads, which clusters name it.
+
+The frontend is three files in `cmd/ashx/web/`, embedded in the binary: no
+framework, no build step, no dependency.
+
+### Who can reach it
+
+The listener is bound to loopback. That is still reachable from any page open
+in the same browser, and this server reads directories by path and can spend
+API credit, so requests carrying another site's `Origin`, a `Host` that is not
+loopback, or a POST body that is not `application/json` are refused.
+
+There is no authentication. `-listen 0.0.0.0:8347` works and prints a warning,
+and it means anyone who can reach the port can browse this machine's
+directories and use the configured API keys. Do not do that on a shared
+network; a team deployment needs login and upload instead of local paths, and
+is a different piece of work.
+
+## Using ASH from Claude
+
+`ashx mcp-server` runs ASH as an MCP server on stdio. Claude Code, Claude
+Desktop or any other MCP host can then analyse a collection with Percona's
+rule packs, and the model on the host does stage #5 itself. No API key is
+needed on the ASH side, because nothing in it calls a model.
+
+```
+claude mcp add ash -- /path/to/ashx mcp-server -db /path/to/cases.db
+```
+
+For Claude Desktop, add the same command to `claude_desktop_config.json`:
+
+```json
+{"mcpServers": {"ash": {"command": "/path/to/ashx", "args": ["mcp-server", "-db", "/path/to/cases.db"]}}}
+```
+
+Use absolute paths. The host starts the server in a directory of its choosing,
+and relative paths for `-db` and for collections resolve against that
+directory. Rule packs come from `./features`, `./classifiers`, `./clusters`
+and `./actions` there if present, else from the binary. `-rules`,
+`-classifiers`, `-clusters` and `-actions` pin them.
+
+The server offers six read-only tools and one prompt:
+
+| | |
+|---|---|
+| `analyse_collection` | stages #1–#4 for a directory; returns the brief `ashx solve -show-prompt` would send, headed by the stage #4 decision |
+| `classifier_verdicts` | stage #2 labels and degrees, filtered by name |
+| `feature_series` | a feature selector's values, statistics and thinned series |
+| `search_rules`, `describe_rule` | the rule catalogue |
+| `find_collections` | which directories under a path look like pt-stalk captures |
+| prompt `diagnose` | ASH's stage #5 instructions, pointed at a directory (`/mcp__ash__diagnose` in Claude Code) |
+
+The decline still applies when the call comes from the other direction. When
+stage #4 declines, the first line of `analyse_collection`'s result says so and
+tells the model not to diagnose anyway, and the server's instructions say the
+same. `analyse_collection` returns its brief as text only. A host given
+structured content as well may show the model that instead, and a summary of
+the evidence is not the evidence.
+
+`ashx serve` offers the same tools over streamable HTTP at `/mcp`, with the
+same loopback and origin guard. Its analyses share the web page's cache.
+
+## Design notes
+
+**The host is read from `/proc` first, and across the boundary second.**
+`iostat` and `mpstat` exist only where sysstat is installed, and `dmesg` only
+where pt-stalk ran with privilege; the `/proc` captures (`procstat`,
+`diskstats`, `interrupts`, `meminfo`, `procvmstat`, `netstat_s`) are in every
+collection. `features/15-os-proc.json` rebuilds CPU shares, per-CPU idle and
+softirq (USER_HZ is fixed at 100, so a per-CPU jiffy rate *is* a percentage),
+block-device latency and utilisation, NIC-queue and IPI rates from them, and
+the CPU and I/O classifiers `coalesce()` the sysstat view with the `/proc` one.
+Then `classifiers/14-host.json` asks the questions neither side answers alone:
+whether the block layer carries the database's I/O at all (InnoDB bytes against
+block bytes; network receive against InnoDB reads), what read and fsync latency
+InnoDB itself experiences (Little's law over the pending counts, which works on
+NFS where nothing on the host does), how much RAM static huge pages leave for
+everything else, and whether memory pressure is in the window or only in the
+since-boot counters. When the database's storage is invisible to the block
+layer, `io.saturation` does not apply and block-device clusters are excluded,
+so an idle local disk can no longer stand in for the database's storage.
+`am-icnlnkt-d002` — NFSv3 datadir, 88% of RAM in huge pages, no sysstat — and
+`abcd` — local NVMe — pin it in `internal/cluster/host_test.go`.
+
+**Positional column indexes, on purpose.** `pt-stalk` runs whatever tools the
+customer's host has, under the customer's locale. The reference collection was
+taken on a `pl_PL` machine: `iostat` prints `1,91` for 1.91, `df`'s header is
+`System plików ... zamont. na`, `top` says `UŻYTK.` and `mpstat`'s average
+block is `Średnia:`. Rules therefore address columns by index — negative
+indexes count from the right, which is what makes the `df` rules work at all —
+and all number parsing goes through `internal/parse.Number`, which accepts
+comma decimals, grouped thousands, `kB`/`MiB`/`1,8T` suffixes and `0:01.77`
+clock durations. `internal/parse/num_test.go` pins that behaviour.
+
+**Counters stay counters.** `mysql.status.Queries` is the raw cumulative value,
+as captured. Its per-second rate is `mysql.status.Queries.slope` — a
+least-squares fit over the whole window — or `.diff` for the per-sample series.
+Storing rates instead would throw away the shape, and the shape is the evidence.
+
+**Samples are indexed, and timestamped where possible.** `/proc` captures carry
+pt-stalk's `TS <epoch>` markers, so those series have real times; `mpstat` rows
+carry a wall clock; `iostat` and `vmstat` carry neither, so their samples are
+positional. Reducers use timestamps when they exist and the collection interval
+otherwise, and correlations align two series on the sample index. Both
+iterations in a directory are concatenated into one series with a monotonic
+index.
+
+**Missing is a value, never zero.** Every unextractable feature reports
+`missing` plus a reason. On `notek/` the 65 absences are all real: `wsrep_*` on
+a node whose provider is `none`, replica status on a server that is not a
+replica, `Slave_running` on 8.4 where the variable no longer exists,
+`os.io_scheduler{dm-0}` because pt-summary printed `UNREADABLE`. Stage #4 needs
+that distinction to be able to say "I'm sorry Dave"; folding absence into zero
+would manufacture evidence.
+
+**Expressions are the knowledge layer.** The `derived` pack is 109 rules that
+are each one line of arithmetic over other features:
+
+```json
+{ "name": "mysql.innodb.bp_miss_ratio", "type": "numeric",
+  "source": { "kind": "expr",
+    "expr": "{mysql.status.Innodb_buffer_pool_reads.slope} / max(0.001, {mysql.status.Innodb_buffer_pool_read_requests.slope})" } }
+
+{ "name": "ash.corr_iowait_threads_running", "type": "numeric",
+  "source": { "kind": "expr",
+    "expr": "corr({os.cpu.iowait_pct}, {mysql.status.Threads_running})" } }
+```
+
+That is where "derivatives, ratios, correlations, anomalies, averages" from the
+design document live. Adding a piece of condensed knowledge means adding a line
+of JSON, and `ashx validate` will tell you if it references a feature that does
+not exist.
+
+## Extending
+
+Add a rule to the right pack in `features/`, or a classifier to one in
+`classifiers/`, then:
+
+```sh
+./ashx validate -dir notek
+./ashx extract  -dir notek -select 'your.new.feature' -stats
+./ashx classify -dir notek -select 'your.new.classifier' -evidence
+./ashx match    -dir notek -db cases.db
+./ashx select   -dir notek -db cases.db -rejected
+```
+
+`ashx validate` lints all four layers: unknown source kinds, uncompilable
+regexes (including Perl syntax RE2 does not support), expressions naming
+features or classifiers that do not exist, algorithms given modifiers they do
+not produce, bands that are not monotonic, and clusters naming modifiers no
+classifier can produce.
+
+Read `features/SCHEMA.md` for the nine source kinds,
+`classifiers/SCHEMA.md` for the five group types and ten algorithms, and
+`clusters/SCHEMA.md` for the aggregates and the matching arithmetic, and
+`actions/SCHEMA.md` for obvious actions. If a new
+source needs a shape none of them can express, add a kind in
+`internal/extract/kinds.go` and register it in `internal/extract/validate.go`;
+a new algorithm goes in `internal/classify/algo.go` and its modifier list in
+`internal/classify/validate.go`.
+
+## Layout
+
+```
+features/            stage #1 rules: 16 JSON packs + SCHEMA.md
+classifiers/         stage #2 classifiers: 14 JSON packs + SCHEMA.md
+clusters/            stage #3 clusters: 4 curated packs + SCHEMA.md
+actions/             obvious actions: 2 JSON packs + SCHEMA.md
+cmd/ashx/            CLI
+cmd/ashx/web/        the web interface: index.html, app.js, style.css (embedded)
+cmd/ashx/mcpserver.go  ASH as an MCP server (ashx mcp-server, and /mcp)
+internal/feature/    the five feature types, the rule schema, the registry
+internal/parse/      locale-tolerant scanners: numbers, TS blocks, box tables,
+                     \G records, pt-summary sections
+internal/extract/    the collection index and the nine extractor kinds
+internal/derive/     series statistics, the accessors, the expression language
+internal/classify/   the classifier model, the ten algorithms, the evaluator
+internal/store/      the SQLite schema and the run/feature/classifier writer
+internal/cluster/    cluster membership and k-medoids discovery
+internal/selection/  stage #4: fuzzy set selection, coverage, the decision
+internal/action/     obvious actions: evaluation, supersession, validation
+notek/               reference pt-stalk collection used by the tests
+```
+
+## Known limits
+
+* The web interface shows a reply when it is complete, not as it is written:
+  the `llm` clients return a whole conversation, and streaming tokens would
+  mean changing that interface for both providers.
+* `iostat` column indexes assume the sysstat 12+ extended layout. `%util` is
+  read from the last column and survives every version; the rest would need a
+  second rule set for the pre-12 layout.
+* Values above 2^53 lose precision (`wsrep_cluster_conf_id` when disconnected);
+  everything is a `float64`.
+* `df` and `lsof` rules assume mount points and paths without spaces.
+* Rate guards in the derived *features* are written `max(0.001, x)`, so a ratio
+  whose denominator is genuinely zero comes back as a very large number rather
+  than as missing. The classifiers that read those ratios carry an
+  `applies_when` gate for exactly this reason; a new one should too.
+* `shape` and `imbalance` are scale-free by construction, so they will describe
+  the shape of a metric that is negligible in absolute terms (iowait
+  "fluctuating" between 0.0% and 0.3%). Read them next to the level group,
+  which is why every classifier that has a shape group also has one.
+* The two pt-stalk iterations in a directory are concatenated into one series,
+  so a change between them can read as a `step`. That is usually real, but it
+  is a 30-second gap and not a continuous observation.

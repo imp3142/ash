@@ -323,7 +323,7 @@
     {
       "name": "saturation.storage",
       "title": "IO Saturation",
-      "doc": "Composite: is storage the constraint? Wraps io.saturation and adds the two MySQL-side views -- InnoDB's own pending I/O and the buffer pool's inability to find a free page -- so that a device which looks fine to the host but not to InnoDB is still caught.",
+      "doc": "Composite: is storage the constraint? Wraps io.saturation and adds the MySQL-side views -- InnoDB's own pending I/O, the buffer pool's inability to find a free page, and the read latency InnoDB experiences (Little's law over pending reads) -- so that a device which looks fine to the host but not to InnoDB is still caught, and storage the host cannot see at all (NFS, where io.saturation does not apply) is still judged. Pending I/O alone is not saturation: a few reads in flight at a thousand reads a second and sub-millisecond latency is throughput, so it only counts when the observed latency is not good.",
       "tags": [
         "saturation",
         "io",
@@ -336,11 +336,11 @@
           "modifiers": [
             {
               "name": "severe",
-              "when": "probor({@io.saturation.severe}, min({@innodb.io_pressure.severe}, {@io.write_latency.poor}), {@innodb.buffer_pool_pressure.heavily_waiting})"
+              "when": "probor({@io.saturation.severe}, min({@innodb.io_pressure.severe}, {@io.write_latency.poor+}), {@innodb.buffer_pool_pressure.heavily_waiting}, min({@innodb.observed_io_latency.severe}, {@innodb.storage_dependence.heavy+}))"
             },
             {
               "name": "moderate",
-              "when": "probor({@io.saturation.moderate}, {@innodb.io_pressure.some}, {@innodb.flush_backlog.severe})"
+              "when": "probor({@io.saturation.moderate}, min({@innodb.io_pressure.some+}, coalesce(max(ramp({mysql.innodb.read_latency_ms_est}, 1.5, 2.5), {mysql.innodb.physical_reads_per_s} < 20), 1)), {@innodb.flush_backlog.severe}, min({@innodb.observed_io_latency.poor+}, {@innodb.storage_dependence.heavy+}), {@innodb.observed_fsync_latency.very_slow})"
             },
             {
               "name": "mild",

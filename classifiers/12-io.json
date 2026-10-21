@@ -129,7 +129,7 @@
         "io",
         "latency"
       ],
-      "metric": "emax({os.disk.read_await_ms})",
+      "metric": "coalesce(emax({os.disk.read_await_ms}), {os.disk.block_read_await_ms})",
       "unit": "ms",
       "groups": [
         {
@@ -218,7 +218,7 @@
         "io",
         "latency"
       ],
-      "metric": "emax({os.disk.write_await_ms})",
+      "metric": "coalesce(emax({os.disk.write_await_ms}), {os.disk.block_write_await_ms})",
       "unit": "ms",
       "groups": [
         {
@@ -380,12 +380,12 @@
     {
       "name": "io.queue_depth",
       "title": "IO Queue Depth",
-      "doc": "Deepest average queue on any device (iostat aqu-sz). A queue means requests are waiting for the device rather than for the kernel, which is the definition of storage saturation on a single-queue device.",
+      "doc": "Deepest average queue on any device (iostat aqu-sz). A queue means requests are waiting for the device rather than for the kernel, which is the definition of storage saturation on a single-queue device. Deliberately not normalised: no collection says how many requests a device can serve at once, and an array or NVMe drive is built to run deep. That is why nothing reads this alone -- io.saturation only counts a deep queue together with poor or severe latency, so a deep, fast queue on large storage is not called saturated.",
       "tags": [
         "io",
         "saturation"
       ],
-      "metric": "emax({os.disk.queue_len})",
+      "metric": "coalesce(emax({os.disk.queue_len}), {os.disk.busiest_queue_depth})",
       "unit": "requests",
       "groups": [
         {
@@ -463,7 +463,7 @@
         "io",
         "saturation"
       ],
-      "metric": "emax({os.disk.util_pct})",
+      "metric": "coalesce(emax({os.disk.util_pct}), {os.disk.busiest_util_pct})",
       "unit": "percent",
       "groups": [
         {
@@ -541,7 +541,7 @@
         "io",
         "throughput"
       ],
-      "metric": "emax({os.disk.reads_per_s}) + emax({os.disk.writes_per_s})",
+      "metric": "coalesce(emax({os.disk.reads_per_s}) + emax({os.disk.writes_per_s}), {os.disk.block_iops})",
       "unit": "IO/s",
       "groups": [
         {
@@ -631,13 +631,13 @@
     {
       "name": "io.blocked_processes",
       "title": "Blocked Processes",
-      "doc": "Processes in uninterruptible sleep, from /proc/stat. Unlike iowait this is a count, not a share of time, and it is the least ambiguous host-level signal that storage is the constraint.",
+      "doc": "Processes in uninterruptible sleep, from /proc/stat. Unlike iowait this is a count, not a share of time, and it is the least ambiguous host-level signal that storage is the constraint. Normalised by CPU count ({os.cpu.scale_count}): the threads that produce it scale with cores, so the same count is a pile-up on a small host and background noise on a large one. The bands match the old absolute thresholds on an 8-CPU host.",
       "tags": [
         "io",
         "saturation"
       ],
-      "metric": "{os.sched.procs_blocked}",
-      "unit": "procs",
+      "metric": "{os.sched.procs_blocked} / {os.cpu.scale_count}",
+      "unit": "procs per cpu",
       "groups": [
         {
           "name": "level",
@@ -645,24 +645,24 @@
             {
               "name": "none",
               "down": [
-                0.2,
-                1
+                0.025,
+                0.125
               ]
             },
             {
               "name": "few",
               "band": [
-                0.2,
-                1,
-                4,
-                8
+                0.025,
+                0.125,
+                0.5,
+                1
               ]
             },
             {
               "name": "many",
               "up": [
-                4,
-                16
+                0.5,
+                2
               ]
             }
           ]
@@ -734,7 +734,7 @@
         "latency",
         "anomaly"
       ],
-      "metric": "emax({os.disk.write_await_ms})",
+      "metric": "coalesce(emax({os.disk.write_await_ms}), {os.disk.block_write_await_ms})",
       "unit": "ms",
       "groups": [
         {
@@ -986,7 +986,7 @@
         "inventory",
         "risk"
       ],
-      "metric": "fnot({os.nfs.absent})",
+      "metric": "coalesce({os.fs.network_mounts.max} > 0, fnot({os.nfs.absent}))",
       "groups": [
         {
           "name": "state",
@@ -1007,7 +1007,8 @@
     {
       "name": "io.saturation",
       "title": "IO Saturation",
-      "doc": "Composite: is storage the constraint? Latency is weighed with queueing and with blocked processes, because each alone is ambiguous -- %util lies on NVMe, latency alone cannot tell a slow device from a deep queue, and blocked processes can be caused by something other than the database's own volume.",
+      "doc": "Composite: is storage the constraint? Latency is weighed with queueing and with blocked processes, because each alone is ambiguous -- %util lies on NVMe, latency alone cannot tell a slow device from a deep queue, and blocked processes can be caused by something other than the database's own volume. Not applicable when the database's I/O does not reach the block layer (io.storage_visibility): idle local disks then say nothing about the database's storage, and saturation.storage reads InnoDB's side instead. Every band it reads is written \"this band or worse\" ({@x.band+}): reading a single band let a worse value fall through, so pegged utilisation, a very deep queue or many blocked processes counted for less than their milder neighbours.",
+      "applies_when": "coalesce(({mysql.innodb.io_bytes_per_s} < 1048576) || ({os.storage.block_coverage} >= 0.2), 1)",
       "tags": [
         "io",
         "saturation",
@@ -1020,11 +1021,11 @@
           "modifiers": [
             {
               "name": "severe",
-              "when": "probor(min({@io.write_latency.severe}, {@io.queue_depth.deep}), min({@io.read_latency.severe}, {@io.queue_depth.deep}), min({@io.blocked_processes.many}, {@cpu.iowait.high}))"
+              "when": "probor(min({@io.write_latency.severe}, {@io.queue_depth.deep+}), min({@io.read_latency.severe}, {@io.queue_depth.deep+}), min({@io.blocked_processes.many}, {@cpu.iowait.high+}))"
             },
             {
               "name": "moderate",
-              "when": "probor(min({@io.write_latency.poor}, probor({@io.queue_depth.shallow}, {@io.utilization.busy})), min({@io.read_latency.poor}, {@io.utilization.busy}), min({@cpu.iowait.elevated}, {@io.blocked_processes.few}))"
+              "when": "probor(min({@io.write_latency.poor+}, probor({@io.queue_depth.shallow+}, {@io.utilization.busy+})), min({@io.read_latency.poor+}, {@io.utilization.busy+}), min({@cpu.iowait.elevated+}, {@io.blocked_processes.few+}))"
             },
             {
               "name": "mild",

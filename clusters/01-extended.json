@@ -1066,6 +1066,14 @@
           ],
           "weight": 0.4
         }
+      ],
+      "excludes": [
+        {
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "weight": 0.8,
+          "doc": "The database's I/O does not reach the block devices this shape is read from, so they cannot explain its symptoms."
+        }
       ]
     },
     {
@@ -1106,6 +1114,14 @@
             "pile_up"
           ],
           "weight": 0.4
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "weight": 0.8,
+          "doc": "The database's I/O does not reach the block devices this shape is read from, so they cannot explain its symptoms."
         }
       ]
     },

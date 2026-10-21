@@ -412,14 +412,14 @@
     {
       "name": "innodb.pool_instance_balance",
       "title": "Buffer Pool Instance Balance",
-      "doc": "Spread of free pages across buffer pool instances. Pages are hashed to an instance, so one exhausted instance stalls the threads that hash to it while the total still looks healthy -- and the totals are all the status counters give you.",
+      "doc": "Spread of free pages across buffer pool instances. Pages are hashed to an instance, so one exhausted instance stalls the threads that hash to it while the total still looks healthy -- and the totals are all the status counters give you. The scarcest instance is measured against innodb_lru_scan_depth, the free-page target the page cleaner keeps per instance: below it the cleaner is behind, at or above it the instance is fine whatever its size. A raw page count could never call a small pool comfortable.",
       "tags": [
         "innodb",
         "buffer_pool",
         "imbalance"
       ],
-      "metric": "{mysql.innodb.per_pool_free_buffers}",
-      "unit": "pages",
+      "metric": "{mysql.innodb.per_pool_free_buffers} / max(1, {mysql.var.innodb_lru_scan_depth})",
+      "unit": "share of the free-list target",
       "applies_when": "{mysql.innodb.buffer_pool_instances_reported} > 1",
       "groups": [
         {
@@ -430,24 +430,24 @@
               "name": "exhausted",
               "doc": "Some instance is out of free pages while others may not be.",
               "down": [
-                50,
-                500
+                0.05,
+                0.25
               ]
             },
             {
               "name": "low",
               "band": [
-                50,
-                500,
-                5000,
-                20000
+                0.05,
+                0.25,
+                0.75,
+                1
               ]
             },
             {
               "name": "comfortable",
               "up": [
-                5000,
-                50000
+                0.75,
+                1
               ]
             }
           ]
@@ -522,14 +522,14 @@
     {
       "name": "innodb.redo_durability_lag",
       "title": "Redo Flush Lag",
-      "doc": "Redo generated but not yet on disk (Percona Server). At innodb_flush_log_at_trx_commit=2 this is exactly what an operating-system crash would lose, and it is also how far behind the log writer is running.",
+      "doc": "Redo generated but not yet on disk (Percona Server). At innodb_flush_log_at_trx_commit=2 this is exactly what an operating-system crash would lose, and it is also how far behind the log writer is running. Measured in log buffers (innodb_log_buffer_size) rather than bytes: the same lag is a rounding error behind a 256 MiB buffer and a full buffer behind a 1 MiB one. The bands match the old byte thresholds at the 16 MiB default.",
       "tags": [
         "innodb",
         "redo",
         "durability"
       ],
-      "metric": "{mysql.innodb.lsn_flush_lag_bytes}",
-      "unit": "bytes",
+      "metric": "{mysql.innodb.lsn_flush_lag_bytes} / max(1, {mysql.var.innodb_log_buffer_size})",
+      "unit": "log buffers",
       "applies_when": "defined({mysql.status.Innodb_lsn_flushed})",
       "groups": [
         {
@@ -539,24 +539,24 @@
             {
               "name": "negligible",
               "down": [
-                65536,
-                1048576
+                0.004,
+                0.06
               ]
             },
             {
               "name": "noticeable",
               "band": [
-                65536,
-                1048576,
-                16777216,
-                67108864
+                0.004,
+                0.06,
+                1,
+                4
               ]
             },
             {
               "name": "large",
               "up": [
-                16777216,
-                134217728
+                1,
+                8
               ]
             }
           ]
@@ -1003,12 +1003,12 @@
           "modifiers": [
             {
               "name": "shallow",
-              "when": "ramp(4 - {os.disk.avg_queue_depth}, 0, 3)"
+              "when": "ramp(4 - {os.disk.busiest_queue_depth}, 0, 3)"
             },
             {
               "name": "deep",
               "doc": "Many requests in flight: latency is queueing, and the answer is less concurrency.",
-              "when": "ramp({os.disk.avg_queue_depth}, 4, 32)"
+              "when": "ramp({os.disk.busiest_queue_depth}, 4, 32)"
             }
           ]
         }

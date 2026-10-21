@@ -1825,7 +1825,7 @@
       ],
       "source": {
         "kind": "expr",
-        "expr": "{os.proc.mysqld_rss_kib} * 1024 - {mysql.var.innodb_buffer_pool_size}"
+        "expr": "max(0, {os.proc.mysqld_resident_kib} * 1024 - max(0, {mysql.var.innodb_buffer_pool_size} - nz({os.proc.mysqld_hugetlb_kib}) * 1024))"
       }
     },
     {
@@ -1841,7 +1841,7 @@
       ],
       "source": {
         "kind": "expr",
-        "expr": "100 * {os.proc.mysqld_rss_kib} * 1024 / max(1, {os.mem.total_bytes.last})"
+        "expr": "100 * ({os.proc.mysqld_resident_kib} + nz({os.proc.mysqld_hugetlb_kib})) * 1024 / max(1, {os.mem.total_bytes.last})"
       }
     },
     {

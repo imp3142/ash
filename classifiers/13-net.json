@@ -237,13 +237,13 @@
     {
       "name": "net.client_connection_rate",
       "title": "Client Connection Rate",
-      "doc": "Passive opens per second as the kernel sees them, next to what MySQL counted. A gap between the two means connections were dropped before MySQL accepted them.",
+      "doc": "Passive opens per second as the kernel sees them, next to what MySQL counted. A gap between the two means connections were dropped before MySQL accepted them. Normalised by CPU count ({os.cpu.scale_count}): what a new connection costs -- a thread, authentication, a possible DNS lookup -- is paid in CPU time, so a rate that saturates a small host is routine on a large one. The bands match the old absolute thresholds on an 8-CPU host.",
       "tags": [
         "net",
         "connections"
       ],
-      "metric": "{os.net.passive_opens.slope}",
-      "unit": "connections/s",
+      "metric": "{os.net.passive_opens.slope} / {os.cpu.scale_count}",
+      "unit": "connections/s per cpu",
       "groups": [
         {
           "name": "level",
@@ -251,33 +251,33 @@
             {
               "name": "negligible",
               "down": [
-                1,
-                5
+                0.125,
+                0.6
               ]
             },
             {
               "name": "low",
               "band": [
-                1,
-                5,
-                50,
-                150
+                0.125,
+                0.6,
+                6,
+                19
               ]
             },
             {
               "name": "high",
               "band": [
-                50,
-                150,
-                500,
-                1500
+                6,
+                19,
+                62,
+                190
               ]
             },
             {
               "name": "extreme",
               "up": [
-                500,
-                2000
+                62,
+                250
               ]
             }
           ]

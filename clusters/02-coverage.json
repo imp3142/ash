@@ -74,8 +74,8 @@
           "weight": 0.8
         },
         {
-          "classifier": "mysql.concurrency_absolute",
-          "modifier": "very_high",
+          "classifier": "mysql.concurrency",
+          "modifier": "pile_up",
           "weight": 0.6
         },
         {
@@ -121,6 +121,15 @@
             "thrashing"
           ],
           "weight": 0.4
+        },
+        {
+          "classifier": "cpu.softirq_load",
+          "modifier": "heavy",
+          "or": [
+            "dominant"
+          ],
+          "weight": 0.5,
+          "doc": "Interrupt work that continues in softirq context: packet and block-completion processing."
         }
       ]
     },
@@ -211,6 +220,14 @@
             "kernel_default"
           ],
           "weight": 0.4
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "memory.huge_page_fit",
+          "modifier": "pool_in_huge_pages",
+          "weight": 0.5,
+          "doc": "A buffer pool in static huge pages cannot be swapped; what is in swap is mysqld's other memory, which cluster.hugepage_memory_squeeze describes."
         }
       ]
     },
@@ -407,6 +424,14 @@
           "modifier": "heavy",
           "weight": 0.5
         }
+      ],
+      "excludes": [
+        {
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "weight": 0.8,
+          "doc": "The database's I/O does not reach the block devices this shape is read from, so they cannot explain its symptoms."
+        }
       ]
     },
     {
@@ -455,6 +480,14 @@
           ],
           "weight": 0.2
         }
+      ],
+      "excludes": [
+        {
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "weight": 0.8,
+          "doc": "The database's I/O does not reach the block devices this shape is read from, so they cannot explain its symptoms."
+        }
       ]
     },
     {
@@ -498,12 +531,20 @@
           ],
           "weight": 0.3
         }
+      ],
+      "excludes": [
+        {
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "weight": 0.8,
+          "doc": "The database's I/O does not reach the block devices this shape is read from, so they cannot explain its symptoms."
+        }
       ]
     },
     {
       "name": "cluster.datadir_on_nfs",
       "title": "Data directory on network storage",
-      "doc": "InnoDB is running on NFS. Locking and fsync semantics are not what InnoDB assumes, latency is an order of magnitude worse than local storage, and a network interruption looks to the database like a disk that has stopped answering. This is a supported-configuration question before it is a performance one.",
+      "doc": "InnoDB is running on network storage. Locking and fsync semantics are not what InnoDB assumes, every page read and every fsync is a round trip to the filer, and a network interruption looks to the database like a disk that has stopped answering. The host's block-device statistics cannot see any of it -- iostat is idle and iowait is zero however long threads wait -- so storage latency has to be read from InnoDB's side. Established from evidence rather than from mount points: network filesystems mounted, InnoDB's I/O not reaching the block layer, and network receive accounting for InnoDB's reads. A backup target on NFS alone does not qualify. This is a supported-configuration question before it is a performance one; how slow the storage is right now is cluster.network_storage_latency.",
       "kind": "context",
       "tags": [
         "io",
@@ -512,34 +553,20 @@
       ],
       "members": [
         {
-          "classifier": "io.nfs_storage",
-          "modifier": "present",
+          "classifier": "io.datadir_location",
+          "modifier": "network_storage",
+          "or": [
+            "network_storage_suspected"
+          ],
           "weight": 1.0,
-          "required": true
+          "required": true,
+          "doc": "InnoDB's reads arrive over the network and do not reach a block device."
         },
         {
-          "classifier": "io.write_latency",
-          "modifier": "poor",
-          "or": [
-            "severe"
-          ],
-          "weight": 0.8
-        },
-        {
-          "classifier": "io.flush_latency",
-          "modifier": "slow",
-          "or": [
-            "very_slow"
-          ],
-          "weight": 0.6
-        },
-        {
-          "classifier": "io.read_latency",
-          "modifier": "poor",
-          "or": [
-            "severe"
-          ],
-          "weight": 0.4
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "weight": 0.6,
+          "doc": "Host storage tools cannot see the database's I/O."
         }
       ],
       "decisive": true
@@ -582,6 +609,14 @@
             "moderate"
           ],
           "weight": 0.5
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "weight": 0.8,
+          "doc": "The database's I/O does not reach the block devices this shape is read from, so they cannot explain its symptoms."
         }
       ]
     },
@@ -743,6 +778,14 @@
             "severe"
           ],
           "weight": 0.4
+        }
+      ],
+      "excludes": [
+        {
+          "classifier": "io.storage_visibility",
+          "modifier": "invisible",
+          "weight": 0.8,
+          "doc": "The database's I/O does not reach the block devices this shape is read from, so they cannot explain its symptoms."
         }
       ]
     },
@@ -1415,8 +1458,8 @@
           "weight": 0.7
         },
         {
-          "classifier": "mysql.concurrency_absolute",
-          "modifier": "very_high",
+          "classifier": "mysql.concurrency",
+          "modifier": "pile_up",
           "weight": 0.6
         },
         {

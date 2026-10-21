@@ -480,6 +480,11 @@
               "when": "probor({@config.observability.performance_schema_off}, {@config.observability.slow_log_off})"
             },
             {
+              "name": "host_view_incomplete",
+              "doc": "The host side of the collection is partly blind: the database's storage is not on a block device and no NFS statistics exist, or sysstat and the kernel log are both missing.",
+              "when": "probor({@incident.host_coverage.storage_unobserved}, min({@incident.host_coverage.sysstat_missing}, {@incident.host_coverage.kernel_log_missing}))"
+            },
+            {
               "name": "good",
               "when": "min(fnot({collection.triggered_immediately}), fnot({collection.collect_errors}), fnot({@mysql.uptime.just_started+}))"
             }

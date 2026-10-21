@@ -1,0 +1,537 @@
+// Package derive implements the layer above raw extraction: the statistical
+// accessors every time-series feature exposes for free (A.avg, A.min, A.max,
+// A.slope, ...) and the expression language used by the computed rules
+// (ratios, derivatives, correlations -- ASH's "condensed knowledge").
+package derive
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+
+	"ash/internal/feature"
+)
+
+// Accessors are the reducers available as a "." suffix on any time-series
+// feature, plus every "pNN" percentile. Declaring a feature as a time-series
+// therefore declares ~20 numeric features with it.
+var Accessors = []string{
+	"avg", "mean", "min", "min_value", "max", "max_value", "first", "last",
+	"sum", "count", "n", "median", "stddev", "variance", "range", "cv",
+	"delta", "rate", "slope", "d_max", "d_min", "nonzero_ratio", "zero_ratio",
+	"span_s", "integral", "p50", "p90", "p95", "p99",
+	// series-valued accessors
+	"diff", "per_s",
+}
+
+// IsAccessor reports whether s names a reducer (pNN is accepted for any NN).
+func IsAccessor(s string) bool {
+	for _, a := range Accessors {
+		if a == s {
+			return true
+		}
+	}
+	if len(s) > 1 && (s[0] == 'p' || s[0] == 'P') {
+		if q, err := strconv.ParseFloat(s[1:], 64); err == nil && q >= 0 && q <= 100 {
+			return true
+		}
+	}
+	return false
+}
+
+// AccessorUnit adjusts the unit string for accessors that change dimension.
+func AccessorUnit(unit, acc string) string {
+	switch acc {
+	case "count", "n":
+		return "samples"
+	case "slope", "rate":
+		if unit == "" {
+			return "per_s"
+		}
+		return unit + "/s"
+	case "span_s":
+		return "s"
+	case "cv", "nonzero_ratio", "zero_ratio":
+		return "ratio"
+	case "integral":
+		if unit == "" {
+			return "s"
+		}
+		return unit + "*s"
+	}
+	return unit
+}
+
+// Apply reduces a time-series with one accessor. interval is the collection's
+// sampling interval, used when the source carries no timestamps.
+func Apply(pts []feature.Point, acc string, interval float64) (float64, error) {
+	if len(pts) == 0 {
+		return 0, fmt.Errorf("empty series")
+	}
+	vals := make([]float64, len(pts))
+	for i, p := range pts {
+		vals[i] = p.V
+	}
+	switch strings.ToLower(acc) {
+	case "avg", "mean":
+		return mean(vals), nil
+	case "min", "min_value":
+		return minOf(vals), nil
+	case "max", "max_value":
+		return maxOf(vals), nil
+	case "first":
+		return vals[0], nil
+	case "last":
+		return vals[len(vals)-1], nil
+	case "sum":
+		return sum(vals), nil
+	case "count", "n":
+		return float64(len(vals)), nil
+	case "median":
+		return percentile(vals, 50), nil
+	case "stddev":
+		return math.Sqrt(variance(vals)), nil
+	case "variance":
+		return variance(vals), nil
+	case "range":
+		return maxOf(vals) - minOf(vals), nil
+	case "cv":
+		m := mean(vals)
+		if m == 0 {
+			return 0, nil
+		}
+		return math.Sqrt(variance(vals)) / math.Abs(m), nil
+	case "delta":
+		return vals[len(vals)-1] - vals[0], nil
+	case "rate":
+		d := Span(pts, interval)
+		if d <= 0 {
+			return 0, fmt.Errorf("zero time span")
+		}
+		return (vals[len(vals)-1] - vals[0]) / d, nil
+	case "slope":
+		return slope(pts, interval), nil
+	case "d_max":
+		return diffExtreme(vals, true), nil
+	case "d_min":
+		return diffExtreme(vals, false), nil
+	case "nonzero_ratio":
+		n := 0
+		for _, v := range vals {
+			if v != 0 {
+				n++
+			}
+		}
+		return float64(n) / float64(len(vals)), nil
+	case "zero_ratio":
+		n := 0
+		for _, v := range vals {
+			if v == 0 {
+				n++
+			}
+		}
+		return float64(n) / float64(len(vals)), nil
+	case "span_s":
+		return Span(pts, interval), nil
+	case "integral":
+		step := interval
+		if step <= 0 {
+			step = 1
+		}
+		return sum(vals) * step, nil
+	}
+	if len(acc) > 1 && (acc[0] == 'p' || acc[0] == 'P') {
+		if q, err := strconv.ParseFloat(acc[1:], 64); err == nil {
+			return percentile(vals, q), nil
+		}
+	}
+	return 0, fmt.Errorf("unknown accessor %q", acc)
+}
+
+// Span is the wall-clock length of a series in seconds, from timestamps when
+// the source has them and from the sampling interval otherwise.
+func Span(pts []feature.Point, interval float64) float64 {
+	if len(pts) < 2 {
+		return 0
+	}
+	a, b := pts[0], pts[len(pts)-1]
+	if !a.T.IsZero() && !b.T.IsZero() && b.T.After(a.T) {
+		return b.T.Sub(a.T).Seconds()
+	}
+	if interval <= 0 {
+		interval = 1
+	}
+	return float64(b.I-a.I) * interval
+}
+
+// seconds returns each point's x coordinate in seconds relative to the first.
+func seconds(pts []feature.Point, interval float64) []float64 {
+	if interval <= 0 {
+		interval = 1
+	}
+	xs := make([]float64, len(pts))
+	useT := !pts[0].T.IsZero()
+	for i, p := range pts {
+		if useT && !p.T.IsZero() {
+			xs[i] = p.T.Sub(pts[0].T).Seconds()
+		} else {
+			xs[i] = float64(p.I-pts[0].I) * interval
+		}
+	}
+	return xs
+}
+
+// slope is the least-squares first derivative, per second: the "derivative of
+// series" from the ASH condensed-knowledge list.
+func slope(pts []feature.Point, interval float64) float64 {
+	if len(pts) < 2 {
+		return 0
+	}
+	xs := seconds(pts, interval)
+	var sx, sy, sxy, sxx float64
+	n := float64(len(pts))
+	for i, p := range pts {
+		sx += xs[i]
+		sy += p.V
+		sxy += xs[i] * p.V
+		sxx += xs[i] * xs[i]
+	}
+	den := n*sxx - sx*sx
+	if den == 0 {
+		return 0
+	}
+	return (n*sxy - sx*sy) / den
+}
+
+func diffExtreme(vals []float64, wantMax bool) float64 {
+	if len(vals) < 2 {
+		return 0
+	}
+	best := vals[1] - vals[0]
+	for i := 2; i < len(vals); i++ {
+		d := vals[i] - vals[i-1]
+		if (wantMax && d > best) || (!wantMax && d < best) {
+			best = d
+		}
+	}
+	return best
+}
+
+func mean(v []float64) float64 { return sum(v) / float64(len(v)) }
+
+func sum(v []float64) float64 {
+	t := 0.0
+	for _, x := range v {
+		t += x
+	}
+	return t
+}
+
+func minOf(v []float64) float64 {
+	m := math.Inf(1)
+	for _, x := range v {
+		m = math.Min(m, x)
+	}
+	return m
+}
+
+func maxOf(v []float64) float64 {
+	m := math.Inf(-1)
+	for _, x := range v {
+		m = math.Max(m, x)
+	}
+	return m
+}
+
+func variance(v []float64) float64 {
+	if len(v) < 2 {
+		return 0
+	}
+	m := mean(v)
+	t := 0.0
+	for _, x := range v {
+		t += (x - m) * (x - m)
+	}
+	return t / float64(len(v)-1)
+}
+
+func percentile(v []float64, q float64) float64 {
+	s := append([]float64(nil), v...)
+	sort.Float64s(s)
+	if len(s) == 1 {
+		return s[0]
+	}
+	pos := (q / 100) * float64(len(s)-1)
+	lo := int(math.Floor(pos))
+	hi := int(math.Ceil(pos))
+	if lo < 0 {
+		lo = 0
+	}
+	if hi >= len(s) {
+		hi = len(s) - 1
+	}
+	if lo == hi {
+		return s[lo]
+	}
+	frac := pos - float64(lo)
+	return s[lo]*(1-frac) + s[hi]*frac
+}
+
+// Corr is Pearson's r between two series, aligned on sample index.
+func Corr(a, b []feature.Point) (float64, error) {
+	xs, ys := align(a, b)
+	if len(xs) < 3 {
+		return 0, fmt.Errorf("need at least 3 aligned samples, have %d", len(xs))
+	}
+	mx, my := mean(xs), mean(ys)
+	var num, dx, dy float64
+	for i := range xs {
+		num += (xs[i] - mx) * (ys[i] - my)
+		dx += (xs[i] - mx) * (xs[i] - mx)
+		dy += (ys[i] - my) * (ys[i] - my)
+	}
+	if dx == 0 || dy == 0 {
+		return 0, fmt.Errorf("a series is constant")
+	}
+	return num / math.Sqrt(dx*dy), nil
+}
+
+// Cov is the sample covariance of two series.
+func Cov(a, b []feature.Point) (float64, error) {
+	xs, ys := align(a, b)
+	if len(xs) < 2 {
+		return 0, fmt.Errorf("need at least 2 aligned samples")
+	}
+	mx, my := mean(xs), mean(ys)
+	t := 0.0
+	for i := range xs {
+		t += (xs[i] - mx) * (ys[i] - my)
+	}
+	return t / float64(len(xs)-1), nil
+}
+
+func align(a, b []feature.Point) ([]float64, []float64) {
+	idx := make(map[int]float64, len(b))
+	for _, p := range b {
+		idx[p.I] = p.V
+	}
+	var xs, ys []float64
+	for _, p := range a {
+		if v, ok := idx[p.I]; ok {
+			xs = append(xs, p.V)
+			ys = append(ys, v)
+		}
+	}
+	if len(xs) == 0 && len(a) == len(b) {
+		// Sources with disjoint index bases (different files) still line up
+		// positionally when the sample counts match.
+		for i := range a {
+			xs = append(xs, a[i].V)
+			ys = append(ys, b[i].V)
+		}
+	}
+	return xs, ys
+}
+
+// Diff returns the per-sample first difference of a series, divided by the
+// elapsed seconds between samples: the rate of a raw counter.
+func Diff(pts []feature.Point, interval float64) []feature.Point {
+	if len(pts) < 2 {
+		return nil
+	}
+	xs := seconds(pts, interval)
+	out := make([]feature.Point, 0, len(pts)-1)
+	for i := 1; i < len(pts); i++ {
+		dt := xs[i] - xs[i-1]
+		if dt <= 0 {
+			dt = interval
+		}
+		if dt <= 0 {
+			dt = 1
+		}
+		out = append(out, feature.Point{I: pts[i].I, T: pts[i].T, V: (pts[i].V - pts[i-1].V) / dt})
+	}
+	return out
+}
+
+// Ramp is the standard fuzzy shoulder: membership 0 at a, 1 at b, linear in
+// between and clamped outside. Because it is defined by where it is 0 and
+// where it is 1 rather than by a direction, passing a > b gives a falling
+// shoulder -- 1 below b, 0 above a -- which is what "low" and "none" bands
+// need.
+func Ramp(x, a, b float64) float64 {
+	if a == b {
+		if x >= a {
+			return 1
+		}
+		return 0
+	}
+	t := (x - a) / (b - a)
+	switch {
+	case t <= 0:
+		return 0
+	case t >= 1:
+		return 1
+	}
+	return t
+}
+
+// Trapezoid is the classic fuzzy set membership: 0 below a, rising to 1 at b,
+// flat until c, falling to 0 at d.
+func Trapezoid(x, a, b, c, d float64) float64 {
+	switch {
+	case x < a || x > d:
+		return 0
+	case x >= b && x <= c:
+		return 1
+	case x < b:
+		return Ramp(x, a, b)
+	default:
+		return 1 - Ramp(x, c, d)
+	}
+}
+
+// TheilSen is a slope estimate robust to outliers: the median of the pairwise
+// slopes. A single spike cannot swing it the way least squares can.
+func TheilSen(pts []feature.Point, interval float64) float64 {
+	if len(pts) < 2 {
+		return 0
+	}
+	xs := seconds(pts, interval)
+	var slopes []float64
+	for i := 0; i < len(pts); i++ {
+		for j := i + 1; j < len(pts); j++ {
+			dx := xs[j] - xs[i]
+			if dx == 0 {
+				continue
+			}
+			slopes = append(slopes, (pts[j].V-pts[i].V)/dx)
+		}
+	}
+	if len(slopes) == 0 {
+		return 0
+	}
+	return percentile(slopes, 50)
+}
+
+// KendallTau is the Mann-Kendall trend statistic in [-1, 1]: the normalised
+// excess of increasing over decreasing sample pairs. It answers "is this going
+// somewhere" without assuming the movement is linear.
+func KendallTau(pts []feature.Point) float64 {
+	n := len(pts)
+	if n < 3 {
+		return 0
+	}
+	var s float64
+	for i := 0; i < n; i++ {
+		for j := i + 1; j < n; j++ {
+			switch {
+			case pts[j].V > pts[i].V:
+				s++
+			case pts[j].V < pts[i].V:
+				s--
+			}
+		}
+	}
+	return s / (float64(n) * float64(n-1) / 2)
+}
+
+// MAD is the median absolute deviation, a spread estimate that ignores spikes.
+func MAD(vals []float64) float64 {
+	if len(vals) == 0 {
+		return 0
+	}
+	med := percentile(vals, 50)
+	dev := make([]float64, len(vals))
+	for i, v := range vals {
+		dev[i] = math.Abs(v - med)
+	}
+	return percentile(dev, 50)
+}
+
+// Median exposes the percentile helper for the classifier algorithms.
+func Median(vals []float64) float64 { return percentile(vals, 50) }
+
+// Percentile exposes interpolated percentiles.
+func Percentile(vals []float64, q float64) float64 { return percentile(vals, q) }
+
+// Mean, Stddev and Values are small exported helpers for the same reason.
+func Mean(vals []float64) float64   { return mean(vals) }
+func Stddev(vals []float64) float64 { return math.Sqrt(variance(vals)) }
+func Min(vals []float64) float64    { return minOf(vals) }
+func Max(vals []float64) float64    { return maxOf(vals) }
+
+// Values flattens a series to its sample values.
+func Values(pts []feature.Point) []float64 {
+	out := make([]float64, len(pts))
+	for i, p := range pts {
+		out[i] = p.V
+	}
+	return out
+}
+
+// BestSplit finds the index that best separates the series into two runs with
+// different means, and returns the split, the absolute mean difference and the
+// pooled standard deviation within the two runs. It is the cheap changepoint
+// test: a large difference with small pooled spread is a step, not noise.
+func BestSplit(vals []float64) (at int, diff, pooled float64) {
+	n := len(vals)
+	if n < 4 {
+		return 0, 0, 0
+	}
+	best := -1.0
+	for k := 2; k <= n-2; k++ {
+		l, r := vals[:k], vals[k:]
+		d := math.Abs(mean(l) - mean(r))
+		if d > best {
+			best, at = d, k
+		}
+	}
+	l, r := vals[:at], vals[at:]
+	vl, vr := variance(l), variance(r)
+	pooled = math.Sqrt((vl*float64(len(l)-1) + vr*float64(len(r)-1)) / math.Max(1, float64(n-2)))
+	return at, best, pooled
+}
+
+// TwoMeans is 1-D k-means with k=2, used to test a series for bimodality. It
+// returns the two centres, the pooled within-cluster spread and the two
+// cluster populations -- the populations matter, because a "second mode"
+// holding one sample out of sixty is an outlier, not a mode.
+func TwoMeans(vals []float64) (c1, c2, within float64, n1, n2 int) {
+	if len(vals) < 4 {
+		return 0, 0, 0, 0, 0
+	}
+	sorted := append([]float64(nil), vals...)
+	sort.Float64s(sorted)
+	c1, c2 = sorted[0], sorted[len(sorted)-1]
+	if c1 == c2 {
+		return c1, c2, 0, len(vals), 0
+	}
+	var g1, g2 []float64
+	for range 25 {
+		g1, g2 = nil, nil
+		for _, v := range vals {
+			if math.Abs(v-c1) <= math.Abs(v-c2) {
+				g1 = append(g1, v)
+			} else {
+				g2 = append(g2, v)
+			}
+		}
+		if len(g1) == 0 || len(g2) == 0 {
+			break
+		}
+		m1, m2 := mean(g1), mean(g2)
+		if m1 == c1 && m2 == c2 {
+			break
+		}
+		c1, c2 = m1, m2
+	}
+	if len(g1) == 0 || len(g2) == 0 {
+		return c1, c2, 0, len(g1), len(g2)
+	}
+	within = math.Sqrt((variance(g1)*float64(max(1, len(g1)-1)) + variance(g2)*float64(max(1, len(g2)-1))) /
+		math.Max(1, float64(len(vals)-2)))
+	return c1, c2, within, len(g1), len(g2)
+}

@@ -1,0 +1,202 @@
+// Package extract turns a pt-stalk collection directory into feature values,
+// driven by the JSON rules in features/.
+package extract
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// tsPrefix matches the "2026_09_10_10_16_20-" prefix pt-stalk puts on every
+// per-iteration file.
+var tsPrefix = regexp.MustCompile(`^(\d{4}_\d{2}_\d{2}_\d{2}_\d{2}_\d{2})-(.*)$`)
+
+// File is one file of a collection.
+type File struct {
+	Rel    string // path relative to the collection root
+	Prefix string // pt-stalk iteration prefix, "" for one-off files
+	Kind   string // file name with the prefix stripped, e.g. "iostat"
+	Time   time.Time
+	Size   int64
+
+	lines []string
+	path  string
+	read  bool
+	err   error
+}
+
+// Lines reads and caches the file's contents.
+func (f *File) Lines() ([]string, error) {
+	if !f.read {
+		f.read = true
+		b, err := os.ReadFile(f.path)
+		if err != nil {
+			f.err = err
+		} else {
+			text := strings.ReplaceAll(string(b), "\r\n", "\n")
+			text = strings.TrimSuffix(text, "\n")
+			if text == "" {
+				f.lines = nil
+			} else {
+				f.lines = strings.Split(text, "\n")
+			}
+		}
+	}
+	return f.lines, f.err
+}
+
+// Collection is a pt-stalk (or pt-pmp/pt-summary) output directory.
+type Collection struct {
+	Dir      string
+	Files    []*File
+	Prefixes []string
+	Day      time.Time // date of the first iteration, anchors HH:MM:SS clocks
+
+	byKind map[string][]*File
+}
+
+// Open indexes a collection directory. Sub-directories (samples/) are indexed
+// too, one level deep, which is where pt-mysql-summary keeps its raw captures.
+func Open(dir string) (*Collection, error) {
+	st, err := os.Stat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !st.IsDir() {
+		return nil, fmt.Errorf("%s: not a directory", dir)
+	}
+	c := &Collection{Dir: dir, byKind: map[string][]*File{}}
+	seen := map[string]bool{}
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path == dir {
+				return nil
+			}
+			if strings.Count(strings.TrimPrefix(path, dir), string(os.PathSeparator)) > 1 {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, path)
+		info, ierr := d.Info()
+		f := &File{Rel: rel, path: path, Kind: filepath.Base(rel)}
+		if ierr == nil {
+			f.Size = info.Size()
+		}
+		if m := tsPrefix.FindStringSubmatch(filepath.Base(rel)); m != nil {
+			f.Prefix = m[1]
+			f.Kind = m[2]
+			if t, perr := time.ParseInLocation("2006_01_02_15_04_05", m[1], time.Local); perr == nil {
+				f.Time = t
+			}
+			if !seen[f.Prefix] {
+				seen[f.Prefix] = true
+				c.Prefixes = append(c.Prefixes, f.Prefix)
+			}
+		}
+		c.Files = append(c.Files, f)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(c.Prefixes)
+	sort.Slice(c.Files, func(i, j int) bool {
+		if c.Files[i].Prefix != c.Files[j].Prefix {
+			return c.Files[i].Prefix < c.Files[j].Prefix
+		}
+		return c.Files[i].Rel < c.Files[j].Rel
+	})
+	for _, f := range c.Files {
+		c.byKind[f.Kind] = append(c.byKind[f.Kind], f)
+	}
+	if len(c.Prefixes) > 0 {
+		if t, perr := time.ParseInLocation("2006_01_02_15_04_05", c.Prefixes[0], time.Local); perr == nil {
+			c.Day = t
+		}
+	}
+	if c.Day.IsZero() {
+		c.Day = st.ModTime()
+	}
+	return c, nil
+}
+
+// Match resolves a rule's `file` glob, in iteration order. The glob is matched
+// against the prefix-stripped name ("iostat"), the plain base name and the
+// path relative to the collection root, so a rule can say "*-iostat",
+// "iostat" or "samples/mysql-status".
+func (c *Collection) Match(glob string) []*File {
+	if glob == "" {
+		return nil
+	}
+	if fs, ok := c.byKind[strings.TrimPrefix(glob, "*-")]; ok && !strings.ContainsAny(strings.TrimPrefix(glob, "*-"), "*?[") {
+		return fs
+	}
+	var out []*File
+	for _, f := range c.Files {
+		if globMatch(glob, f.Kind) || globMatch(glob, filepath.Base(f.Rel)) || globMatch(glob, f.Rel) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func globMatch(pat, name string) bool {
+	ok, err := filepath.Match(pat, name)
+	return err == nil && ok
+}
+
+// End is the time of the newest iteration: the far edge of the window the
+// collection observed. It is what a timestamp found inside a capture has to be
+// compared against to decide whether the thing it describes happened during
+// the incident or long before it.
+func (c *Collection) End() time.Time {
+	end := c.Day
+	for _, f := range c.Files {
+		if f.Time.After(end) {
+			end = f.Time
+		}
+	}
+	return end
+}
+
+// Trigger returns the pt-stalk invocation line, which records what the
+// collection was watching (--function/--variable/--threshold) and its
+// --interval, needed to turn counters into rates.
+func (c *Collection) Trigger() string {
+	for _, f := range c.Match("*-trigger") {
+		lines, err := f.Lines()
+		if err != nil {
+			continue
+		}
+		for _, ln := range lines {
+			if strings.Contains(ln, "pt-stalk ran with") {
+				return ln
+			}
+		}
+	}
+	return ""
+}
+
+var intervalRe = regexp.MustCompile(`--interval=(\d+(?:\.\d+)?)`)
+
+// Interval is the sampling interval in seconds, read from the trigger line and
+// defaulting to pt-stalk's own default of 1s.
+func (c *Collection) Interval() float64 {
+	if m := intervalRe.FindStringSubmatch(c.Trigger()); m != nil {
+		var v float64
+		if _, err := fmt.Sscanf(m[1], "%g", &v); err == nil && v > 0 {
+			return v
+		}
+	}
+	return 1
+}

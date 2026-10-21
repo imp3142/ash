@@ -1,0 +1,1380 @@
+'use strict';
+// The ASH web interface. No framework and no build step: this file is served
+// as written, from the ashx binary.
+//
+// Everything that reaches the page from a collection, a ticket or a model is
+// untrusted text. It goes through el(), which only ever creates text nodes;
+// the single exception is markdown(), which escapes before it formats.
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+const $ = (sel, root = document) => root.querySelector(sel);
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (k === 'value') n.value = v;
+    else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'open') n[k] = !!v;
+    else n.setAttribute(k, v);
+  }
+  const add = (c) => {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) c.forEach(add);
+    else n.append(c.nodeType ? c : document.createTextNode(String(c)));
+  };
+  kids.forEach(add);
+  return n;
+}
+
+const pct = (x) => (x == null ? '' : Math.round(x * 100) + '%');
+
+function fmt(x) {
+  if (x == null || Number.isNaN(x)) return '';
+  if (x === 0) return '0';
+  const a = Math.abs(x);
+  if (a >= 1e9 || a < 1e-3) return x.toExponential(2);
+  if (a >= 1000) return Math.round(x).toLocaleString('en-US');
+  return String(+x.toPrecision(4));
+}
+
+async function api(path, body) {
+  const init = body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  };
+  const r = await fetch(path, init);
+  const text = await r.text();
+  let doc;
+  try { doc = JSON.parse(text); } catch { doc = { error: text.trim() || r.statusText }; }
+  if (!r.ok) throw new Error(doc.error || r.statusText);
+  return doc;
+}
+
+// bar draws a membership degree. cutoff, when given, is marked on the track.
+function bar(degree, cutoff) {
+  const off = cutoff != null && degree < cutoff;
+  return el('div', { class: 'bar' + (off ? ' off' : ''), title: pct(degree) },
+    el('i', { style: `width:${Math.max(0, Math.min(1, degree)) * 100}%` }),
+    cutoff != null && el('b', { style: `left:calc(${cutoff * 100}% - 1px)`, title: 'cut-off ' + pct(cutoff) }));
+}
+
+const tags = (list) => (list || []).map((t) => el('span', { class: 'tag' }, t));
+
+// markdown renders a model's reply. Input is escaped first, so nothing in it
+// can become markup other than what the rules below add.
+function markdown(src) {
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const inline = (s) => esc(s)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  const out = [];
+  let list = null, para = [];
+  const flush = () => {
+    if (para.length) { out.push('<p>' + para.map(inline).join('<br>') + '</p>'); para = []; }
+    if (list) { out.push(`</${list}>`); list = null; }
+  };
+  const lines = src.replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^```/.test(line)) {
+      flush();
+      const code = [];
+      for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
+      out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
+      continue;
+    }
+    let m;
+    if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) {
+      flush();
+      out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`);
+    } else if ((m = /^\s*([-*]|\d+[.)])\s+(.*)$/.exec(line))) {
+      const kind = /\d/.test(m[1]) ? 'ol' : 'ul';
+      if (para.length || (list && list !== kind)) flush();
+      if (!list) { out.push(`<${kind}>`); list = kind; }
+      out.push('<li>' + inline(m[2]) + '</li>');
+    } else if (!line.trim()) {
+      flush();
+    } else if (list && /^\s+\S/.test(line)) {
+      out.push(inline(line.trim()));
+    } else {
+      if (list) flush();
+      para.push(line);
+    }
+  }
+  flush();
+  const div = el('div', { class: 'reply' });
+  div.innerHTML = out.join('\n');
+  return div;
+}
+
+// ---------------------------------------------------------------------------
+// state and routing
+// ---------------------------------------------------------------------------
+
+const state = {
+  meta: null,
+  cat: null,          // the rule catalogue, loaded once
+  catError: null,
+  dir: '', db: '',
+  busy: null,         // { since } while stages #1-#3 run
+  error: null,
+  an: null,           // the analysed collection
+  open: new Set(),    // expanded rows, by key
+  clsFilter: { q: '', pack: '', status: '' },
+  catFilter: { q: '', pack: '', tag: '', type: '' },
+  form: { ticket: '', ticket_text: '', question: '', provider: '', tools: false, anyway: false },
+  solve: null,        // { running, log[], steps[], result, abort }
+  prompt: null,
+  hist: { key: '', loading: false, doc: null, error: null },    // every stored ticket's shape
+  ticket: { key: '', loading: false, doc: null, error: null },  // one stored ticket
+  shapes: { cutoff: 0.4, all: false, compare: true },
+};
+
+function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  return { page: parts[0] || 'analyse', a: parts[1] || '', b: parts.slice(2).join('/') };
+}
+const go = (...parts) => { location.hash = '#/' + parts.map(encodeURIComponent).join('/'); };
+
+function render() {
+  const r = route();
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === r.page));
+  const main = $('#main');
+  const keep = window.scrollY, listAt = $('.cat-list')?.scrollTop;
+  const hmAt = $('.hm-wrap')?.scrollLeft;
+  const view = { catalogue: viewCatalogue, tickets: viewTickets }[r.page] || viewAnalyse;
+  main.replaceChildren(view(r));
+  window.scrollTo(0, keep);
+  if (hmAt != null && $('.hm-wrap')) $('.hm-wrap').scrollLeft = hmAt;
+  const list = $('.cat-list');
+  if (list) {
+    if (listAt != null) list.scrollTop = listAt;
+    $('a.on', list)?.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function toggle(key) {
+  if (state.open.has(key)) state.open.delete(key); else state.open.add(key);
+  render();
+}
+
+// ---------------------------------------------------------------------------
+// the catalogue's cross-references
+// ---------------------------------------------------------------------------
+
+function indexCatalogue(cat) {
+  cat.feat = new Map(cat.features.map((f) => [f.name, f]));
+  cat.cls = new Map(cat.classifiers.map((c) => [c.name, c]));
+  cat.clu = new Map(cat.clusters.map((c) => [c.name, c]));
+  cat.act = new Map((cat.actions || []).map((a) => [a.name, a]));
+  cat.featUsedBy = new Map();
+  cat.clsUsedBy = new Map();
+  for (const c of cat.classifiers) {
+    c.refs = classifierRefs(cat, c);
+    for (const r of c.refs.features) {
+      if (!cat.featUsedBy.has(r.feature)) cat.featUsedBy.set(r.feature, new Set());
+      cat.featUsedBy.get(r.feature).add(c.name);
+    }
+  }
+  for (const k of cat.clusters) {
+    for (const m of [...(k.members || []), ...(k.excludes || [])]) {
+      if (!cat.clsUsedBy.has(m.classifier)) cat.clsUsedBy.set(m.classifier, new Set());
+      cat.clsUsedBy.get(m.classifier).add(k.name);
+    }
+  }
+}
+
+// classifierRefs finds what a classifier reads: features, as {name} in its
+// expressions or as plain selectors, and other classifiers, as {@name.modifier}.
+function classifierRefs(cat, c) {
+  const features = new Map(), classifiers = new Set();
+  const feature = (selector) => {
+    // A selector may end in a reducer (.p95) or name an instance; the rule it
+    // belongs to is the longest dotted prefix that is a declared feature.
+    let name = selector.replace(/\{.*$/, '');
+    while (name && !cat.feat.has(name)) name = name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : '';
+    if (name && !features.has(selector)) features.set(selector, { selector, feature: name });
+  };
+  const expr = (s) => {
+    for (const m of (s || '').matchAll(/\{(@?)([A-Za-z_][\w.\-]*)/g)) {
+      if (!m[1]) feature(m[2]);
+      else if (m[2].includes('.')) classifiers.add(m[2].slice(0, m[2].lastIndexOf('.')));
+    }
+  };
+  expr(c.metric); expr(c.applies_when);
+  (c.requires || []).forEach(feature);
+  for (const g of c.groups || []) {
+    [g.over, g.x, g.y, g.from].filter(Boolean).forEach(feature);
+    (g.candidates || []).forEach((k) => feature(k.feature));
+    (g.modifiers || []).forEach((m) => expr(m.when));
+  }
+  return { features: [...features.values()], classifiers: [...classifiers].filter((n) => cat.cls.has(n) && n !== c.name) };
+}
+
+// ---------------------------------------------------------------------------
+// Analyse: stages #1 to #4 for one collection
+// ---------------------------------------------------------------------------
+
+async function analyse(force) {
+  if (!state.dir.trim() || state.busy) return;
+  const sameDir = state.an && state.an.dir === state.dir;
+  state.busy = { since: Date.now() };
+  state.error = null;
+  if (!sameDir) { state.an = null; state.solve = null; state.prompt = null; state.open.clear(); }
+  render();
+  const tick = setInterval(() => {
+    const t = $('#elapsed');
+    if (t) t.textContent = Math.round((Date.now() - state.busy.since) / 1000) + ' s';
+  }, 500);
+  try {
+    state.an = await api('/api/analyse', {
+      dir: state.dir, db: state.db, force: !!force,
+      options: sameDir && state.an ? state.an.selection.options : {},
+    });
+    try { localStorage.setItem('ash.dir', state.dir); localStorage.setItem('ash.db', state.db); } catch { /* private window */ }
+  } catch (e) {
+    state.error = e.message;
+  } finally {
+    clearInterval(tick);
+    state.busy = null;
+    render();
+  }
+}
+
+function viewAnalyse(r) {
+  const root = el('div');
+  const meta = state.meta || { dbs: [] };
+  root.append(el('form', { class: 'inputs', onsubmit: (e) => { e.preventDefault(); analyse(false); } },
+    el('label', { class: 'grow' }, 'pt-stalk collection directory',
+      el('input', { value: state.dir, placeholder: '/path/to/capture', spellcheck: 'false',
+        oninput: (e) => { state.dir = e.target.value; } })),
+    el('button', { type: 'button', onclick: () => browse(state.dir || '.') }, 'Browse…'),
+    el('label', {}, 'History database',
+      el('input', { value: state.db, list: 'dbs', spellcheck: 'false', oninput: (e) => { state.db = e.target.value; } }),
+      el('datalist', { id: 'dbs' }, meta.dbs.map((d) => el('option', { value: d })))),
+    el('button', { class: 'primary', disabled: !!state.busy }, 'Analyse'),
+    state.an && el('button', { type: 'button', disabled: !!state.busy, onclick: () => analyse(true),
+      title: 'Read the directory and the rule packs again' }, 'Re-read')));
+
+  if (state.busy) {
+    root.append(el('div', { class: 'note' }, el('span', { class: 'spinner' }),
+      'Running stages #1 to #3 — extracting features, classifying, placing in cluster space. ',
+      el('span', { id: 'elapsed', class: 'muted' })));
+  }
+  if (state.error) root.append(el('div', { class: 'note err' }, state.error));
+  const an = state.an;
+  if (!an) {
+    if (!state.busy) {
+      root.append(el('div', { class: 'empty' },
+        el('p', {}, 'Point ASH at a pt-stalk capture. It extracts the features, classifies them, places the ' +
+          'problem in cluster space and picks the stored tickets that could support a reply — or says that none can.'),
+        el('p', {}, 'Nothing is stored: a new problem is a question, not a record.')));
+    }
+    return root;
+  }
+
+  const sel = an.selection, col = an.collection;
+  const fact = (name) => (an.facts.find((f) => f.name === name) || {}).value;
+  const cell = (k, v) => el('div', {}, el('div', { class: 'k' }, k), el('div', { class: 'v', title: typeof v === 'string' ? v : null }, v || '—'));
+  root.append(el('div', { class: 'summary' },
+    cell('Decision', decisionBadge(sel.decision)),
+    cell('Host', fact('host')),
+    cell('MySQL', fact('mysql version')),
+    cell('Capture', (an.captures || []).length > 1 ? `${an.captures.length} captures` : `${col.iterations.length} iteration(s), ${col.files} files`),
+    cell('Trigger', col.trigger),
+    cell('History', `${sel.corpus.tickets} ticket(s), ${sel.corpus.annotated} resolved`),
+    cell('Obvious actions', actionCount(an.obvious_actions || [])),
+    cell('Analysed', `${(an.took_ms / 1000).toFixed(1)} s${an.cached ? ' (cached)' : ''}`)));
+  for (const w of an.warnings || []) root.append(el('div', { class: 'note err' }, w));
+  if (an.db_note) root.append(el('div', { class: 'note err' }, 'History: ' + an.db_note));
+
+  const tab = r.a || 'clusters';
+  const cutoff = sel.options.cluster_cutoff;
+  const inProfile = an.clusters.filter((c) => c.degree >= cutoff).length;
+  const tabLink = (id, label, count) => el('a', { href: '#/analyse/' + id, class: tab === id ? 'on' : '' },
+    label, count != null && el('span', { class: 'count' }, count));
+  root.append(el('div', { class: 'tabs' },
+    tabLink('clusters', 'Clusters', inProfile),
+    tabLink('actions', 'Obvious actions', (an.obvious_actions || []).length),
+    tabLink('tickets', 'Selected tickets', sel.selected.length),
+    tabLink('classifiers', 'Classifiers', an.classifiers.length),
+    tabLink('reply', 'Reply')));
+  root.append({ actions: tabActions, tickets: tabTickets, classifiers: tabClassifiers, reply: tabReply }[tab]?.(an) || tabClusters(an));
+  return root;
+}
+
+function decisionBadge(decision) {
+  const icon = { answerable: '✓', answerable_with_caveats: '!', declined: '×' }[decision] || '?';
+  return el('span', { class: 'badge ' + decision }, el('span', { class: 'dot' }, icon), decision.replace(/_/g, ' '));
+}
+
+// --- obvious actions -------------------------------------------------------
+
+const SEVERITY_ICON = { critical: '‼', high: '!', medium: '•', low: '·' };
+
+function severityBadge(sev) {
+  return el('span', { class: 'badge sev-' + sev }, el('span', { class: 'dot' }, SEVERITY_ICON[sev] || '?'), sev);
+}
+
+function actionCount(list) {
+  if (!list.length) return 'none';
+  const urgent = list.filter((a) => a.severity === 'critical' || a.severity === 'high').length;
+  return `${list.length}${urgent ? `, ${urgent} urgent` : ''}`;
+}
+
+// tabActions lists what is worth doing whatever stage #4 decided: settings
+// against good practice, and remedies one step from the evidence.
+function tabActions(an) {
+  const list = an.obvious_actions || [];
+  const root = el('div');
+  root.append(el('p', { class: 'dim' }, 'Each of these is either against a rule applied to every server (a violation) or the one clear ' +
+    'remedy for something this collection shows (a remedy). None depends on a precedent, so they hold even when stage #4 declines.'));
+  if (!list.length) {
+    root.append(el('p', { class: 'empty' }, 'No obvious action fired on this collection.'));
+    return root;
+  }
+  for (const a of list) root.append(actionCard(a));
+  return root;
+}
+
+function actionCard(a) {
+  return el('div', { class: 'card action' },
+    el('h4', {}, severityBadge(a.severity), el('span', {}, a.title), el('span', { class: 'tag' }, a.kind),
+      a.capture && el('span', { class: 'tag', title: 'The capture it fired in' }, 'in ' + a.capture),
+      el('a', { class: 'mono muted', href: '#/catalogue/actions/' + encodeURIComponent(a.name) }, a.name)),
+    kvTable([['Do', a.do], ['Why', el('span', { class: 'dim' }, a.why)], ['Cost', a.cost]]),
+    (a.evidence || []).length ? el('table', { class: 'kv evidence' }, el('tbody', {}, a.evidence.map((e) =>
+      el('tr', {}, el('th', {}, evidenceLink(e.ref)), el('td', { class: 'mono' }, e.value))))) : null);
+}
+
+// actionsBanner sits at the top of the pages a reader lands on, so an
+// obvious action is never only one tab away from being missed.
+function actionsBanner(list) {
+  if (!list.length) return null;
+  const top = list.slice(0, 3);
+  return el('div', { class: 'note actions-banner' },
+    el('strong', {}, `${list.length} obvious action(s), whatever the diagnosis: `),
+    top.map((a, i) => [i ? '; ' : '', severityBadge(a.severity), ' ', a.title]),
+    list.length > top.length ? `; and ${list.length - top.length} more. ` : '. ',
+    el('a', { href: '#/analyse/actions' }, 'See them all'));
+}
+
+function evidenceLink(ref) {
+  if (!ref.startsWith('@')) {
+    return el('a', { class: 'mono', href: 'javascript:void 0', onclick: () => openFeature(ref) }, ref);
+  }
+  let name = ref.slice(1);
+  if (state.cat && !state.cat.cls.has(name)) name = name.replace(/\.[^.]+$/, '');
+  return el('a', { class: 'mono', href: '#/analyse/classifiers', onclick: () => showClassifier(name) }, ref);
+}
+
+// --- stage #3 --------------------------------------------------------------
+
+function tabClusters(an) {
+  const root = el('div');
+  const o = an.selection.options;
+  const cutoff = o.cluster_cutoff;
+  root.append(optionsForm(an));
+
+  root.append(actionsBanner(an.obvious_actions || []));
+
+  const symptoms = an.clusters.filter((c) => !c.context && c.degree > 0).sort((a, b) => b.degree - a.degree);
+  const standing = an.clusters.filter((c) => c.context && c.degree >= cutoff).sort((a, b) => b.degree - a.degree);
+  const above = symptoms.filter((c) => c.degree >= cutoff);
+  const below = symptoms.filter((c) => c.degree < cutoff);
+
+  root.append(el('h2', {}, `Symptom clusters (${an.selection.shape.replace(/_/g, ' ')})`));
+  if (!above.length) {
+    root.append(el('p', { class: 'dim' }, `No symptom cluster reached the ${pct(cutoff)} cut-off: the instance is not showing any shape ASH knows how to name.`));
+  } else {
+    root.append(clusterTable(cutoff, above));
+  }
+  if (standing.length) {
+    root.append(el('h2', {}, 'Standing facts about this instance'),
+      el('p', { class: 'dim' }, 'True of the configuration rather than of today. A fact is not a matter of degree, so these are kept apart from the symptoms they would otherwise outrank.'),
+      clusterTable(cutoff, standing));
+  }
+  if (below.length) {
+    root.append(el('details', { open: state.open.has('below'), ontoggle: (e) => {
+      if (e.target.open) state.open.add('below'); else state.open.delete('below');
+    } },
+    el('summary', {}, `${below.length} cluster(s) scored below the cut-off`), clusterTable(cutoff, below)));
+  }
+  return root;
+}
+
+// clusterTable lists memberships. stored is set for a stored ticket, whose
+// classifiers are not the analysed problem's and so link to the catalogue.
+function clusterTable(cutoff, rows, stored) {
+  const body = el('tbody');
+  for (const c of rows) {
+    const key = (stored ? 'tclu:' : 'clu:') + c.cluster, open = state.open.has(key);
+    body.append(el('tr', { class: 'click' + (c.degree < cutoff ? ' below' : ''), onclick: () => toggle(key) },
+      el('td', { class: 'twist' }, open ? '▾' : '▸'),
+      el('td', { class: 'name' }, c.cluster.replace(/^cluster\./, ''), el('small', {}, c.title),
+        c.from && el('small', { class: 'muted' }, 'strongest in ' + c.from)),
+      el('td', { style: 'width:26%' }, bar(c.degree, cutoff)),
+      el('td', { class: 'num' }, pct(c.degree)),
+      el('td', { class: 'num' }, pct(c.confidence)),
+      el('td', { class: 'num' }, pct(c.support))));
+    if (open) body.append(el('tr', { class: 'detail' }, el('td', { colspan: 6 }, clusterDetail(c, stored))));
+  }
+  return el('table', {}, el('thead', {}, el('tr', {},
+    el('th'), el('th', {}, 'Cluster'), el('th', {}, 'Membership'), el('th', { class: 'num' }, ''),
+    el('th', { class: 'num', title: 'How much of the cluster could be evaluated' }, 'Confidence'),
+    el('th', { class: 'num', title: 'Share of member weight that was evaluated' }, 'Support'))), body);
+}
+
+function clusterDetail(c, stored) {
+  const memberRows = (list) => el('table', { class: 'inner' }, el('tbody', {}, list.map((m) => {
+    const alts = m.key.split('|');
+    const cls = alts[0].slice(0, alts[0].lastIndexOf('.'));
+    const mods = alts.map((a) => a.slice(a.lastIndexOf('.') + 1)).join(' | ');
+    return el('tr', {},
+      el('td', {}, stored ? catLink('classifiers', cls)
+        : el('a', { class: 'chip', href: '#/analyse/classifiers', onclick: () => showClassifier(cls) }, cls), ' ', el('span', { class: 'mono' }, mods)),
+      el('td', { style: 'width:160px' }, m.supported ? bar(m.degree) : el('span', { class: 'muted' }, 'not evaluated')),
+      el('td', { class: 'num' }, m.supported ? pct(m.degree) : ''),
+      el('td', { class: 'dim' }, [m.required && 'required', `weight ${fmt(m.weight)}`, m.reason].filter(Boolean).join(' · ')));
+  })));
+  return el('div', {},
+    c.doc && el('p', {}, c.doc),
+    c.vetoed && el('p', {}, el('strong', {}, 'Vetoed: '), c.vetoed),
+    el('div', {}, tags(c.tags)),
+    (c.members || []).length ? [el('h3', {}, 'Members'), memberRows(c.members)] : null,
+    (c.excluded || []).length ? [el('h3', {}, 'Argues against'), memberRows(c.excluded)] : null,
+    el('p', {}, el('a', { href: '#/catalogue/clusters/' + encodeURIComponent(c.cluster) }, 'Definition')));
+}
+
+function showClassifier(name) {
+  state.clsFilter = { q: name, pack: '', status: '' };
+  state.open.add('cls:' + name);
+}
+
+function optionsForm(an) {
+  const o = { ...an.selection.options };
+  const apply = async (options) => {
+    state.an.selection.options = options;
+    await analyse(false);
+  };
+  const p = (key, label, title) => el('label', { title }, label,
+    el('input', { type: 'number', min: 0, max: 100, step: 5, value: Math.round(o[key] * 100),
+      onchange: (e) => { o[key] = (+e.target.value || 0) / 100; } }));
+  const n = (key, label, title) => el('label', { title }, label,
+    el('input', { type: 'number', min: 0, max: 50, step: 1, value: o[key], onchange: (e) => { o[key] = +e.target.value || 0; } }));
+  const pick = (key, label, values) => el('label', {}, label,
+    el('select', { onchange: (e) => { o[key] = e.target.value; } },
+      values.map((v) => el('option', { value: v, selected: o[key] === v }, v))));
+  return el('details', { open: state.open.has('opts'), ontoggle: (e) => {
+    if (e.target.open) state.open.add('opts'); else state.open.delete('opts');
+  } },
+  el('summary', {}, `Cut-offs and operators: cluster ${pct(o.cluster_cutoff)}, ticket ${pct(o.ticket_cutoff)}, coverage ${pct(o.require_coverage)}, ${o.tnorm} / ${o.tconorm}`),
+  el('form', { class: 'row tight', onsubmit: (e) => { e.preventDefault(); apply(o); } },
+    p('cluster_cutoff', 'Cluster cut-off %', 'Membership below which a cluster is not acted on'),
+    p('min_cluster_confidence', 'Min confidence %', 'Reject cluster matches resting on less evidence than this'),
+    p('ticket_cutoff', 'Ticket cut-off %', 'Relevance a stored ticket needs to be selected'),
+    p('require_coverage', 'Coverage %', "Share of the new problem's cluster mass the selection must account for"),
+    n('min_tickets', 'Min tickets', 'Precedents wanted before a reply counts as well supported'),
+    n('max_tickets', 'Max tickets', 'Cap on the selection'),
+    pick('tnorm', 't-norm', ['min', 'product', 'lukasiewicz']),
+    pick('tconorm', 't-conorm', ['max', 'probor', 'lukasiewicz']),
+    el('button', { class: 'primary' }, 'Apply'),
+    el('button', { type: 'button', onclick: () => apply({}) }, 'Defaults')));
+}
+
+// --- stage #4 --------------------------------------------------------------
+
+function tabTickets(an) {
+  const s = an.selection, root = el('div');
+  const declined = s.decision === 'declined';
+  root.append(el('div', { class: 'card' },
+    el('h4', {}, decisionBadge(s.decision)),
+    declined && el('div', { class: 'dave' }, 'I’m sorry Dave, I’m afraid I can’t do that.'),
+    (s.reasons || []).length ? el('ul', {}, s.reasons.map((x) => el('li', {}, x))) : null,
+    (s.caveats || []).length ? [el('h3', {}, 'Caveats that travel with any reply'), el('ul', {}, s.caveats.map((x) => el('li', {}, x)))] : null,
+    declined && el('p', { class: 'dim' }, 'The analysis is complete and worth attaching: what is missing is a basis for a reply, not the data. This one needs Organic Intelligence.')));
+  root.append(optionsForm(an));
+
+  const cov = s.coverage.by_cluster || [];
+  if (cov.length) {
+    root.append(el('h2', {}, `Coverage of the new problem by the selected tickets: ${pct(s.coverage.overall)}`),
+      el('table', {}, el('thead', {}, el('tr', {},
+        el('th', {}, 'Cluster'), el('th', { class: 'num' }, 'New problem'), el('th', { class: 'num' }, 'Selected'),
+        el('th', {}, 'Accounted for'), el('th', { class: 'num' }, ''), el('th', {}, 'By'))),
+      el('tbody', {}, cov.map((c) => el('tr', {},
+        el('td', { class: 'name' }, c.cluster.replace(/^cluster\./, '')),
+        el('td', { class: 'num' }, pct(c.new)), el('td', { class: 'num' }, pct(c.union)),
+        el('td', { style: 'width:20%' }, bar(c.covered)), el('td', { class: 'num' }, pct(c.covered)),
+        el('td', { class: 'dim' }, (c.tickets || []).join(', ') || '—'))))));
+  }
+
+  if (s.selected.length) {
+    root.append(el('h2', {}, `The Selected Tickets (${s.selected.length})`),
+      el('p', { class: 'dim' }, 'Relevance is the overlap of the two cluster profiles in both directions, weighted by how distinctive each shared cluster is.'));
+    s.selected.forEach((t, i) => root.append(ticketCard(t, i + 1)));
+  }
+  if ((s.rejected || []).length) {
+    root.append(el('details', {}, el('summary', {}, `${s.rejected.length} ticket(s) considered and not selected`),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Ticket'), el('th', { class: 'num' }, 'Relevance'), el('th', {}, 'Why not'))),
+        el('tbody', {}, s.rejected.map((t) => el('tr', {},
+          el('td', { class: 'name' }, t.ticket), el('td', { class: 'num' }, pct(t.relevance)), el('td', {}, t.rejected)))))));
+  }
+  return root;
+}
+
+function ticketCard(t, n) {
+  const stat = (v, k) => el('div', {}, el('div', { class: 'v' }, v), el('div', { class: 'k' }, k));
+  const list = (label, items) => (items || []).length
+    ? el('p', {}, el('span', { class: 'dim' }, label + ' '), items.map((x) => el('span', { class: 'tag' }, x))) : null;
+  return el('div', { class: 'card' },
+    el('h4', {}, el('span', { class: 'muted' }, n + '.'), el('a', { class: 'mono', href: '#/tickets/' + encodeURIComponent(t.ticket), title: 'This ticket’s shape' }, t.ticket), t.hostname && el('span', { class: 'dim' }, t.hostname)),
+    el('div', { class: 'stats' },
+      stat(pct(t.relevance), 'relevance'),
+      stat(pct(t.inclusion), 'of the new problem accounted for'),
+      stat(pct(t.reverse_inclusion), 'of this ticket relevant here'),
+      stat(pct(t.similarity), 'classifier similarity')),
+    t.summary && el('p', {}, el('span', { class: 'dim' }, 'Summary: '), t.summary),
+    el('p', {}, el('span', { class: 'dim' }, 'Resolution: '),
+      t.resolution || el('span', { class: 'muted' }, `none recorded — ashx annotate -ticket ${t.ticket} -resolution "..."`)),
+    (t.shared_clusters || []).length ? el('table', { class: 'inner' },
+      el('thead', {}, el('tr', {}, el('th', {}, 'Shared cluster'), el('th', { class: 'num' }, 'New'), el('th', { class: 'num' }, 'Stored'),
+        el('th', { class: 'num' }, 'Joint'), el('th', { class: 'num' }, 'Distinctiveness'))),
+      el('tbody', {}, t.shared_clusters.map((c) => el('tr', {},
+        el('td', { class: 'mono' }, c.cluster.replace(/^cluster\./, '')),
+        el('td', { class: 'num' }, pct(c.new)), el('td', { class: 'num' }, pct(c.stored)),
+        el('td', { class: 'num' }, pct(c.joint)), el('td', { class: 'num' }, c.distinctiveness.toFixed(2)))))) : null,
+    list('Agrees on', t.agreements), list('Differs on', t.differences));
+}
+
+// --- stage #2 --------------------------------------------------------------
+
+const outcome = (c) => (!c.applicable ? 'n/a' : c.unknown ? 'unknown' : 'decided');
+
+function tabClassifiers(an) {
+  const f = state.clsFilter, root = el('div');
+  const packs = [...new Set(an.classifiers.map((c) => c.pack))].sort();
+  const counts = { decided: 0, 'n/a': 0, unknown: 0 };
+  an.classifiers.forEach((c) => counts[outcome(c)]++);
+  const q = f.q.toLowerCase();
+  const rows = an.classifiers.filter((c) =>
+    (!f.pack || c.pack === f.pack) && (!f.status || outcome(c) === f.status) &&
+    (!q || c.name.toLowerCase().includes(q) || (c.title || '').toLowerCase().includes(q) ||
+      c.label.toLowerCase().includes(q) || (c.tags || []).some((t) => t.includes(q))));
+
+  const set = (k) => (e) => { f[k] = e.target.value; refocus(e.target, render); };
+  root.append(el('div', { class: 'row', style: 'margin:14px 0 6px' },
+    el('label', {}, 'Search', el('input', { id: 'cls-q', value: f.q, placeholder: 'name, verdict or tag', oninput: set('q') })),
+    el('label', {}, 'Pack', el('select', { onchange: set('pack') },
+      el('option', { value: '' }, 'all'), packs.map((p) => el('option', { value: p, selected: f.pack === p }, p)))),
+    el('label', {}, 'Outcome', el('select', { onchange: set('status') },
+      el('option', { value: '' }, 'all'),
+      Object.entries(counts).map(([k, n]) => el('option', { value: k, selected: f.status === k }, `${k} (${n})`)))),
+    el('span', { class: 'muted' }, `${rows.length} of ${an.classifiers.length}`)));
+
+  const body = el('tbody');
+  for (const c of rows) {
+    const key = 'cls:' + c.name, open = state.open.has(key), oc = outcome(c);
+    const g0 = (c.groups || []).find((g) => g.value != null);
+    body.append(el('tr', { class: 'click' + (oc === 'decided' ? '' : ' below'), onclick: () => toggle(key) },
+      el('td', { class: 'twist' }, open ? '▾' : '▸'),
+      el('td', { class: 'name' }, c.name, el('small', {}, c.title)),
+      el('td', {}, c.label),
+      el('td', { class: 'num' }, g0 ? `${fmt(g0.value)} ${g0.unit || c.unit || ''}` : ''),
+      el('td', { class: 'num' }, oc === 'decided' ? pct(c.confidence) : '')));
+    if (open) body.append(el('tr', { class: 'detail' }, el('td', { colspan: 5 }, classifierDetail(c))));
+  }
+  root.append(el('table', {}, el('thead', {}, el('tr', {},
+    el('th'), el('th', {}, 'Classifier'), el('th', {}, 'Verdict'), el('th', { class: 'num' }, 'Value'), el('th', { class: 'num' }, 'Confidence'))), body));
+  return root;
+}
+
+// refocus re-renders without losing the caret in a search box.
+function refocus(input, fn) {
+  const id = input.id, pos = input.selectionStart;
+  fn();
+  const again = id && document.getElementById(id);
+  if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch { /* not a text input */ } }
+}
+
+function classifierDetail(c) {
+  const def = state.cat && state.cat.cls.get(c.name);
+  const box = el('div', {});
+  if (c.reason) box.append(el('p', {}, el('strong', {}, outcome(c) + ': '), c.reason));
+  for (const g of c.groups || []) {
+    box.append(el('h3', {}, g.name, g.value != null && el('span', { class: 'dim', style: 'text-transform:none;letter-spacing:0' }, ` — ${fmt(g.value)} ${g.unit || ''}`)));
+    if (g.unknown) { box.append(el('p', { class: 'dim' }, 'unknown' + (g.reason ? ': ' + g.reason : ''))); continue; }
+    const mods = (g.modifiers || []).filter((m) => m.degree > 0);
+    const zero = (g.modifiers || []).filter((m) => !(m.degree > 0)).map((m) => m.name);
+    box.append(el('table', { class: 'inner', style: 'max-width:520px' }, el('tbody', {}, mods.map((m) => el('tr', {},
+      el('td', { class: 'mono' }, m.name), el('td', { style: 'width:200px' }, bar(m.degree)), el('td', { class: 'num' }, m.degree.toFixed(2)))))));
+    if (zero.length) box.append(el('p', { class: 'muted' }, 'at zero: ' + zero.join(', ')));
+    (g.evidence || []).forEach((e) => box.append(el('p', { class: 'dim' }, e)));
+    const stats = Object.entries(g.statistics || {});
+    if (stats.length) box.append(el('p', { class: 'mono dim' }, stats.map(([k, v]) => `${k}=${fmt(v)}`).join('  ')));
+  }
+  if (def && def.refs.features.length) {
+    box.append(el('h3', {}, 'Features read'),
+      el('div', {}, def.refs.features.map((r) => el('button', { class: 'chip', type: 'button', onclick: () => openFeature(r.selector) }, r.selector))));
+  }
+  if (def && def.refs.classifiers.length) {
+    box.append(el('h3', {}, 'Classifiers read'),
+      el('div', {}, def.refs.classifiers.map((n) => el('button', { class: 'chip', type: 'button', onclick: () => { showClassifier(n); render(); } }, n))));
+  }
+  box.append(el('p', {}, el('a', { href: '#/catalogue/classifiers/' + encodeURIComponent(c.name) }, 'Definition')));
+  return box;
+}
+
+// --- stage #5 --------------------------------------------------------------
+
+function solveBody() {
+  const an = state.an, f = state.form;
+  return { dir: an.dir, db: an.db, options: an.selection.options, ...f };
+}
+
+function tabReply(an) {
+  const cfg = (state.meta || {}).config || { providers: [], mcp_servers: [], solve: {} };
+  const f = state.form, s = state.solve, root = el('div');
+  const declined = an.selection.decision === 'declined';
+  const bind = (k) => (e) => { f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; };
+  const chosen = f.provider || cfg.solve.provider || cfg.default || '';
+  const prov = cfg.providers.find((p) => p.name === chosen);
+
+  if (cfg.error) root.append(el('div', { class: 'note err' }, 'Config: ' + cfg.error));
+  if (!cfg.providers.length && !cfg.error) {
+    root.append(el('div', { class: 'note' }, 'No model is configured. Write a config with ',
+      el('code', {}, 'ashx config -example > ash.json'), ' and restart; the brief can still be previewed below.'));
+  }
+  if (declined) {
+    root.append(el('div', { class: 'note' }, el('strong', {}, 'Stage #4 declined. '),
+      'ASH will not ask a model for a reply it has no basis for. “Ask anyway” overrides that, and the brief will say plainly that there are no precedents.',
+      (an.obvious_actions || []).length ? el('p', {}, `The ${an.obvious_actions.length} obvious action(s) do not depend on precedents and are reported either way.`) : null));
+  }
+
+  const canFetch = cfg.ticket_tool && cfg.mcp_servers.length;
+  root.append(el('form', { style: 'margin-top:14px', onsubmit: (e) => { e.preventDefault(); solve(); } },
+    el('div', { class: 'row' },
+      el('label', {}, 'Ticket', el('input', { value: f.ticket, placeholder: 'CS0012345', oninput: bind('ticket') })),
+      el('label', {}, 'Model', el('select', { onchange: bind('provider') },
+        cfg.providers.map((p) => el('option', { value: p.name, selected: p.name === chosen },
+          `${p.name} — ${p.model}${p.credentials ? '' : ' (no credentials)'}`)))),
+      cfg.mcp_servers.length ? el('label', { class: 'check', title: 'MCP servers: ' + cfg.mcp_servers.join(', ') },
+        el('input', { type: 'checkbox', checked: f.tools || cfg.solve.allow_tools, disabled: !!cfg.solve.allow_tools, onchange: bind('tools') }),
+        'Let the model call MCP tools') : null,
+      declined && el('label', { class: 'check' },
+        el('input', { type: 'checkbox', checked: f.anyway, onchange: bind('anyway') }), 'Ask anyway')),
+    el('label', { style: 'margin-top:10px' },
+      canFetch ? `What the customer reported (leave empty to fetch the ticket with ${cfg.ticket_tool})` : 'What the customer reported',
+      el('textarea', { rows: 5, oninput: bind('ticket_text') }, f.ticket_text)),
+    el('label', { style: 'margin-top:10px' }, 'A specific question to answer (optional)',
+      el('input', { value: f.question, oninput: bind('question') })),
+    el('div', { class: 'row', style: 'margin-top:12px' },
+      s && s.running
+        ? el('button', { type: 'button', onclick: () => s.abort.abort() }, 'Stop')
+        : el('button', { class: 'primary', disabled: !prov }, 'Draft reply'),
+      el('button', { type: 'button', onclick: showPrompt }, 'Preview the brief'),
+      prov && !prov.credentials && el('span', { class: 'dim' }, `No credentials for ${prov.name}: set ${prov.key_env} and restart ashx serve.`))));
+
+  if (state.prompt) {
+    root.append(el('details', { open: true },
+      el('summary', {}, 'What the model would be sent'),
+      el('h3', {}, 'System'), el('pre', {}, state.prompt.system),
+      el('h3', {}, 'Brief'), el('pre', {}, state.prompt.brief)));
+  }
+  if (s) root.append(solveOutput(s));
+  return root;
+}
+
+async function showPrompt() {
+  try {
+    state.prompt = await api('/api/brief', solveBody());
+  } catch (e) {
+    state.prompt = { system: '', brief: 'error: ' + e.message };
+  }
+  render();
+}
+
+function solveOutput(s) {
+  const box = el('div', {});
+  box.append(el('div', { class: 'log' },
+    s.log.map((l) => el('div', { class: l.kind }, l.text)),
+    s.running && el('div', {}, el('span', { class: 'spinner' }), 'working…')));
+  if (s.steps.length) {
+    box.append(el('details', {}, el('summary', {}, `${s.steps.length} tool call(s)`),
+      s.steps.map((st) => el('div', { class: 'card' },
+        el('h4', {}, el('span', { class: 'muted' }, st.n + '.'), el('span', { class: 'mono' }, st.tool),
+          el('span', { class: 'dim' }, (st.duration / 1e9).toFixed(2) + ' s'), st.error && el('span', {}, '× ' + st.error)),
+        el('pre', {}, st.input), el('pre', {}, (st.output || '').slice(0, 6000))))));
+  }
+  const r = s.result;
+  if (!r) return box;
+  if (r.kind === 'declined') {
+    box.append(el('div', { class: 'card' }, el('h4', {}, decisionBadge('declined')),
+      el('div', { class: 'dave' }, 'I’m sorry Dave, I’m afraid I can’t do that.'),
+      el('p', {}, 'ASH analysed the collection but has no basis for a reply, so it has not asked a model to produce one.'),
+      (r.reasons || []).length ? el('ul', {}, r.reasons.map((x) => el('li', {}, x))) : null,
+      (r.symptoms || []).length ? [
+        el('p', {}, 'The analysis itself is not empty — these shapes did match:'),
+        el('ul', {}, r.symptoms.map((f) => el('li', {}, el('span', { class: 'mono' }, f.cluster), ` ${f.title} (${pct(f.degree)})`))),
+        el('p', { class: 'dim' }, 'What is missing is a stored ticket resembling them closely enough to reason from. Store and annotate more tickets, or answer this one by hand.'),
+      ] : null,
+      (r.actions || []).length ? [
+        el('p', {}, el('strong', {}, 'None of that stops these from being worth doing. '),
+          'They rest on rules applied to every server, or on evidence one step from the fix, not on a precedent:'),
+        r.actions.map(actionCard),
+      ] : null));
+  } else if (r.kind === 'refused') {
+    box.append(el('div', { class: 'note err' }, el('strong', {}, 'The model declined to answer. '), r.text,
+      el('p', { class: 'dim' }, 'A refusal is the model’s answer, not a fault to retry.')));
+  } else if (r.kind === 'error') {
+    box.append(el('div', { class: 'note err' }, r.text));
+  } else if (r.kind === 'stopped') {
+    box.append(el('div', { class: 'note' }, 'Stopped.'));
+  } else {
+    const basis = (r.precedents || []).map((p) => `${p.ticket} (${pct(p.relevance)})`).join(', ');
+    box.append(el('div', { class: 'row', style: 'align-items:center;margin-top:14px' },
+      decisionBadge(r.decision),
+      el('span', { class: 'dim' }, basis ? 'based on ' + basis : 'no precedents'),
+      el('button', { type: 'button', style: 'margin-left:auto', onclick: (e) => {
+        navigator.clipboard.writeText(r.text).then(() => { e.target.textContent = 'Copied'; });
+      } }, 'Copy')));
+    if (r.truncated) box.append(el('div', { class: 'note err' }, 'The step budget ran out before the model finished: the answer below is incomplete.'));
+    if (r.thinking) box.append(el('details', {}, el('summary', {}, 'Reasoning summary'), el('pre', {}, r.thinking)));
+    box.append(markdown(r.text || ''));
+    const required = (state.an && state.an.obvious_actions) || [];
+    if (required.length) {
+      // The model was told to carry every one of these; listing them here lets
+      // the engineer check that it did before sending the reply.
+      box.append(el('details', {}, el('summary', {}, `The ${required.length} obvious action(s) this reply must include`),
+        el('ul', {}, required.map((a) => el('li', {}, severityBadge(a.severity), ' ', a.title, ' ',
+          el('a', { class: 'mono muted', href: '#/analyse/actions' }, a.name))))));
+    }
+    const u = r.usage || {};
+    box.append(el('p', { class: 'muted' }, `${r.provider}/${r.model}: ${u.input_tokens ?? u.InputTokens ?? '?'} in, ${u.output_tokens ?? u.OutputTokens ?? '?'} out` +
+      (r.stop ? `, stop: ${r.stop}` : '')));
+  }
+  return box;
+}
+
+async function solve() {
+  const s = state.solve = { running: true, log: [], steps: [], result: null, abort: new AbortController() };
+  render();
+  const on = (event, data) => {
+    if (event === 'status') s.log.push({ kind: '', text: data.text });
+    else if (event === 'warning') s.log.push({ kind: 'warn', text: data.text });
+    else if (event === 'step') s.steps.push(data);
+    else if (event === 'reply') s.result = { kind: 'reply', ...data };
+    else if (event === 'declined') s.result = { kind: 'declined', ...data };
+    else if (event === 'refused' || event === 'error') s.result = { kind: event, text: data.text };
+    render();
+  };
+  try {
+    const r = await fetch('/api/solve', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(solveBody()), signal: s.abort.signal,
+    });
+    if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let cut;
+      while ((cut = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, cut);
+        buf = buf.slice(cut + 2);
+        const event = (/^event: (.*)$/m.exec(block) || [])[1];
+        const data = (/^data: (.*)$/m.exec(block) || [])[1];
+        if (event && data) on(event, JSON.parse(data));
+      }
+    }
+    if (!s.result) s.result = { kind: 'error', text: 'The connection closed before a reply arrived.' };
+  } catch (e) {
+    s.result = s.abort.signal.aborted ? { kind: 'stopped' } : { kind: 'error', text: e.message };
+  } finally {
+    s.running = false;
+    render();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// dialogs: one feature of the analysed collection, and the directory picker
+// ---------------------------------------------------------------------------
+
+function dialog(title, body) {
+  const d = $('#dialog');
+  d.replaceChildren(
+    el('div', { class: 'dlg-head' }, el('span', { class: 'mono' }, title), el('button', { onclick: () => d.close() }, 'Close')),
+    el('div', { class: 'dlg-body' }, body));
+  if (!d.open) d.showModal();
+  return d;
+}
+
+async function openFeature(selector) {
+  if (!state.an) return;
+  dialog(selector, el('p', {}, el('span', { class: 'spinner' }), 'reading…'));
+  let doc;
+  try {
+    doc = await api(`/api/feature?dir=${encodeURIComponent(state.an.dir)}&select=${encodeURIComponent(selector)}`);
+  } catch (e) {
+    dialog(selector, el('div', { class: 'note err' }, e.message));
+    return;
+  }
+  const body = el('div');
+  const rule = state.cat && doc.values[0] && state.cat.feat.get(doc.values[0].name);
+  if (rule && rule.doc) body.append(el('p', { class: 'dim' }, rule.doc));
+  if (doc.total > doc.values.length) body.append(el('p', { class: 'muted' }, `Showing ${doc.values.length} of ${doc.total} instances.`));
+  if (!doc.values.length) body.append(el('p', { class: 'dim' }, 'Nothing resolved for this selector.'));
+  for (const v of doc.values) {
+    const title = v.instance ? `${v.name}{${v.instance}}` : v.name;
+    if (doc.values.length > 1 || v.instance) body.append(el('h3', { style: 'text-transform:none;letter-spacing:0' }, el('span', { class: 'mono' }, title)));
+    if (v.missing) {
+      body.append(el('p', { class: 'dim' }, 'Not in this collection' + (v.note ? ': ' + v.note : '.')));
+    } else if (v.type === 'timeseries' && (v.points || []).length > 1) {
+      body.append(chart(v), statLine(v));
+    } else {
+      const shown = Array.isArray(v.value) ? v.value.join(', ') : v.value == null && v.stats ? fmt(v.stats.last) : String(v.value);
+      body.append(el('p', {}, el('strong', { class: 'mono' }, shown), ' ', el('span', { class: 'dim' }, v.unit || '')));
+    }
+    if (v.source) body.append(el('p', { class: 'muted' }, 'from ' + v.source));
+  }
+  if (rule) body.append(el('p', {}, el('a', { href: '#/catalogue/features/' + encodeURIComponent(rule.name), onclick: () => $('#dialog').close() }, 'Definition')));
+  dialog(selector, body);
+}
+
+function statLine(v) {
+  const s = v.stats || {};
+  return el('div', { class: 'statline' },
+    ['avg', 'min', 'max', 'p95', 'last', 'stddev'].filter((k) => s[k] != null).map((k) => el('span', {}, k + ' ', el('b', {}, fmt(s[k])))),
+    s.slope != null && el('span', {}, 'slope ', el('b', {}, fmt(s.slope) + '/s')),
+    el('span', {}, `${v.n} samples${v.unit ? ', ' + v.unit : ''}`));
+}
+
+// chart draws one time-series: a single line on one axis, with a crosshair
+// and a tooltip. The series is named by the heading above it, so there is no
+// legend; the samples are also listed as a table underneath.
+function chart(v) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = (tag, attrs, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, val] of Object.entries(attrs || {})) n.setAttribute(k, val);
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const W = 720, H = 200, L = 56, R = 12, T = 10, B = 24;
+  const pts = v.points.filter((p) => p[1] != null);
+  const xs = v.points.map((p) => p[0]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  let y0 = Math.min(...pts.map((p) => p[1])), y1 = Math.max(...pts.map((p) => p[1]));
+  if (y0 > 0 && y0 < (y1 - y0) * 2) y0 = 0;          // start at zero unless that flattens the line
+  if (y1 === y0) { y1 = y0 + 1; y0 = y0 - (y0 > 0 ? Math.min(1, y0) : 1); }
+  const X = (x) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  const start = v.start ? new Date(v.start).getTime() : null;
+  const xLabel = (x) => (start != null
+    ? new Date(start + x * 1000).toLocaleTimeString('en-GB', { hour12: false })
+    : '+' + Math.round(x) + ' s');
+
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${v.name} over time` });
+  for (let i = 0; i <= 3; i++) {
+    const y = y0 + ((y1 - y0) * i) / 3;
+    root.append(svg('line', { class: 'grid', x1: L, x2: W - R, y1: Y(y), y2: Y(y) }),
+      svg('text', { class: 'axis', x: L - 6, y: Y(y) + 4, 'text-anchor': 'end' }, fmt(y)));
+  }
+  root.append(svg('text', { class: 'axis', x: L, y: H - 6 }, xLabel(x0)),
+    svg('text', { class: 'axis', x: W - R, y: H - 6, 'text-anchor': 'end' }, xLabel(x1)));
+  let d = '', pen = false;
+  for (const p of v.points) {
+    if (p[1] == null) { pen = false; continue; }
+    d += `${pen ? 'L' : 'M'}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`;
+    pen = true;
+  }
+  root.append(svg('path', { class: 'line', d }));
+  const cross = svg('line', { class: 'cross', y1: T, y2: H - B, visibility: 'hidden' });
+  const dot = svg('circle', { class: 'pt', r: 4, visibility: 'hidden' });
+  root.append(cross, dot);
+
+  const tip = el('div', { class: 'tip', style: 'display:none' });
+  const box = el('div', { class: 'chart' }, root, tip);
+  const hide = () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); };
+  root.addEventListener('mouseleave', hide);
+  root.addEventListener('mousemove', (e) => {
+    const rect = root.getBoundingClientRect();
+    const x = x0 + (((e.clientX - rect.left) / rect.width) * W - L) / (W - L - R) * (x1 - x0);
+    let best = null;
+    for (const p of pts) if (!best || Math.abs(p[0] - x) < Math.abs(best[0] - x)) best = p;
+    if (!best) return hide();
+    cross.setAttribute('x1', X(best[0])); cross.setAttribute('x2', X(best[0])); cross.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', X(best[0])); dot.setAttribute('cy', Y(best[1])); dot.setAttribute('visibility', 'visible');
+    tip.replaceChildren(el('strong', {}, fmt(best[1]) + (v.unit ? ' ' + v.unit : '')), el('span', { class: 'muted' }, '  ' + xLabel(best[0])));
+    tip.style.display = '';
+    tip.style.left = (X(best[0]) / W) * rect.width + 'px';
+    tip.style.top = (Y(best[1]) / H) * rect.height + 'px';
+  });
+  return el('div', {}, box, el('details', {}, el('summary', {}, 'Samples as a table'),
+    el('table', { class: 'inner', style: 'max-width:320px' },
+      el('thead', {}, el('tr', {}, el('th', {}, 'Time'), el('th', { class: 'num' }, v.unit || 'Value'))),
+      el('tbody', {}, v.points.slice(0, 600).map((p) => el('tr', {}, el('td', {}, xLabel(p[0])), el('td', { class: 'num' }, p[1] == null ? '—' : fmt(p[1]))))))));
+}
+
+async function browse(path) {
+  let doc;
+  try {
+    doc = await api('/api/browse?path=' + encodeURIComponent(path));
+  } catch (e) {
+    if (path !== '.') return browse('.');
+    dialog('Browse', el('div', { class: 'note err' }, e.message));
+    return;
+  }
+  const use = (p) => { state.dir = p; $('#dialog').close(); go('analyse'); analyse(false); };
+  const body = el('div', { class: 'browse' },
+    el('div', { class: 'row', style: 'margin-bottom:8px;align-items:center' },
+      el('button', { class: doc.collection ? 'primary' : '', onclick: () => use(doc.path) }, 'Analyse this directory'),
+      doc.collection ? el('span', { class: 'dim' }, 'pt-stalk files found here') : el('span', { class: 'muted' }, 'no pt-stalk files directly in here')),
+    doc.parent !== doc.path && el('a', { onclick: () => browse(doc.parent) }, el('span', { class: 'mono' }, '..')),
+    doc.dirs.map((d) => {
+      const full = doc.path.replace(/\/$/, '') + '/' + d.name;
+      return el('a', { onclick: () => browse(full) }, el('span', { class: 'mono' }, d.name + '/'),
+        d.collection && el('span', { class: 'tag' }, 'collection'),
+        d.collection && el('button', { onclick: (e) => { e.stopPropagation(); use(full); } }, 'Analyse'));
+    }),
+    (doc.archives || []).map((name) => {
+      const full = doc.path.replace(/\/$/, '') + '/' + name;
+      return el('a', { onclick: () => use(full) }, el('span', { class: 'mono' }, name), el('span', { class: 'tag' }, 'archive'),
+        el('button', { onclick: (e) => { e.stopPropagation(); use(full); } }, 'Analyse'));
+    }),
+    !doc.dirs.length && !(doc.archives || []).length && el('p', { class: 'muted' }, 'No sub-directories or archives.'));
+  dialog(doc.path, body);
+}
+
+// ---------------------------------------------------------------------------
+// Tickets: the shape of every stored ticket
+// ---------------------------------------------------------------------------
+//
+// A ticket's shape is its position in cluster space, which is what stage #4
+// compares a new problem against. The heat map puts every stored ticket's
+// shape side by side -- and the analysed problem's, when there is one -- so
+// what the history can support is visible before anything is asked of it.
+
+const SHAPES = {
+  single_cluster: 'one cluster at 70% or more',
+  multi_cluster: 'two or more clusters at 70% or more — a normal outcome, not a sign the clustering is wrong',
+  diffuse: 'nothing at 70%, something above the cut-off: a precedent may explain only part of it',
+  none: 'no cluster reached the cut-off',
+};
+
+// shapeOf is selection.shapeOf, for the analysed problem at this page's cut-off.
+function shapeOf(clusters, cut, minConf) {
+  const profile = clusters.filter((c) => c.degree >= cut && c.confidence >= minConf);
+  if (!profile.length) return 'none';
+  const strong = profile.filter((c) => c.degree >= 0.7).length;
+  return strong >= 2 ? 'multi_cluster' : strong === 1 ? 'single_cluster' : 'diffuse';
+}
+
+// load fetches into one of the state slots, dropping a reply that a newer
+// request has overtaken.
+async function load(slot, url) {
+  const s = state[slot];
+  Object.assign(s, { key: url, loading: true, error: null });
+  let doc = null, error = null;
+  try { doc = await api(url); } catch (e) { error = e.message; }
+  if (s.key !== url) return;
+  Object.assign(s, { loading: false, doc, error });
+  render();
+}
+
+const histQuery = () => `db=${encodeURIComponent(state.db)}&cutoff=${state.shapes.cutoff}`;
+
+// heat colours a cell: one hue whose strength is the degree, blue in the
+// profile and grey below the cut-off -- the same rule as the membership bars.
+const heat = (d, inProfile) => (d > 0
+  ? `background:color-mix(in oklab, var(${inProfile ? '--series' : '--muted'}) ${Math.round(12 + d * 88)}%, var(--surface-2))`
+  : '');
+
+function viewTickets(r) {
+  const root = el('div'), h = state.hist, o = state.shapes, meta = state.meta || { dbs: [] };
+  const url = '/api/tickets?' + histQuery();
+  if (h.key !== url) load('hist', url);
+  const reload = () => { state.hist.key = ''; state.ticket.key = ''; render(); };
+
+  root.append(el('form', { class: 'inputs', onsubmit: (e) => { e.preventDefault(); reload(); } },
+    el('label', {}, 'History database',
+      el('input', { value: state.db, list: 'dbs', spellcheck: 'false', onchange: (e) => { state.db = e.target.value; render(); } }),
+      el('datalist', { id: 'dbs' }, meta.dbs.map((d) => el('option', { value: d })))),
+    el('label', { title: 'Membership a cluster needs to count towards a shape' }, 'Cut-off %',
+      el('input', { type: 'number', min: 5, max: 100, step: 5, value: Math.round(o.cutoff * 100), style: 'width:76px',
+        onchange: (e) => { o.cutoff = Math.min(1, Math.max(0.05, (+e.target.value || 40) / 100)); render(); } })),
+    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: o.all,
+      onchange: (e) => { o.all = e.target.checked; render(); } }), 'Clusters below the cut-off'),
+    state.an && el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: o.compare,
+      onchange: (e) => { o.compare = e.target.checked; render(); } }), 'Compare with ', el('span', { class: 'mono' }, state.an.dir)),
+    el('button', {}, 'Reload')));
+
+  if (h.error) { root.append(el('div', { class: 'note err' }, h.error)); return root; }
+  if (!h.doc) { root.append(el('div', { class: 'note' }, el('span', { class: 'spinner' }), 'reading the stored tickets…')); return root; }
+  const doc = h.doc;
+  if (!doc.tickets.length) {
+    root.append(el('div', { class: 'empty' }, el('p', {}, `No tickets are stored in ${doc.db}.`),
+      el('p', {}, 'Add one with ', el('code', {}, 'ashx store -dir <capture> -ticket <id> -db ' + doc.db), '.')));
+    return root;
+  }
+
+  root.append(heatmap(doc, r.a));
+  if (r.a) {
+    root.append(ticketShape(r.a));
+  } else {
+    const resolved = doc.tickets.filter((t) => t.resolution).length;
+    root.append(el('p', { class: 'dim', style: 'margin-top:14px' },
+      `${doc.tickets.length} ticket(s), ${resolved} with a recorded resolution. Each row is a ticket’s position in cluster space — ` +
+      'what stage #4 compares a new problem against. Pick a ticket for the evidence behind its shape.'));
+  }
+  return root;
+}
+
+function heatmap(doc, selected) {
+  const o = state.shapes, an = state.an, cut = doc.cutoff;
+  const heads = new Map(doc.clusters.map((c) => [c.name, c]));
+  const rows = doc.tickets.map((t) => ({ id: t.ticket, label: t.ticket, sub: t.hostname, shape: t.shape, t,
+    deg: new Map(t.clusters.map((c) => [c.cluster, c])) }));
+  const rel = new Map();
+  if (an && o.compare) {
+    rows.unshift({ id: '', label: 'this problem', sub: an.dir, isNew: true,
+      shape: shapeOf(an.clusters, cut, doc.min_confidence), deg: new Map(an.clusters.map((c) => [c.cluster, c])) });
+    for (const t of [...an.selection.selected, ...(an.selection.rejected || [])]) rel.set(t.ticket, t);
+  }
+
+  // A column is a cluster some row reaches; the ones most rows share first.
+  const floor = o.all ? 1e-9 : cut, seen = new Map();
+  for (const row of rows) {
+    for (const [name, c] of row.deg) {
+      if (c.degree < floor || !heads.has(name)) continue;
+      const s = seen.get(name) || { n: 0, max: 0 };
+      if (c.degree >= cut) s.n++;
+      s.max = Math.max(s.max, c.degree);
+      seen.set(name, s);
+    }
+  }
+  const order = (a, b) => seen.get(b).n - seen.get(a).n || seen.get(b).max - seen.get(a).max || a.localeCompare(b);
+  const symptoms = [...seen.keys()].filter((n) => !heads.get(n).context).sort(order);
+  const standing = [...seen.keys()].filter((n) => heads.get(n).context).sort(order);
+  const groups = [['Symptoms', symptoms], ['Standing facts', standing]].filter(([, cols]) => cols.length);
+  if (!groups.length) return el('p', { class: 'dim' }, `No stored ticket reaches the ${pct(cut)} cut-off in any cluster.`);
+
+  const tip = el('div', { class: 'hm-tip', style: 'display:none' });
+  const hover = (e, row, name, c) => {
+    const head = heads.get(name);
+    tip.replaceChildren(el('div', {}, el('strong', {}, row.label), el('span', { class: 'muted' }, ' · ' + name.replace(/^cluster\./, ''))),
+      el('div', { class: 'dim' }, head.title),
+      el('div', {}, c && c.degree > 0 ? `${pct(c.degree)} membership, ${pct(c.confidence)} confidence` : 'not a member',
+        c && c.degree > 0 && c.degree < cut ? el('span', { class: 'muted' }, ' — below the cut-off') : null));
+    tip.style.display = '';
+    tip.style.left = e.clientX + 'px';
+    tip.style.top = e.clientY + 'px';
+  };
+  const open = (row, name) => {
+    if (row.isNew) { go('analyse', 'clusters'); if (name) state.open.add('clu:' + name); return; }
+    if (name) state.open.add('tclu:' + name);
+    go('tickets', row.id);
+  };
+
+  const gap = () => el('td', { class: 'gap' });
+  const head1 = el('tr', {}, el('th'), el('th'), groups.map(([label, cols], i) => [i ? el('th', { class: 'gap' }) : null,
+    el('th', { colspan: cols.length, class: 'grp' }, label)]), el('th'), rel.size ? el('th') : null);
+  const head2 = el('tr', {}, el('th', { class: 'corner' }, 'Ticket'),
+    el('th', { class: 'corner', title: 'Obvious actions that fired when the ticket was stored' }, 'Actions'), groups.map(([, cols], i) => [i ? el('th', { class: 'gap' }) : null,
+    cols.map((n) => el('th', { class: 'col' }, el('a', { href: '#/catalogue/clusters/' + encodeURIComponent(n), title: heads.get(n).title },
+      el('span', {}, n.replace(/^cluster\./, '')))))]),
+  el('th', { class: 'corner' }, 'Shape'), rel.size ? el('th', { class: 'corner num', title: 'Stage #4 relevance to this problem' }, 'Relevance') : null);
+
+  const body = el('tbody');
+  rows.forEach((row, i) => {
+    const tr = el('tr', { class: [row.isNew && 'new', row.id && row.id === selected && 'on'].filter(Boolean).join(' ') },
+      el('td', { class: 'row-label' }, el('a', { href: row.isNew ? '#/analyse/clusters' : '#/tickets/' + encodeURIComponent(row.id) },
+        el('span', { class: 'mono' }, row.label)), row.sub && el('small', {}, row.sub),
+      row.t && row.t.captures > 1 ? el('span', { class: 'tag', title: 'Its profile is the union of its captures' }, `${row.t.captures} captures`) : null,
+      row.t && row.t.resolution ? el('span', { class: 'tag', title: row.t.resolution }, 'resolved') : null,
+      row.t && row.t.packs_stale ? el('span', { class: 'tag', title: 'Stored with older rule packs: re-store to compare like with like' }, 'stale') : null),
+      el('td', { class: 'acts' }, row.isNew ? actionTally(countBySeverity(an.obvious_actions || [])) : actionTally(row.t.actions)),
+      groups.map(([, cols], g) => [g ? gap() : null, cols.map((n) => {
+        const c = row.deg.get(n), d = c ? c.degree : 0;
+        return el('td', { class: 'cell', style: heat(d, d >= cut), 'aria-label': `${row.label}, ${n}: ${pct(d)}`,
+          onmousemove: (e) => hover(e, row, n, c), onmouseleave: () => { tip.style.display = 'none'; },
+          onclick: () => open(row, n) });
+      })]),
+      el('td', { class: 'shape dim', title: SHAPES[row.shape] }, row.shape.replace(/_/g, ' ')),
+      rel.size ? el('td', { class: 'num' }, row.isNew ? '' : rel.has(row.id) ? pct(rel.get(row.id).relevance) : '—') : null);
+    body.append(tr);
+    if (row.isNew && i === 0 && rows.length > 1) body.append(el('tr', { class: 'sep' }, el('td', { colspan: 99 })));
+  });
+
+  const legend = el('div', { class: 'hm-legend' },
+    el('span', {}, el('i', { class: 'ramp' }), `in the profile (≥ ${pct(cut)})`),
+    el('span', {}, el('i', { class: 'ramp off' }), 'below the cut-off'),
+    el('span', {}, el('i', { class: 'ramp none' }), 'not a member'),
+    el('span', { class: 'muted' }, `${symptoms.length + standing.length} of ${doc.clusters.length} clusters shown; memberships recomputed with the packs in ${doc.clusters_from}`));
+  return el('div', {}, legend, el('div', { class: 'hm-wrap' },
+    el('table', { class: 'hm' }, el('thead', {}, head1, head2), body)), tip);
+}
+
+function countBySeverity(list) {
+  const out = {};
+  for (const a of list) out[a.severity] = (out[a.severity] || 0) + 1;
+  return out;
+}
+
+// actionTally is a heat-map cell: how many obvious actions fired, led by the
+// most severe. A run stored before actions were recorded says so rather than
+// showing zero, which would read as "nothing to do".
+function actionTally(counts) {
+  if (!counts) return el('span', { class: 'muted', title: 'Stored before obvious actions were recorded: re-store the ticket to see them' }, '—');
+  const order = ['critical', 'high', 'medium', 'low'].filter((k) => counts[k]);
+  if (!order.length) return el('span', { class: 'muted' }, 'none');
+  const total = order.reduce((n, k) => n + counts[k], 0);
+  return el('span', { class: 'badge sev-' + order[0], title: order.map((k) => `${counts[k]} ${k}`).join(', ') },
+    el('span', { class: 'dot' }, SEVERITY_ICON[order[0]]), String(total), el('span', { class: 'muted', style: 'font-weight:normal' }, `worst ${order[0]}`));
+}
+
+function ticketShape(name) {
+  const t = state.ticket, url = `/api/ticket?${histQuery()}&ticket=${encodeURIComponent(name)}`;
+  if (t.key !== url) load('ticket', url);
+  if (t.error) return el('div', { class: 'note err' }, t.error);
+  if (!t.doc || t.loading) return el('div', { class: 'note' }, el('span', { class: 'spinner' }), 'reading ' + name + '…');
+  const d = t.doc, run = d.run, cut = d.cutoff, note = d.note || {};
+  const byDegree = (a, b) => b.degree - a.degree;
+  const symptoms = d.clusters.filter((c) => !c.context).sort(byDegree);
+  const above = symptoms.filter((c) => c.degree >= cut), below = symptoms.filter((c) => c.degree < cut);
+  const standing = d.clusters.filter((c) => c.context && c.degree >= cut).sort(byDegree);
+  const sel = state.an && state.an.selection;
+  const vsNew = sel && [...sel.selected, ...(sel.rejected || [])].find((x) => x.ticket === run.Ticket);
+  const runs = (state.hist.doc?.tickets.find((x) => x.ticket === run.Ticket) || {}).runs || 1;
+
+  return el('div', { class: 'ticket-shape' },
+    el('h2', {}, el('span', { class: 'mono' }, run.Ticket), run.Hostname && el('span', { class: 'dim' }, '  ' + run.Hostname)),
+    el('p', {}, el('strong', {}, d.shape.replace(/_/g, ' ')), el('span', { class: 'dim' }, ' — ' + SHAPES[d.shape])),
+    d.packs_stale && el('div', { class: 'note err' }, 'Stored with rule packs that are no longer the newest: its classifier verdicts may not be comparable. Re-store it to compare like with like.'),
+    kvTable([['MySQL', run.MySQLVersion], ['Collected', run.CollectedAt], ['Imported', run.ImportedAt],
+      ['Collection', (d.captures || []).length > 1
+        ? el('div', {}, d.captures.map((c) => el('div', {}, el('code', {}, c.dir), c.hostname ? el('span', { class: 'dim' }, '  ' + c.hostname) : null)))
+        : run.Dir && el('code', {}, run.Dir)], ['Trigger', run.Trigger],
+      ['Classifiers', `${run.Decided} of ${run.Classifiers} decided`],
+      ['Runs', runs > 1 ? `${runs} stored, the latest (run ${run.ID}) shown` : `run ${run.ID}`],
+      ['Summary', note.Summary], ['Tags', note.Tags],
+      ['Resolution', note.Resolution || el('span', { class: 'muted' }, `none recorded — ashx annotate -ticket ${run.Ticket} -resolution "..."`)],
+      ['Against ' + (state.an ? state.an.dir : ''), vsNew && `${pct(vsNew.relevance)} relevance${vsNew.rejected ? ' — not selected: ' + vsNew.rejected : ' — selected'}`]]),
+    el('h2', {}, 'Symptom clusters'),
+    above.length ? clusterTable(cut, above, true) : el('p', { class: 'dim' }, `No symptom cluster reached the ${pct(cut)} cut-off.`),
+    standing.length ? [el('h2', {}, 'Standing facts'), clusterTable(cut, standing, true)] : null,
+    below.length ? el('details', {}, el('summary', {}, `${below.length} cluster(s) below the cut-off`), clusterTable(cut, below, true)) : null,
+    el('p', { class: 'muted' }, d.cluster_note + '.'),
+    el('h2', {}, 'Obvious actions'),
+    !d.actions_recorded
+      ? el('p', { class: 'dim' }, 'This run was stored before obvious actions were recorded. Re-store it to see them: ',
+        el('code', {}, `ashx store -replace -dir ${run.Dir} -ticket ${run.Ticket} -db ${d.db}`))
+      : d.obvious_actions.length
+        ? [el('p', { class: 'dim' }, 'As evaluated and worded when the ticket was stored. Unlike the clusters these are not recomputed: most read raw measurements the history does not keep in full.'),
+          d.obvious_actions.map(storedActionCard)]
+        : el('p', { class: 'dim' }, 'None fired when the ticket was stored.'),
+    (d.replies || []).length ? [el('h2', {}, 'Replies drafted by ASH'), d.replies.map(replyCard)] : null);
+}
+
+// replyCard is one stored stage #5 outcome: what was decided, from which
+// precedents, and the reply and brief behind it.
+function replyCard(r) {
+  return el('div', { class: 'card' },
+    el('h4', {}, decisionBadge(r.decision), el('span', { class: 'dim' }, r.created_at),
+      r.model && el('span', { class: 'muted' }, `${r.provider}/${r.model}`)),
+    (r.precedents || []).length ? el('p', {}, 'Precedents: ', r.precedents.map((t) =>
+      el('a', { class: 'chip', href: '#/tickets/' + encodeURIComponent(t) }, t))) : el('p', { class: 'dim' }, 'No precedents.'),
+    r.text ? el('details', { open: true }, el('summary', {}, 'Reply'), markdown(r.text))
+      : el('p', { class: 'dim' }, 'No reply: ASH declined, so no model was asked.'),
+    el('details', {}, el('summary', {}, 'The brief it was given'), el('pre', {}, r.brief)));
+}
+
+// storedActionCard is actionCard for a stored ticket: its evidence cannot be
+// opened against a collection that is not loaded, so it is shown as text.
+function storedActionCard(a) {
+  const card = actionCard({ ...a, evidence: [] });
+  if ((a.evidence || []).length) {
+    card.append(el('table', { class: 'kv evidence' }, el('tbody', {}, a.evidence.map((e) =>
+      el('tr', {}, el('th', { class: 'mono' }, e.ref), el('td', { class: 'mono' }, e.value))))));
+  }
+  return card;
+}
+
+// ---------------------------------------------------------------------------
+// Rule catalogue: the three layers, as declared
+// ---------------------------------------------------------------------------
+
+const KINDS = {
+  features: { label: 'Features', stage: '#1' },
+  classifiers: { label: 'Classifiers', stage: '#2' },
+  clusters: { label: 'Clusters', stage: '#3' },
+  actions: { label: 'Obvious actions', stage: 'beside #4' },
+};
+
+function viewCatalogue(r) {
+  const root = el('div'), cat = state.cat;
+  if (state.catError) { root.append(el('div', { class: 'note err' }, state.catError)); return root; }
+  if (!cat) { root.append(el('div', { class: 'note' }, el('span', { class: 'spinner' }), 'loading the rule packs…')); return root; }
+  const kind = KINDS[r.a] ? r.a : 'features';
+  const items = cat[kind], f = state.catFilter;
+
+  root.append(el('div', { class: 'tabs', style: 'margin-top:0' }, Object.entries(KINDS).map(([k, d]) =>
+    el('a', { href: '#/catalogue/' + k, class: k === kind ? 'on' : '' }, d.label, el('span', { class: 'count' }, cat[k].length)))));
+
+  const packs = [...new Set(items.map((i) => i.pack))].sort();
+  const allTags = [...new Set(items.flatMap((i) => i.tags || []))].sort();
+  const q = f.q.toLowerCase();
+  const rows = items.filter((i) =>
+    (!f.pack || !packs.includes(f.pack) || i.pack === f.pack) &&
+    (!f.tag || !allTags.includes(f.tag) || (i.tags || []).includes(f.tag)) &&
+    (kind !== 'features' || !f.type || i.type === f.type) &&
+    (!q || i.name.toLowerCase().includes(q) || (i.title || '').toLowerCase().includes(q) || (i.doc || i.why || '').toLowerCase().includes(q)));
+  const set = (k) => (e) => { f[k] = e.target.value; refocus(e.target, render); };
+  const pick = (k, label, values) => el('label', {}, label, el('select', { onchange: set(k) },
+    el('option', { value: '' }, 'all'), values.map((v) => el('option', { value: v, selected: f[k] === v }, v))));
+  root.append(el('div', { class: 'row', style: 'margin-top:12px' },
+    el('label', {}, 'Search', el('input', { id: 'cat-q', value: f.q, placeholder: 'name or description', oninput: set('q') })),
+    pick('pack', 'Pack', packs), pick('tag', 'Tag', allTags),
+    kind === 'features' && pick('type', 'Type', ['bool', 'numeric', 'string', 'timeseries', 'enum']),
+    el('span', { class: 'muted' }, `${rows.length} of ${items.length} from ${cat.sources[kind]}`)));
+
+  const list = el('div', { class: 'cat-list' }, rows.map((i) =>
+    el('a', { href: `#/catalogue/${kind}/${encodeURIComponent(i.name)}`, class: i.name === r.b ? 'on' : '' },
+      el('span', { class: 'mono' }, i.name),
+      el('small', {}, kind === 'features' ? `${i.type}${i.unit ? ', ' + i.unit : ''}` : i.title))),
+    !rows.length && el('div', { class: 'more' }, 'Nothing matches.'));
+  const item = r.b && cat[{ features: 'feat', classifiers: 'cls', clusters: 'clu', actions: 'act' }[kind]].get(r.b);
+  const detail = el('div', { class: 'cat-detail' },
+    item ? { features: featureDetail, classifiers: classifierDef, clusters: clusterDef, actions: actionDef }[kind](item)
+      : el('p', { class: 'empty' }, r.b ? `No ${kind.slice(0, -1)} named ${r.b}.` : `Stage ${KINDS[kind].stage}. Pick an entry to see how it is declared and what refers to it.`));
+  root.append(el('div', { class: 'cat' }, list, detail));
+  return root;
+}
+
+const catLink = (kind, name) => el('a', { class: 'chip', href: `#/catalogue/${kind}/${encodeURIComponent(name)}` }, name);
+const kvTable = (pairs) => el('table', { class: 'kv' }, el('tbody', {}, pairs.filter((p) => p && p[1] != null && p[1] !== '' && p[1] !== false)
+  .map(([k, v]) => el('tr', {}, el('th', {}, k), el('td', {}, v)))));
+const show = (v) => (typeof v === 'object' ? el('code', {}, JSON.stringify(v)) : el('code', {}, String(v)));
+
+function featureDetail(f) {
+  const cat = state.cat, usedBy = [...(cat.featUsedBy.get(f.name) || [])].sort();
+  return el('div', {}, el('h2', {}, f.name), f.doc && el('p', {}, f.doc), el('div', {}, tags(f.tags)),
+    kvTable([['Type', f.type], ['Unit', f.unit], ['Pack', f.pack],
+      ['Bulk', f.bulk && 'yes — a wildcard rule, skipped unless selected explicitly'],
+      ['Counter', f.counter && 'yes — the signal is its derivative, ' + f.name + '.rate'],
+      ['Enum', f.enum && `${f.enum.name}: ${(f.enum.values || []).join(', ')}${f.enum.multi ? ' (set-valued)' : ''}`]]),
+    el('h3', {}, 'Source'),
+    kvTable(Object.entries(f.source || {}).map(([k, v]) => [k, show(v)])),
+    f.type === 'timeseries' && [el('h3', {}, 'Reducers'),
+      el('p', { class: 'dim' }, 'Resolved on demand as ', el('code', {}, f.name + '.<reducer>'), ': ', (cat.accessors || []).join(', '), ', pNN.')],
+    el('h3', {}, `Read by ${usedBy.length} classifier(s)`),
+    usedBy.length ? el('div', {}, usedBy.map((n) => catLink('classifiers', n))) : el('p', { class: 'muted' }, 'No classifier reads this feature.'),
+    state.an && el('p', {}, el('button', { onclick: () => openFeature(f.name) }, 'Show its value in ' + state.an.dir)));
+}
+
+function shape(m) {
+  if (m.up) return `rises ${m.up[0]} → ${m.up[1]}`;
+  if (m.down) return `falls ${m.down[0]} → ${m.down[1]}`;
+  if (m.band) return `band ${m.band.join(' / ')}`;
+  if (m.at) return `peak at ${m.at[1]} (${m.at[0]} – ${m.at[2]})`;
+  if (m.eq != null) return `equals ${m.eq}`;
+  if (m.complement) return 'complement of the others';
+  if (m.when) return el('code', {}, m.when);
+  if (m.match) return el('code', {}, m.match.join('  |  '));
+  return '';
+}
+
+function classifierDef(c) {
+  const cat = state.cat, usedBy = [...(cat.clsUsedBy.get(c.name) || [])].sort();
+  const now = state.an && state.an.classifiers.find((x) => x.name === c.name);
+  return el('div', {}, el('h2', {}, c.name), el('p', {}, el('strong', {}, c.title)), c.doc && el('p', {}, c.doc), el('div', {}, tags(c.tags)),
+    kvTable([['Pack', c.pack], ['Metric', c.metric && el('code', {}, c.metric)], ['Unit', c.unit],
+      ['Applies when', c.applies_when && el('code', {}, c.applies_when)],
+      ['Requires', (c.requires || []).length ? el('code', {}, c.requires.join(', ')) : null],
+      ['In ' + (state.an ? state.an.dir : ''), now && el('a', { href: '#/analyse/classifiers', onclick: () => showClassifier(c.name) }, now.label)]]),
+    (c.groups || []).map((g) => [
+      el('h3', {}, `${g.name} — ${g.type || 'bands'}${g.algo ? ' / ' + g.algo : ''}${g.of ? ' of ' + g.of : ''}`),
+      g.doc && el('p', { class: 'dim' }, g.doc),
+      kvTable([['Over', g.over], ['X', g.x], ['Y', g.y], ['From', g.from], ['Threshold', g.threshold],
+        ['Candidates', (g.candidates || []).length ? g.candidates.map((k) => el('div', {}, el('code', {}, k.name + ' = ' + k.feature))) : null]]),
+      (g.modifiers || []).length ? el('table', {}, el('tbody', {}, g.modifiers.map((m) => el('tr', {},
+        el('td', { class: 'name', style: 'width:180px' }, m.name), el('td', { style: 'white-space:nowrap' }, shape(m)), el('td', { class: 'dim' }, m.doc))))) : null,
+    ]),
+    c.refs.features.length ? [el('h3', {}, 'Features read'), el('div', {}, c.refs.features.map((r) =>
+      el('a', { class: 'chip', href: '#/catalogue/features/' + encodeURIComponent(r.feature) }, r.selector)))] : null,
+    c.refs.classifiers.length ? [el('h3', {}, 'Classifiers read'), el('div', {}, c.refs.classifiers.map((n) => catLink('classifiers', n)))] : null,
+    el('h3', {}, `Named by ${usedBy.length} cluster(s)`),
+    usedBy.length ? el('div', {}, usedBy.map((n) => catLink('clusters', n))) : el('p', { class: 'muted' }, 'No cluster names this classifier.'));
+}
+
+function clusterDef(c) {
+  const now = state.an && state.an.clusters.find((x) => x.cluster === c.name);
+  const members = (list) => el('table', {}, el('thead', {}, el('tr', {},
+    el('th', {}, 'Classifier'), el('th', {}, 'Modifier'), el('th', { class: 'num' }, 'Weight'), el('th', {}, ''), el('th', {}, ''))),
+  el('tbody', {}, list.map((m) => el('tr', {},
+    el('td', {}, catLink('classifiers', m.classifier)),
+    el('td', { class: 'mono' }, [m.modifier, ...(m.or || [])].join(' | ')),
+    el('td', { class: 'num' }, fmt(m.weight || 1)),
+    el('td', {}, m.required ? 'required' + (m.min ? ` ≥ ${m.min}` : '') : ''),
+    el('td', { class: 'dim' }, m.doc)))));
+  return el('div', {}, el('h2', {}, c.name), el('p', {}, el('strong', {}, c.title)), c.doc && el('p', {}, c.doc), el('div', {}, tags(c.tags)),
+    kvTable([['Kind', c.kind || 'symptom'], ['Aggregate', c.aggregate || 'weighted_min'], ['Pack', c.pack],
+      ['Decisive', c.decisive && 'yes — its required members settle the matter on their own'],
+      ['Discovered', c.discovered && `${c.discovered.method}, from ${c.discovered.runs} run(s)`],
+      ['In ' + (state.an ? state.an.dir : ''), now && `${pct(now.degree)} membership, ${pct(now.confidence)} confidence`]]),
+    el('h3', {}, 'Members'), members(c.members || []),
+    (c.excludes || []).length ? [el('h3', {}, 'Excludes'), members(c.excludes)] : null);
+}
+
+function actionDef(a) {
+  const now = state.an && (state.an.obvious_actions || []).find((x) => x.name === a.name);
+  return el('div', {}, el('h2', {}, a.name), el('p', {}, el('strong', {}, a.title)), el('div', {}, tags(a.tags)),
+    kvTable([['Kind', a.kind], ['Severity', severityBadge(a.severity)], ['Pack', a.pack],
+      ['When', el('code', {}, a.when)], ['Applies when', a.applies_when && el('code', {}, a.applies_when)],
+      ['Reported at', `${pct(a.min || 0.5)} or more`],
+      ['Supersedes', (a.supersedes || []).length ? el('div', {}, a.supersedes.map((n) => catLink('actions', n))) : null],
+      ['In ' + (state.an ? state.an.dir : ''), state.an && (now ? `fired at ${pct(now.degree)}` : 'did not fire')]]),
+    el('h3', {}, 'Do'), el('p', {}, a.do),
+    el('h3', {}, 'Why'), el('p', { class: 'dim' }, a.why),
+    a.cost && [el('h3', {}, 'Cost'), el('p', {}, a.cost)],
+    (a.evidence || []).length ? [el('h3', {}, 'Evidence shown'), el('div', {}, a.evidence.map((e) => el('span', { class: 'chip' }, e)))] : null);
+}
+
+// ---------------------------------------------------------------------------
+// start
+// ---------------------------------------------------------------------------
+
+window.addEventListener('hashchange', render);
+
+(async function start() {
+  render();
+  try {
+    state.meta = await api('/api/meta');
+  } catch (e) {
+    state.error = e.message;
+    render();
+    return;
+  }
+  let saved = {};
+  try { saved = { dir: localStorage.getItem('ash.dir'), db: localStorage.getItem('ash.db') }; } catch { /* private window */ }
+  const m = state.meta;
+  state.dir = m.dir && m.dir !== '.' ? m.dir : saved.dir || '';
+  state.db = m.db !== 'ash.db' ? m.db : saved.db || m.db;
+  $('#top-note').textContent = m.cwd;
+  render();
+  try {
+    const cat = await api('/api/catalogue');
+    indexCatalogue(cat);
+    state.cat = cat;
+  } catch (e) {
+    state.catError = e.message;
+  }
+  render();
+})();

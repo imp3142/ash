@@ -10,7 +10,7 @@
         "cpu",
         "saturation"
       ],
-      "metric": "100 - {os.cpu.idle_pct}",
+      "metric": "coalesce(100 - {os.cpu.idle_pct}, {os.cpu.proc_busy_pct})",
       "unit": "percent",
       "groups": [
         {
@@ -127,7 +127,7 @@
         "cpu",
         "profile"
       ],
-      "metric": "{os.cpu.sys_pct} / max(0.1, {os.cpu.sys_pct} + {os.cpu.usr_pct})",
+      "metric": "coalesce({os.cpu.sys_pct}, {os.cpu.proc_sys_pct}) / max(0.1, coalesce({os.cpu.sys_pct}, {os.cpu.proc_sys_pct}) + coalesce({os.cpu.usr_pct}, {os.cpu.proc_usr_pct}))",
       "unit": "ratio",
       "groups": [
         {
@@ -171,7 +171,7 @@
         "io",
         "saturation"
       ],
-      "metric": "{os.cpu.iowait_pct}",
+      "metric": "coalesce({os.cpu.iowait_pct}, {os.cpu.proc_iowait_pct})",
       "unit": "percent",
       "groups": [
         {
@@ -259,7 +259,7 @@
         "virtualization",
         "saturation"
       ],
-      "metric": "{os.cpu.steal_pct}",
+      "metric": "coalesce({os.cpu.steal_pct}, {os.cpu.proc_steal_pct})",
       "unit": "percent",
       "groups": [
         {
@@ -326,12 +326,12 @@
     {
       "name": "cpu.run_queue",
       "title": "Run Queue Saturation",
-      "doc": "Runnable processes per virtual CPU, from /proc/stat. This is the normalised form: eight runnable processes is idle on a 64-core host and a crisis on a 2-core one.",
+      "doc": "Runnable processes per virtual CPU. This is the normalised form: eight runnable processes is idle on a 64-core host and a crisis on a 2-core one. vmstat's r is preferred over pt-stalk's own /proc/stat capture, which is read on the same second as every other collector starts and so counts pt-stalk's processes as part of the load -- a floor of eight or more runnable on an idle host.",
       "tags": [
         "cpu",
         "saturation"
       ],
-      "metric": "{os.sched.procs_running} / max(1, {os.cpu.virtual})",
+      "metric": "coalesce({os.vmstat.runnable}, {os.sched.procs_running}) / max(1, {os.cpu.count_any})",
       "unit": "ratio",
       "groups": [
         {
@@ -592,7 +592,7 @@
         "imbalance",
         "saturation"
       ],
-      "metric": "min({os.cpu.percpu_idle_pct})",
+      "metric": "coalesce(min({os.cpu.percpu_idle_pct}), {os.cpu.min_core_idle_proc_pct})",
       "unit": "percent",
       "groups": [
         {
@@ -778,9 +778,9 @@
         "cpu",
         "attribution"
       ],
-      "metric": "{os.proc.mysqld_cpu_pct.avg} / max(1, {os.cpu.virtual} * (100 - {os.cpu.idle_pct.avg}))",
+      "metric": "{os.proc.mysqld_cpu_pct.avg} / max(1, {os.cpu.count_any} * coalesce(100 - {os.cpu.idle_pct.avg}, {os.cpu.proc_busy_pct.avg}))",
       "unit": "ratio",
-      "applies_when": "(100 - {os.cpu.idle_pct.avg}) > 1",
+      "applies_when": "coalesce(100 - {os.cpu.idle_pct.avg}, {os.cpu.proc_busy_pct.avg}) > 1",
       "groups": [
         {
           "name": "share",

@@ -5,14 +5,14 @@
     {
       "name": "innodb.mutex_contention",
       "title": "InnoDB Mutex Contention",
-      "doc": "Rate at which threads had to wait on an InnoDB mutex or rw-lock, from SHOW ENGINE INNODB MUTEX. Spinning is cheap; reaching the OS wait array is not, and a rising rate here is internal contention that no amount of storage or CPU will relieve.",
+      "doc": "Rate at which threads had to wait on an InnoDB mutex or rw-lock, from SHOW ENGINE INNODB MUTEX. Spinning is cheap; reaching the OS wait array is not, and a rising rate here is internal contention that no amount of storage or CPU will relieve. Normalised by CPU count ({os.cpu.scale_count}): the threads that produce it scale with cores, so the same count is a pile-up on a small host and background noise on a large one. The bands match the old absolute thresholds on an 8-CPU host.",
       "tags": [
         "innodb",
         "concurrency",
         "contention"
       ],
-      "metric": "{mysql.innodb.mutex_waits_total.slope}",
-      "unit": "waits/s",
+      "metric": "{mysql.innodb.mutex_waits_total.slope} / {os.cpu.scale_count}",
+      "unit": "waits/s per cpu",
       "applies_when": "defined({mysql.innodb.mutex_waits_total})",
       "groups": [
         {
@@ -21,58 +21,53 @@
             {
               "name": "none",
               "down": [
-                1,
-                50
+                0.1,
+                6
               ]
             },
             {
               "name": "low",
               "band": [
-                1,
-                50,
-                1000,
-                5000
+                0.1,
+                6,
+                125,
+                600
               ]
             },
             {
               "name": "high",
               "band": [
-                1000,
-                5000,
-                20000,
-                100000
+                125,
+                600,
+                2500,
+                12500
               ]
             },
             {
               "name": "severe",
               "doc": "At this rate threads spend a measurable share of their time parked on locks.",
               "up": [
-                20000,
-                200000
+                2500,
+                25000
               ]
             }
           ]
         },
         {
           "name": "concentration",
-          "of": "avg",
           "modifiers": [
             {
               "name": "spread",
-              "down": [
-                0.2,
-                0.4
-              ]
+              "when": "min(ramp(max({mysql.innodb.mutex_waits_by_site.delta}) / max(1, {mysql.innodb.mutex_waits_total.delta}), 0.4, 0.2), ramp({mysql.innodb.mutex_waits_total.slope}, 0.5, 2))"
             },
             {
               "name": "concentrated",
               "doc": "Most of the waiting is on one lock instance, which is the case worth chasing.",
-              "up": [
-                0.4,
-                0.7
-              ]
+              "when": "min(ramp(max({mysql.innodb.mutex_waits_by_site.delta}) / max(1, {mysql.innodb.mutex_waits_total.delta}), 0.4, 0.7), ramp({mysql.innodb.mutex_waits_total.slope}, 0.5, 2))"
             }
-          ]
+          ],
+          "type": "fuzzy",
+          "doc": "Share of the window's waits at the single busiest lock site (source file and line), counted from per-site window deltas: the site that piled up waits since startup is not the one that matters if it is quiet now. Only asserted once waits arrive at half a second or more -- on a near-idle server one wait would otherwise be '100% concentrated'."
         }
       ]
     },

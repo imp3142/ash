@@ -563,6 +563,27 @@
       }
     },
     {
+      "name": "mysql.innodb.mutex_waits_by_site",
+      "type": "timeseries",
+      "unit": "waits",
+      "doc": "OS waits per lock site (source file and line), summed over every instance of that site, from SHOW ENGINE INNODB MUTEX. Cumulative per capture. A site is the stable identity in that listing: instances are not, because only those with waits are printed and the list shifts between captures. Its window delta, per site, is what says where the waiting is happening now rather than where it piled up since startup.",
+      "tags": [
+        "mysql",
+        "innodb",
+        "concurrency",
+        "contention"
+      ],
+      "counter": true,
+      "source": {
+        "kind": "regex",
+        "file": "*-mutex-status[12]",
+        "pattern": "(?:mutex|rwlock):\\s*(\\S+)\\s+waits=(\\d+)",
+        "row_key": "*",
+        "mode": "sum",
+        "group": 2
+      }
+    },
+    {
       "name": "mysql.innodb.mutex_instances",
       "type": "numeric",
       "unit": "instances",

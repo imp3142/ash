@@ -1,0 +1,130 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"ash/internal/config"
+)
+
+func write(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "ash.json")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestExampleParses(t *testing.T) {
+	c, err := config.Load(write(t, config.Example))
+	if err != nil {
+		t.Fatalf("the example config must load: %v", err)
+	}
+	if got := len(c.Providers); got != 3 {
+		t.Errorf("providers = %d, want 3", got)
+	}
+	if c.Default != "claude" {
+		t.Errorf("default = %q", c.Default)
+	}
+	p, err := c.Provider("")
+	if err != nil || p.Name != "claude" {
+		t.Errorf("Provider(\"\") = %v, %v; want the default", p, err)
+	}
+	if _, err := c.Provider("nope"); err == nil {
+		t.Error("an unknown provider must be an error")
+	}
+}
+
+func TestMissingFileIsNotAnError(t *testing.T) {
+	// Every command that does not talk to a model has to keep working on a
+	// machine that has never configured one.
+	c, err := config.Load(filepath.Join(t.TempDir(), "absent.json"))
+	if err == nil {
+		t.Fatal("an explicitly named missing file should be reported")
+	}
+	c, err = config.Load(filepath.Join(t.TempDir(), "nowhere", "ash.json"))
+	if err == nil {
+		t.Fatal("want an error for a named path that does not exist")
+	}
+	t.Setenv("ASH_CONFIG", filepath.Join(t.TempDir(), "absent.json"))
+	if c, err = config.Load(""); err != nil {
+		t.Fatalf("an absent config must be empty, not fatal: %v", err)
+	}
+	if len(c.Providers) != 0 || c.Path != "" {
+		t.Errorf("want an empty config, got %+v", c)
+	}
+	if _, err := c.Provider(""); err == nil {
+		t.Error("asking for a provider with none configured must explain itself")
+	}
+}
+
+func TestRejectsMistakes(t *testing.T) {
+	for name, body := range map[string]string{
+		"unknown kind":      `{"providers":{"x":{"kind":"gemini","model":"m"}}}`,
+		"no model":          `{"providers":{"x":{"kind":"openai"}}}`,
+		"bad effort":        `{"providers":{"x":{"kind":"anthropic","model":"m","effort":"turbo"}}}`,
+		"bad thinking":      `{"providers":{"x":{"kind":"anthropic","model":"m","thinking":"hard"}}}`,
+		"default undefined": `{"default":"y","providers":{"x":{"kind":"openai","model":"m"}}}`,
+		"solve undefined":   `{"providers":{"x":{"kind":"openai","model":"m"}},"solve":{"provider":"y"}}`,
+		"server neither":    `{"mcpServers":{"s":{}}}`,
+		"server both":       `{"mcpServers":{"s":{"command":"c","url":"http://x"}}}`,
+		// A misspelled key silently doing nothing is the worst outcome for a
+		// config file, so unknown fields are rejected outright.
+		"typo": `{"provider":{"x":{"kind":"openai","model":"m"}}}`,
+	} {
+		if _, err := config.Load(write(t, body)); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+func TestKeyComesFromTheEnvironmentNotTheFile(t *testing.T) {
+	c, err := config.Load(write(t, `{"providers":{
+		"a":{"kind":"anthropic","model":"m"},
+		"o":{"kind":"openai","model":"m","api_key_env":"MY_KEY"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
+	t.Setenv("MY_KEY", "")
+	if _, ok := c.Providers["a"].APIKey(); ok {
+		t.Error("no key set, but one was reported")
+	}
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "tok")
+	if k, ok := c.Providers["a"].APIKey(); !ok || k != "tok" {
+		t.Errorf("the anthropic fallback env var should be read: %q %v", k, ok)
+	}
+	if got := c.Providers["o"].KeyEnv(); got != "MY_KEY" {
+		t.Errorf("KeyEnv = %q, want the configured name", got)
+	}
+	t.Setenv("MY_KEY", "sk-test")
+	if k, _ := c.Providers["o"].APIKey(); k != "sk-test" {
+		t.Errorf("key = %q", k)
+	}
+}
+
+func TestSearchOrderPrefersTheWorkingDirectory(t *testing.T) {
+	dir := t.TempDir()
+	local := filepath.Join(dir, config.Filename)
+	if err := os.WriteFile(local, []byte(`{"providers":{"local":{"kind":"openai","model":"m"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := write(t, `{"providers":{"env":{"kind":"openai","model":"m"}}}`)
+	t.Setenv("ASH_CONFIG", other)
+	t.Chdir(dir)
+
+	c, err := config.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Providers["local"]; !ok {
+		t.Errorf("./%s should win over $ASH_CONFIG; got %v", config.Filename, c.ProviderNames())
+	}
+	if !strings.HasSuffix(c.Path, config.Filename) {
+		t.Errorf("path = %q", c.Path)
+	}
+}

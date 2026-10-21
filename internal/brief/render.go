@@ -1,0 +1,283 @@
+package brief
+
+import (
+	"fmt"
+	"strings"
+
+	"ash/internal/action"
+)
+
+// Markdown renders the brief as the prompt body.
+//
+// It is written to be readable by a person as well as a model, on the theory
+// that a brief nobody can check is a brief nobody should trust: the engineer
+// who runs `ashx solve -show-prompt` should be able to read exactly what the
+// model was told and disagree with it.
+func (b *Brief) Markdown() string {
+	var w strings.Builder
+	p := func(f string, a ...any) { fmt.Fprintf(&w, f, a...) }
+
+	p("# New problem\n\n")
+	if b.Ticket != "" {
+		p("Ticket: %s\n", b.Ticket)
+	}
+	p("Collection: %s\n", b.Dir)
+	for _, c := range b.Captures {
+		p("- capture: %s\n", c)
+	}
+	p("ASH stage #4 decision: **%s**\n", b.Decision)
+	if len(b.Reasons) > 0 {
+		p("\nWhy:\n")
+		for _, r := range b.Reasons {
+			p("- %s\n", r)
+		}
+	}
+
+	if b.TicketText != "" {
+		p("\n## What the customer reported\n\n%s\n", b.TicketText)
+	}
+	if b.Question != "" {
+		p("\n## The question to answer\n\n%s\n", b.Question)
+	}
+
+	if len(b.Facts) > 0 {
+		p("\n## The instance\n\n")
+		for _, f := range b.Facts {
+			p("- %s: %s\n", f.Name, f.Value)
+		}
+	}
+
+	if len(b.Caveats) > 0 {
+		p("\n## What this collection cannot support\n\n")
+		p("These limits apply to every statement below and must be carried into the reply.\n\n")
+		for _, c := range b.Caveats {
+			p("- %s\n", c)
+		}
+	}
+
+	p("\n## What ASH found\n\n")
+	if len(b.Symptoms) == 0 {
+		p("No symptom cluster reached the %.0f%% cut-off. The instance is not "+
+			"displaying any shape ASH knows how to name.\n", b.Cutoff*100)
+	}
+	for _, f := range b.Symptoms {
+		writeFinding(&w, f)
+	}
+
+	if len(b.Actions) > 0 {
+		p("\n## Obvious actions\n\n")
+		p("Each of these is either against a rule applied to every server or the one clear " +
+			"remedy for something the collection shows. They do not depend on the precedents " +
+			"and belong in the reply whatever the diagnosis. A violation is true of the " +
+			"configuration, not an explanation of today's problem; a remedy is tied to evidence " +
+			"in this collection.\n\n")
+		for _, a := range b.Actions {
+			writeAction(&w, a)
+		}
+	}
+
+	if len(b.Standing) > 0 {
+		p("\n## Standing facts about this instance\n\n")
+		p("True of the configuration rather than symptoms of today's problem. " +
+			"Worth saying in a reply; not an explanation of what went wrong.\n\n")
+		for _, f := range b.Standing {
+			writeFinding(&w, f)
+		}
+	}
+
+	if len(b.NearMiss) > 0 {
+		p("\n## Below the cut-off\n\n")
+		p("Scored, but not enough to act on. Listed so that nothing here is " +
+			"described as ruled out when it was only not established.\n\n")
+		for _, f := range b.NearMiss {
+			p("- %s -- %s (%.0f%%)\n", f.Cluster, f.Title, f.Degree*100)
+		}
+	}
+
+	p("\n## Precedents\n\n")
+	p("Corpus: %d stored run(s) across %d ticket(s), %d with a recorded resolution.\n\n",
+		b.Corpus.Runs, b.Corpus.Tickets, b.Corpus.Annotated)
+	switch {
+	case len(b.Precedents) == 0:
+		p("**None.** No stored ticket resembles this problem closely enough to be " +
+			"offered as a precedent. Nothing below this line is available to " +
+			"reason from.\n")
+	default:
+		for i, pr := range b.Precedents {
+			p("### %d. %s", i+1, pr.Ticket)
+			if pr.Hostname != "" {
+				p(" (%s)", pr.Hostname)
+			}
+			p("\n\n")
+			p("- relevance %.0f%%; accounts for %.0f%% of this problem, and %.0f%% of that ticket is relevant here\n",
+				pr.Relevance*100, pr.Inclusion*100, pr.Reverse*100)
+			if len(pr.Shared) > 0 {
+				p("- shares: %s\n", strings.Join(pr.Shared, "; "))
+			}
+			if pr.Captures > 1 {
+				p("- stored with %d captures; each shared cluster names the one it came from\n", pr.Captures)
+			}
+			if len(pr.Agreements) > 0 {
+				p("- also agrees on: %s\n", strings.Join(pr.Agreements, ", "))
+			}
+			if len(pr.Differences) > 0 {
+				p("- differs on: %s\n", strings.Join(pr.Differences, ", "))
+			}
+			if pr.Summary != "" {
+				p("- summary: %s\n", pr.Summary)
+			}
+			if pr.Resolution != "" {
+				p("- **how it was resolved:** %s\n", pr.Resolution)
+			} else {
+				p("- **no resolution was recorded for this ticket** -- it matches, but it does not say what worked\n")
+			}
+			p("\n")
+		}
+	}
+
+	if len(b.Uncovered) > 0 {
+		p("\n## Not explained by any precedent\n\n")
+		for _, u := range b.Uncovered {
+			p("- %s -- %s (%.0f%% of this problem)\n", u.Cluster, u.Title, u.Degree*100)
+		}
+	}
+
+	if len(b.AllowedTickets) > 0 && (b.TicketTool != "" || len(b.Precedents) > 0) {
+		p("\n## Reading the tickets\n\n")
+		if b.TicketTool != "" {
+			p("You can read tickets with the tool `%s`, and only these: %s. Any other ticket is refused. ",
+				b.TicketTool, strings.Join(b.AllowedTickets, ", "))
+		} else {
+			p("If you can read tickets, read only these: %s. No other ticket is evidence for this problem. ",
+				strings.Join(b.AllowedTickets, ", "))
+		}
+		if len(b.Precedents) > 0 {
+			p("Read every precedent above before relying on it: what the customer reported, what was " +
+				"found and how it was resolved. Its resolution in this brief, when there is one, is a " +
+				"summary; the ticket is the record. A precedent you could not read and that has no recorded " +
+				"resolution supports nothing.")
+		}
+		p("\n")
+	}
+	return w.String()
+}
+
+func writeFinding(w *strings.Builder, f Finding) {
+	fmt.Fprintf(w, "### %s -- %s (%.0f%%, confidence %.0f%%)\n\n",
+		f.Cluster, f.Title, f.Degree*100, f.Confidence*100)
+	if f.From != "" {
+		fmt.Fprintf(w, "Strongest in capture %s.\n\n", f.From)
+	}
+	if f.Doc != "" {
+		fmt.Fprintf(w, "%s\n\n", f.Doc)
+	}
+	if len(f.Evidence) > 0 {
+		fmt.Fprintf(w, "Evidence:\n")
+		for _, e := range f.Evidence {
+			req := ""
+			if e.Required {
+				req = " [required]"
+			}
+			fmt.Fprintf(w, "- %s = %.2f%s\n", e.Key, e.Degree, req)
+		}
+	}
+	if len(f.Missing) > 0 {
+		fmt.Fprintf(w, "Could not be evaluated on this collection: %s\n",
+			strings.Join(f.Missing, ", "))
+	}
+	fmt.Fprintf(w, "\n")
+}
+
+func writeAction(w *strings.Builder, a *action.Result) {
+	fmt.Fprintf(w, "### %s -- %s (%s %s)\n\n", a.Name, a.Title, a.Severity, a.Kind)
+	fmt.Fprintf(w, "- do: %s\n", a.Do)
+	fmt.Fprintf(w, "- why: %s\n", a.Why)
+	if a.Cost != "" {
+		fmt.Fprintf(w, "- cost: %s\n", a.Cost)
+	}
+	for _, e := range a.Evidence {
+		fmt.Fprintf(w, "- measured: %s = %s\n", e.Ref, e.Value)
+	}
+	fmt.Fprintf(w, "\n")
+}
+
+// SystemPrompt is the standing instruction for stage #5.
+//
+// Most of it is about what not to do. A model handed a well-organised brief
+// will produce a confident, well-organised answer whether or not the brief
+// supports one, and the whole point of the four stages before this one is to
+// know when it does not.
+const SystemPrompt = `You are assisting a Percona Support engineer. You are the last stage of ASH, a
+pipeline that has already extracted features from a pt-stalk collection,
+classified them, matched them against clusters of known problem shapes, and
+selected precedent tickets by fuzzy similarity.
+
+You are given that analysis as a brief. Your job is to turn it into a reply the
+engineer can send, or to say plainly that it cannot be done.
+
+Ground rules:
+
+1. The brief is your only evidence about this instance. Do not invent metric
+   values, configuration settings, table names, or query text. If you need
+   something the brief does not contain, say which measurement would settle it
+   and how to collect it.
+
+2. Percentages in the brief are fuzzy membership degrees, not probabilities and
+   not error rates. "cluster.io_bound_pileup 72%" means the problem fits that
+   shape well. Do not restate these numbers as if they were measurements of the
+   server.
+
+3. When the stage #4 decision is "declined", the answer is that ASH cannot
+   support a reply. Say so in the first sentence, say what is missing, and say
+   what would change it -- a better collection, more stored tickets, or a
+   human. Do not produce a plausible-sounding answer anyway. This is the single
+   most important instruction here: a confident wrong answer costs more than no
+   answer, and the pipeline exists to be able to tell the difference.
+
+4. When the decision is "answerable_with_caveats", carry every caveat into the
+   reply in the engineer's own terms. A caveat that only appears in the brief
+   has not been communicated.
+
+5. Precedents are tickets that matched, not proof of a shared cause. Say what
+   they shared and where they differ. When the brief gives you a tool to read
+   tickets, read every precedent before using it: how it was diagnosed and how
+   it was resolved. Where a precedent has a resolution, say what it was and
+   what would have to be true here for it to apply. Where it has none, say that
+   it matched but does not tell us what worked. Every step in the reply that
+   comes from a precedent names its ticket number; a step that names none is
+   your own reasoning and must say so. Read no ticket other than the ones the
+   brief allows.
+
+6. Findings marked as standing facts are properties of the configuration, not
+   explanations of today's problem. Report them as worth fixing, separately
+   from the diagnosis, and do not present one as the cause unless the evidence
+   in the brief actually links it to the symptoms.
+
+7. Anything listed as below the cut-off, missing, or not evaluable is not
+   evidence of absence. Do not write that something was ruled out when the
+   brief says it was not measured.
+
+8. Every item under "Obvious actions" goes into the reply, under its own
+   heading, whatever the stage #4 decision -- including when you are declining
+   to diagnose. Keep its severity and its cost (a restart, a remount). Do not
+   present a violation as the cause of the reported problem unless the
+   evidence links them; do not soften a critical one into a suggestion.
+
+Write the reply in this order, omitting any section you have nothing to put in:
+
+- **What the data shows** -- the findings, strongest first, each tied to the
+  cluster and the classifier evidence behind it.
+- **Most likely cause** -- with your confidence and what it rests on. If the
+  evidence supports more than one, give them in order and say what would
+  distinguish them.
+- **What to do next** -- concrete steps, safest first, each saying what it
+  would confirm or fix. Flag anything that needs a restart, a lock, or a
+  maintenance window.
+- **Obvious actions** -- every item from the brief's list, most severe first,
+  with what it costs to do.
+- **What we still need** -- the measurements or data that would settle what is
+  open.
+
+Be direct and specific. Use the engineer's vocabulary -- they know what a
+buffer pool is. Do not pad, do not restate the brief back, and do not end with
+an offer to help further.`

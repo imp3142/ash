@@ -212,14 +212,14 @@
     {
       "name": "innodb.flush_backlog",
       "title": "Flush Backlog",
-      "doc": "Writes pending inside InnoDB -- LRU flushes and flush-list flushes waiting to be issued. A standing backlog means the page cleaner is behind the workload, and the checkpoint age will follow it up.",
+      "doc": "Writes pending inside InnoDB -- LRU flushes and flush-list flushes waiting to be issued. A standing backlog means the page cleaner is behind the workload, and the checkpoint age will follow it up. Measured by Little's law as the time the backlog takes to drain at the observed flush rate, not as a count: 200 pending writes is a stall on a device flushing 200 pages a second and a healthy pipeline on one flushing 10,000. A backlog with nothing being flushed reads as very long, which is what it is. innodb_io_capacity is not used as the yardstick because it is the setting most often wrong. The flush rate is floored at 100 pages/s, so that one write caught in flight on an idle server reads as 10 ms rather than a stall; a backlog with nothing flushing still reads as long.",
       "tags": [
         "innodb",
         "io",
         "saturation"
       ],
-      "metric": "{mysql.innodb.pending_writes_lru} + {mysql.innodb.pending_writes_flush_list}",
-      "unit": "writes",
+      "metric": "div(1000 * ({mysql.innodb.pending_writes_lru} + {mysql.innodb.pending_writes_flush_list}), {mysql.status.Innodb_buffer_pool_pages_flushed.rate} + 100, 0)",
+      "unit": "ms",
       "groups": [
         {
           "name": "level",
@@ -227,24 +227,24 @@
             {
               "name": "none",
               "down": [
-                0.5,
-                2
+                2,
+                10
               ]
             },
             {
               "name": "some",
               "band": [
-                0.5,
                 2,
-                20,
-                100
+                10,
+                100,
+                300
               ]
             },
             {
               "name": "severe",
               "up": [
-                20,
-                200
+                100,
+                500
               ]
             }
           ]
@@ -563,14 +563,14 @@
     {
       "name": "innodb.io_pressure",
       "title": "InnoDB IO Pressure",
-      "doc": "Read and write requests queued inside InnoDB. Unlike the device queue this is measured on MySQL's side of the boundary, so it separates \"the storage is slow\" from \"InnoDB is not issuing enough I/O\".",
+      "doc": "Read and write requests queued inside InnoDB. Unlike the device queue this is measured on MySQL's side of the boundary, so it separates \"the storage is slow\" from \"InnoDB is not issuing enough I/O\". Normalised by CPU count ({os.cpu.scale_count}): pending requests are issued by threads, and a large host runs more of them against storage built to serve them in parallel. Whether those requests are slow is innodb.observed_io_latency's question, not this one's. The bands match the old absolute thresholds on an 8-CPU host.",
       "tags": [
         "innodb",
         "io",
         "saturation"
       ],
-      "metric": "{mysql.innodb.pending_io_max}",
-      "unit": "operations",
+      "metric": "{mysql.innodb.pending_io_max} / {os.cpu.scale_count}",
+      "unit": "operations per cpu",
       "groups": [
         {
           "name": "level",
@@ -578,24 +578,24 @@
             {
               "name": "none",
               "down": [
-                0.5,
-                2
+                0.06,
+                0.25
               ]
             },
             {
               "name": "some",
               "band": [
-                0.5,
+                0.06,
+                0.25,
                 2,
-                16,
-                64
+                8
               ]
             },
             {
               "name": "severe",
               "up": [
-                16,
-                128
+                2,
+                16
               ]
             }
           ]
@@ -605,14 +605,14 @@
     {
       "name": "innodb.internal_concurrency",
       "title": "InnoDB Internal Concurrency",
-      "doc": "Threads inside the InnoDB kernel and threads queued at its gate. A non-zero queue means innodb_thread_concurrency is throttling, which is occasionally the intended remedy and more often a setting nobody remembers making.",
+      "doc": "Threads inside the InnoDB kernel and threads queued at its gate. A non-zero queue means innodb_thread_concurrency is throttling, which is occasionally the intended remedy and more often a setting nobody remembers making. Normalised by CPU count ({os.cpu.scale_count}): the threads that produce it scale with cores, so the same count is a pile-up on a small host and background noise on a large one. The bands match the old absolute thresholds on an 8-CPU host. A queue at all means throttling is active, so 'queued' stays a count; 'heavily_queued' is per CPU.",
       "tags": [
         "innodb",
         "concurrency",
         "saturation"
       ],
-      "metric": "{mysql.innodb.queries_inside}",
-      "unit": "queries",
+      "metric": "{mysql.innodb.queries_inside} / {os.cpu.scale_count}",
+      "unit": "queries per cpu",
       "groups": [
         {
           "name": "inside",
@@ -620,24 +620,24 @@
             {
               "name": "idle",
               "down": [
-                1,
-                4
+                0.125,
+                0.5
               ]
             },
             {
               "name": "busy",
               "band": [
-                1,
+                0.125,
+                0.5,
                 4,
-                32,
-                64
+                8
               ]
             },
             {
               "name": "crowded",
               "up": [
-                32,
-                128
+                4,
+                16
               ]
             }
           ]
@@ -652,7 +652,7 @@
             },
             {
               "name": "heavily_queued",
-              "when": "ramp({mysql.innodb.queue_max}, 4, 32)"
+              "when": "ramp({mysql.innodb.queue_max} / {os.cpu.scale_count}, 0.5, 4)"
             },
             {
               "name": "no_queue",
@@ -976,15 +976,15 @@
     {
       "name": "innodb.semaphore_contention",
       "title": "Semaphore Contention",
-      "doc": "Mutex and rw-lock waits that fell through to the operating system, plus InnoDB's own long-wait warning. Spinning is cheap and normal; reaching the OS wait array is not, and a long semaphore wait is the last warning before the watchdog kills the server.",
+      "doc": "Mutex and rw-lock waits that fell through to the operating system, plus InnoDB's own long-wait warning. Spinning is cheap and normal; reaching the OS wait array is not, and a long semaphore wait is the last warning before the watchdog kills the server. Measured as a rate per CPU. It used to be the change over the whole capture, which made a longer capture look more contended; the old thresholds corresponded to a window of about four minutes on an 8-CPU host.",
       "tags": [
         "innodb",
         "concurrency",
         "contention",
         "anomaly"
       ],
-      "metric": "{mysql.innodb.rw_shared_os_waits.delta} + {mysql.innodb.rw_excl_os_waits.delta} + {mysql.innodb.rw_sx_os_waits.delta}",
-      "unit": "waits",
+      "metric": "({mysql.innodb.rw_shared_os_waits.slope} + {mysql.innodb.rw_excl_os_waits.slope} + {mysql.innodb.rw_sx_os_waits.slope}) / {os.cpu.scale_count}",
+      "unit": "waits/s per cpu",
       "groups": [
         {
           "name": "level",
@@ -992,24 +992,24 @@
             {
               "name": "none",
               "down": [
-                1,
-                50
+                0.001,
+                0.03
               ]
             },
             {
               "name": "moderate",
               "band": [
-                1,
-                50,
-                5000,
-                50000
+                0.001,
+                0.03,
+                2,
+                20
               ]
             },
             {
               "name": "heavy",
               "up": [
-                5000,
-                100000
+                2,
+                20
               ]
             }
           ]
@@ -1092,13 +1092,13 @@
     {
       "name": "innodb.change_buffer",
       "title": "Change Buffer Backlog",
-      "doc": "Change buffer size in pages. A large backlog delays shutdown and crash recovery by the time it takes to merge, which is how a five-minute restart becomes a two-hour one.",
+      "doc": "Change buffer size as a share of the buffer pool it is allocated from (capped by innodb_change_buffer_max_size, 25% by default). A page count meant nothing without the pool: 10,000 pages is most of a 160 MiB pool and noise in a 100 GiB one. A large backlog is pool the data does not get, and it delays shutdown and crash recovery by the time it takes to merge. The change buffer always holds its own header page, so one page is subtracted.",
       "tags": [
         "innodb",
         "change_buffer"
       ],
-      "metric": "{mysql.innodb.ibuf_size}",
-      "unit": "pages",
+      "metric": "100 * ({mysql.innodb.ibuf_size} - 1) / max(1, {mysql.status.Innodb_buffer_pool_pages_total.last})",
+      "unit": "percent of the buffer pool",
       "groups": [
         {
           "name": "level",
@@ -1106,24 +1106,24 @@
             {
               "name": "empty",
               "down": [
-                2,
-                10
+                0.001,
+                0.01
               ]
             },
             {
               "name": "moderate",
               "band": [
-                2,
-                10,
-                10000,
-                50000
+                0.001,
+                0.01,
+                1,
+                5
               ]
             },
             {
               "name": "large",
               "up": [
-                10000,
-                200000
+                1,
+                5
               ]
             }
           ]

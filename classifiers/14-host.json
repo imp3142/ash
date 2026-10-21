@@ -1,0 +1,500 @@
+{
+  "pack": "host",
+  "description": "Host dimensions read across the OS/database boundary: where the database's I/O actually goes and what it costs from InnoDB's side, the softirq and inter-processor interrupt work that host averages hide, how much memory static huge pages leave for everything else, and whether memory pressure is happening now or only left marks since boot. Built on the /proc captures, so they decide on collections without sysstat.",
+  "classifiers": [
+    {
+      "name": "io.storage_visibility",
+      "title": "Storage Visibility",
+      "doc": "Whether the host's block-device statistics can see the database's I/O at all. With O_DIRECT every InnoDB read and write reaches a block device, so the bytes iostat and diskstats count should be at least the bytes InnoDB moves. When InnoDB is busy and the block layer is not, the database's storage is somewhere the block layer cannot see -- NFS or another network filesystem, or the page cache under a buffered flush method -- and every block-device verdict (utilisation, latency, iowait, queue depth) describes some other disk. Read this before believing an idle-storage verdict.",
+      "tags": ["io", "cross_layer", "observability"],
+      "metric": "{os.storage.block_coverage}",
+      "unit": "ratio",
+      "applies_when": "{mysql.innodb.io_bytes_per_s} >= 1048576",
+      "groups": [
+        {
+          "name": "level",
+          "doc": "Block-device bytes per InnoDB data byte.",
+          "modifiers": [
+            { "name": "invisible", "doc": "The block layer carries a few percent of what InnoDB moves, or less.", "down": [0.05, 0.2] },
+            { "name": "partial", "band": [0.05, 0.2, 0.5, 0.8] },
+            { "name": "visible", "doc": "The block layer carries the database's I/O; block-device verdicts apply to it.", "up": [0.5, 0.8] }
+          ]
+        },
+        {
+          "name": "path",
+          "type": "fuzzy",
+          "doc": "Where the I/O the block layer cannot see is going, judged by whether network receive accounts for InnoDB's reads.",
+          "modifiers": [
+            { "name": "over_network", "doc": "InnoDB's reads arrive as network traffic: the datadir is on network storage and the NIC is its storage path.", "when": "min(ramp({x}, 0.2, 0.05), ramp(nz({os.storage.net_rx_per_innodb_read}), 0.5, 0.9))" },
+            { "name": "unaccounted", "doc": "Neither the block layer nor the network carries InnoDB's reads: most likely served from the OS page cache because the flush method is buffered.", "when": "min(ramp({x}, 0.2, 0.05), ramp(nz({os.storage.net_rx_per_innodb_read}), 0.5, 0.2))" },
+            { "name": "local_block", "when": "ramp({x}, 0.2, 0.5)" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "io.datadir_location",
+      "title": "Datadir Location",
+      "doc": "Whether the data directory is on network storage, judged by evidence rather than by matching mount points: network filesystems are mounted, InnoDB's I/O does not reach the block layer, and network receive accounts for InnoDB's reads. A datadir on NFS changes what every other storage verdict means: latency belongs to the filer and the network path, iostat cannot see it, and iowait stays at zero however long threads wait.",
+      "tags": ["io", "nfs", "cross_layer", "inventory"],
+      "groups": [
+        {
+          "name": "location",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "network_storage", "doc": "lsof shows mysqld's working directory (its datadir) on a network mount, or the traffic evidence says so.", "when": "probor(nz({os.proc.mysqld_cwd_on_network_fs}), min({@io.nfs_storage.present}, {@io.storage_visibility.over_network}))" },
+            { "name": "network_storage_suspected", "doc": "InnoDB's reads arrive over the network but no network filesystem is mounted: iSCSI, NBD or a cloud block device presented without a visible block device.", "when": "min(fnot({@io.nfs_storage.present}), {@io.storage_visibility.over_network})" },
+            { "name": "local_block_device", "when": "min({@io.storage_visibility.local_block}, fnot(nz({os.proc.mysqld_cwd_on_network_fs})))" },
+            { "name": "undetermined", "doc": "InnoDB moved too little data in the window to tell.", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "io.nfs_client_config",
+      "title": "NFS Client Configuration",
+      "doc": "How the NFS mounts are set up, where that bears on a database. Without nconnect a mount is one TCP connection to its server: all of its traffic is one flow, hashed to one NIC queue and processed on one CPU's softirq, with one TCP window bounding throughput per round trip. NFSv3 has no delegations and serialises less well than v4.1 under concurrent access.",
+      "tags": ["io", "nfs", "config"],
+      "applies_when": "{os.fs.network_mounts.max} > 0",
+      "groups": [
+        {
+          "name": "connections",
+          "modifiers": [
+            { "name": "single_connection", "eq": 0 },
+            { "name": "multi_connection", "eq": 1 }
+          ]
+        },
+        {
+          "name": "version",
+          "from": "os.nfs.version",
+          "modifiers": [
+            { "name": "nfs_v3", "match": ["^3"] },
+            { "name": "nfs_v4", "match": ["^4"] }
+          ]
+        }
+      ],
+      "metric": "{os.nfs.nconnect}"
+    },
+    {
+      "name": "innodb.observed_io_latency",
+      "title": "InnoDB-Observed Read Latency",
+      "doc": "Data-file read latency as InnoDB experiences it, estimated by Little's law from the reads in flight and the read rate. Unlike iostat's await it is measured from the database's side, so it covers NFS, iSCSI and cloud volumes, and includes everything between InnoDB and the media: the filesystem, the network, the filer's cache. Bands are written for flash-backed storage; one millisecond is a good network filer, ten is a struggling one. Where iostat also exists, InnoDB's figure is the larger one by the queueing between the two -- compare them before blaming the device.",
+      "tags": ["innodb", "io", "latency", "cross_layer"],
+      "metric": "{mysql.innodb.read_latency_ms_est}",
+      "unit": "ms",
+      "applies_when": "{mysql.innodb.physical_reads_per_s} >= 20 && nz({mysql.status.Innodb_buffer_pool_read_ahead.rate}) < 0.3 * {mysql.innodb.physical_reads_per_s}",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "excellent", "down": [0.3, 0.6] },
+            { "name": "good", "band": [0.3, 0.6, 1.5, 2.5] },
+            { "name": "acceptable", "band": [1.5, 2.5, 5, 8] },
+            { "name": "poor", "band": [5, 8, 15, 25] },
+            { "name": "severe", "up": [15, 25] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.observed_fsync_latency",
+      "title": "InnoDB-Observed Fsync Latency",
+      "doc": "Data-file fsync latency as InnoDB experiences it, by Little's law over the pending-fsync count. On network storage an fsync is a COMMIT round trip to the server and is usually where durability costs show first.",
+      "tags": ["innodb", "io", "latency", "durability", "cross_layer"],
+      "metric": "{mysql.innodb.fsync_latency_ms_est}",
+      "unit": "ms",
+      "applies_when": "{mysql.status.Innodb_data_fsyncs.rate} >= 5",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "fast", "down": [0.5, 1] },
+            { "name": "moderate", "band": [0.5, 1, 3, 5] },
+            { "name": "slow", "band": [3, 5, 10, 20] },
+            { "name": "very_slow", "up": [10, 20] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.storage_dependence",
+      "title": "Storage Reads per Query",
+      "doc": "How many data-file reads each client statement causes. The buffer pool hit ratio is a ratio of page requests and stays above 99% on workloads that are entirely storage-bound, because each query requests thousands of pages; reads per query says how many storage round trips stand between a client and its answer. Multiply by the observed read latency for the storage time per query.",
+      "tags": ["innodb", "io", "workload", "cross_layer"],
+      "metric": "{mysql.innodb.physical_reads_per_query}",
+      "unit": "reads/query",
+      "applies_when": "{mysql.status.Questions.rate} >= 1",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "memory_resident", "down": [0.01, 0.05] },
+            { "name": "light", "band": [0.01, 0.05, 0.3, 0.8] },
+            { "name": "heavy", "band": [0.3, 0.8, 4, 8] },
+            { "name": "storage_bound", "doc": "Several storage reads per statement: query latency is set by storage latency.", "up": [4, 8] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "innodb.physical_read_rate",
+      "title": "InnoDB Physical Read Rate",
+      "doc": "Data-file reads per second, whatever the storage. Absolute volume, for reading next to reads per query and observed latency: a thousand reads a second at a millisecond each is a thread's worth of waiting continuously.",
+      "tags": ["innodb", "io"],
+      "metric": "{mysql.innodb.physical_reads_per_s}",
+      "unit": "reads/s",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "negligible", "down": [5, 20] },
+            { "name": "low", "band": [5, 20, 100, 250] },
+            { "name": "moderate", "band": [100, 250, 800, 1500] },
+            { "name": "high", "band": [800, 1500, 4000, 8000] },
+            { "name": "very_high", "up": [4000, 8000] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "io.deleted_files_held",
+      "title": "Deleted Files Held Open",
+      "doc": "Space held by files mysqld still has open after they were deleted. Typical database causes: a large on-disk temporary table or filesort of a running query, binary logs purged while a reader (a replica dump thread, a backup) still holds them, a log rotated without FLUSH LOGS. The space only comes back when the handle closes, so a filling filesystem whose files do not add up is this.",
+      "tags": ["io", "capacity", "mysqld"],
+      "metric": "{os.proc.mysqld_deleted_bytes} / 1073741824",
+      "unit": "GiB",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "negligible", "down": [0.1, 0.5] },
+            { "name": "some", "band": [0.1, 0.5, 2, 5] },
+            { "name": "large", "up": [2, 5] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "io.network_filesystem_capacity",
+      "title": "Network Filesystem Capacity",
+      "doc": "How full the fullest network filesystem is. The local capacity check reads /dev/ devices only; on a host whose datadir, binlogs or backups live on NFS this is the capacity that runs out. It names the fullest mount, which may be a backup target rather than the datadir.",
+      "tags": ["io", "nfs", "capacity"],
+      "applies_when": "{os.fs.network_mounts.max} > 0",
+      "metric": "{os.fs.network_max_used_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "of": "max",
+          "modifiers": [
+            { "name": "ample", "down": [50, 65] },
+            { "name": "adequate", "band": [50, 65, 75, 85] },
+            { "name": "tight", "band": [75, 85, 90, 95] },
+            { "name": "critical", "up": [90, 95] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.softirq_load",
+      "title": "Softirq Load",
+      "doc": "Share of all CPU spent in softirq context -- mostly network receive and transmit, block completions, timers. High on hosts moving a lot of packets: replication, Galera, clients pulling large results, and network storage, where every page read arrives as packets.",
+      "tags": ["cpu", "net", "irq"],
+      "metric": "coalesce({os.cpu.soft_pct}, {os.cpu.proc_softirq_pct})",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "negligible", "down": [1, 2] },
+            { "name": "noticeable", "band": [1, 2, 5, 8] },
+            { "name": "heavy", "band": [5, 8, 15, 20] },
+            { "name": "dominant", "up": [15, 20] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.softirq_concentration",
+      "title": "Softirq Concentration",
+      "doc": "Whether softirq work is spread over the CPUs or lands on one. Receive processing runs on the CPU that took the NIC interrupt, so one or two TCP flows (an NFS mount without nconnect, a replication stream, a single Galera peer) or a NIC with one queue pin it to one or two CPUs. A CPU near 100% softirq drops and delays packets while the host average looks idle.",
+      "tags": ["cpu", "net", "irq", "percpu"],
+      "applies_when": "{os.cpu.softirq_total_per_s} >= 1",
+      "requires": ["os.cpu.percpu_softirq_jiffies"],
+      "groups": [
+        {
+          "name": "balance",
+          "algo": "imbalance",
+          "over": "os.cpu.percpu_softirq_jiffies",
+          "of": "rate",
+          "modifiers": [ { "name": "balanced" }, { "name": "mild" }, { "name": "severe" }, { "name": "concentrated" } ]
+        },
+        {
+          "name": "hottest_core",
+          "type": "fuzzy",
+          "doc": "How busy the hottest CPU is with softirq work.",
+          "modifiers": [
+            { "name": "core_light", "when": "ramp({os.cpu.max_core_softirq_pct}, 20, 5)" },
+            { "name": "core_busy", "when": "min(ramp({os.cpu.max_core_softirq_pct}, 5, 20), ramp({os.cpu.max_core_softirq_pct}, 60, 40))" },
+            { "name": "core_saturated", "doc": "One CPU spends most of its time in softirq: it is the ceiling on packet processing.", "when": "ramp({os.cpu.max_core_softirq_pct}, 40, 60)" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.nic_queue_balance",
+      "title": "NIC Queue Balance",
+      "doc": "How evenly NIC interrupts spread over the receive/transmit queues. Receive-side scaling hashes each TCP flow to one queue, so a few busy queues among many idle ones mean the traffic is carried by a few flows -- typically storage (NFS without nconnect, iSCSI) or replication -- and those flows are processed by one CPU each.",
+      "tags": ["net", "irq"],
+      "applies_when": "{os.irq.nic_interrupts_per_s} >= 200",
+      "requires": ["os.irq.nic_queue"],
+      "groups": [
+        {
+          "name": "balance",
+          "algo": "imbalance",
+          "over": "os.irq.nic_queue",
+          "of": "rate",
+          "modifiers": [ { "name": "balanced" }, { "name": "mild" }, { "name": "severe" }, { "name": "concentrated" } ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.ipi_load",
+      "title": "Inter-Processor Interrupt Load",
+      "doc": "Function-call IPIs per CPU per second: one CPU interrupting another to run something on it -- cross-CPU TLB and cache maintenance, membarrier, smp_call_function from kernel modules, tracing and security agents. A few dozen a second is housekeeping; hundreds per CPU on an otherwise quiet host means something is making the kernel synchronise CPUs continuously. On a virtual machine each IPI is a VM exit, so the cost is higher than the count suggests.",
+      "tags": ["cpu", "irq", "virtualization"],
+      "metric": "{os.irq.function_call_per_cpu_s}",
+      "unit": "IPIs/s per CPU",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "quiet", "down": [50, 150] },
+            { "name": "normal", "band": [50, 150, 300, 500] },
+            { "name": "elevated", "band": [300, 500, 1500, 2500] },
+            { "name": "storm", "up": [1500, 2500] }
+          ]
+        },
+        {
+          "name": "tlb",
+          "type": "fuzzy",
+          "doc": "Whether TLB shootdowns are a material part of it: a process changing its memory map while running on many CPUs.",
+          "modifiers": [
+            { "name": "tlb_shootdowns_heavy", "when": "ramp({os.irq.tlb_shootdown_per_cpu_s}, 100, 500)" },
+            { "name": "tlb_shootdowns_light", "when": "ramp({os.irq.tlb_shootdown_per_cpu_s}, 500, 100)" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cpu.host_agents",
+      "title": "Non-Database CPU",
+      "doc": "CPU used by processes other than mysqld and pt-stalk's collectors -- security and monitoring agents, backup tools, other services -- as a share of the whole host, from the top snapshots. The point is to know before attributing host load to MySQL. A snapshot, so confidence is low with one or two iterations.",
+      "tags": ["cpu", "process", "attribution"],
+      "metric": "{os.proc.other_cpu_share_of_host}",
+      "unit": "percent of host",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "negligible", "down": [1, 2] },
+            { "name": "minor", "band": [1, 2, 6, 10] },
+            { "name": "significant", "band": [6, 10, 20, 30] },
+            { "name": "dominant", "up": [20, 30] }
+          ]
+        },
+        {
+          "name": "against_mysqld",
+          "type": "fuzzy",
+          "doc": "Whether those processes use more CPU than mysqld itself.",
+          "modifiers": [
+            { "name": "exceeds_mysqld", "when": "ramp({os.proc.other_cpu_pct.avg} / max(1, {os.proc.mysqld_cpu_pct.avg}), 0.8, 1.5)" },
+            { "name": "below_mysqld", "when": "ramp({os.proc.other_cpu_pct.avg} / max(1, {os.proc.mysqld_cpu_pct.avg}), 1.5, 0.8)" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.huge_pages",
+      "title": "Static Huge Pages",
+      "doc": "How much RAM is reserved as static huge pages. The reservation is taken at boot or by sysctl and is unavailable to the kernel, the page cache and every process that does not map hugetlbfs -- which means everything except a buffer pool started with large_pages. MemAvailable and 'free' never include it, so a host with a large reservation always looks nearly full.",
+      "tags": ["memory", "hugepages", "config"],
+      "metric": "{os.mem.huge_reserved_pct_of_ram}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "reservation",
+          "modifiers": [
+            { "name": "none", "down": [0.5, 1] },
+            { "name": "partial", "band": [0.5, 1, 50, 65] },
+            { "name": "dominant", "doc": "Most of RAM is in the reservation; the rest of the system lives in what is left.", "up": [50, 65] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.huge_page_fit",
+      "title": "Huge Page Fit",
+      "doc": "Whether the huge page reservation and the buffer pool agree. A reservation the buffer pool does not use is RAM taken from the system for nothing; a buffer pool larger than the reservation is allocated partly from ordinary memory while the reservation is still held, so the same memory is budgeted twice. Both are configuration mismatches that only show as memory pressure.",
+      "tags": ["memory", "hugepages", "mysql", "config"],
+      "applies_when": "{os.mem.huge_reserved_bytes} > 0",
+      "metric": "{os.mem.huge_used_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "usage",
+          "modifiers": [
+            { "name": "unused_reservation", "doc": "Most of the reserved pages are free.", "down": [20, 60] },
+            { "name": "partly_used", "band": [20, 60, 85, 95] },
+            { "name": "fully_used", "up": [85, 95] }
+          ]
+        },
+        {
+          "name": "buffer_pool",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "pool_in_huge_pages", "doc": "large_pages is on, the pool fits the reservation and mysqld maps huge pages.", "when": "min({mysql.var.large_pages}, ramp({os.mem.buffer_pool_vs_huge}, 1.1, 1.02), ramp(nz({os.proc.mysqld_hugetlb_kib}) * 1024 / max(1, {mysql.var.innodb_buffer_pool_size}), 0.5, 0.9))" },
+            { "name": "pool_exceeds_reservation", "when": "min({mysql.var.large_pages}, ramp({os.mem.buffer_pool_vs_huge}, 1.02, 1.1))" },
+            { "name": "reserved_but_not_used_by_mysql", "doc": "Huge pages are reserved but large_pages is off: unless another process maps them, the reservation is idle RAM.", "when": "fnot({mysql.var.large_pages})" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.non_huge_headroom",
+      "title": "Memory Outside Huge Pages",
+      "doc": "Available memory measured against the RAM that is not reserved as huge pages -- the region where the kernel, the page cache, mysqld's per-connection and temporary memory, and every other process all compete. On a host with a large reservation this, not total RAM, decides whether something gets swapped or killed.",
+      "tags": ["memory", "hugepages"],
+      "applies_when": "{os.mem.huge_reserved_pct_of_ram} >= 5",
+      "metric": "{os.mem.available_pct_of_non_huge}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "critical", "down": [5, 10] },
+            { "name": "tight", "band": [5, 10, 25, 35] },
+            { "name": "adequate", "band": [25, 35, 50, 60] },
+            { "name": "ample", "up": [50, 60] }
+          ]
+        },
+        {
+          "name": "absolute",
+          "type": "fuzzy",
+          "doc": "The same headroom in bytes: a few hundred megabytes is short whatever the percentage.",
+          "modifiers": [
+            { "name": "under_1g", "when": "ramp({os.mem.available_bytes.min} / 1073741824, 2, 1)" },
+            { "name": "from_1g_to_4g", "when": "min(ramp({os.mem.available_bytes.min} / 1073741824, 0.5, 1.5), ramp({os.mem.available_bytes.min} / 1073741824, 6, 3))" },
+            { "name": "over_4g", "when": "ramp({os.mem.available_bytes.min} / 1073741824, 2, 4)" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.swap_residue",
+      "title": "Swap Residue",
+      "doc": "How much is sitting in swap, relative to RAM, and whether it is still being used. Swap in use is the trace of earlier pressure: the kernel does not bring pages back until they are touched. A high SwapCached share means swapped pages have been read back -- the memory pushed out is live, and touching the rest of it costs a disk read each time.",
+      "tags": ["memory", "swap"],
+      "applies_when": "{os.mem.swap_total_bytes.last} > 0",
+      "metric": "{os.mem.swap_used_pct_of_ram}",
+      "unit": "percent of RAM",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            { "name": "none", "down": [0.2, 0.5] },
+            { "name": "some", "band": [0.2, 0.5, 3, 6] },
+            { "name": "heavy", "up": [3, 6] }
+          ]
+        },
+        {
+          "name": "readback",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "read_back", "doc": "A large share of swapped pages has been read back in.", "when": "min(ramp({x}, 0.2, 0.5), ramp({os.mem.swap_cached_share}, 0.15, 0.4))" },
+            { "name": "cold", "doc": "Swapped pages are staying in swap: memory nobody is using.", "when": "min(ramp({x}, 0.2, 0.5), ramp({os.mem.swap_cached_share}, 0.4, 0.15))" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.swap_in_events",
+      "title": "Swap-In Events",
+      "doc": "How often, within the window, something had to wait for pages to come back from swap (vmstat si per second). A database thread that touches a swapped page stalls for a disk read; occasional bursts show up as unexplained latency spikes that no MySQL counter accounts for.",
+      "tags": ["memory", "swap", "latency"],
+      "metric": "{os.vmstat.swap_in}",
+      "unit": "KiB/s",
+      "groups": [
+        {
+          "name": "presence",
+          "algo": "duty_cycle",
+          "threshold": 1,
+          "modifiers": [ { "name": "never" }, { "name": "rarely" }, { "name": "intermittently" }, { "name": "mostly" }, { "name": "always" } ]
+        },
+        {
+          "name": "burst",
+          "of": "max",
+          "modifiers": [
+            { "name": "no_burst", "down": [1, 64] },
+            { "name": "small_burst", "band": [1, 64, 512, 2048] },
+            { "name": "large_burst", "doc": "Megabytes per second read back from swap in a single second.", "up": [512, 2048] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.pressure_timeline",
+      "title": "Memory Pressure Timeline",
+      "doc": "Whether memory pressure is happening in the window or only left marks since boot. pt-stalk captures since-boot counters (swap written, allocation stalls) next to per-second ones, and the two answer different questions: the window says what is wrong now, the counters say what has gone wrong on this host before. A past episode explains swap in use and a cold page cache today without being today's problem.",
+      "tags": ["memory", "swap", "reclaim", "history"],
+      "groups": [
+        {
+          "name": "when",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "now", "when": "{os.mem.pressure_now_score}" },
+            { "name": "past_only", "when": "min(fnot({os.mem.pressure_now_score}), {os.mem.pressure_history_score})" },
+            { "name": "never", "complement": true }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "net.retransmission_kind",
+      "title": "Retransmission Kind",
+      "doc": "Whether TCP retransmissions are losses or false alarms. When the peer reports most retransmitted segments as duplicates (DSACK), the originals arrived and the sender gave up waiting too early -- the path is jittery, not lossy: a peer stalling before it ACKs (a busy filer or replica), a VM descheduled, a queue filling somewhere. Real loss points at the link or a congested switch.",
+      "tags": ["net", "tcp"],
+      "applies_when": "{os.net.segs_retransmitted.rate} >= 0.5",
+      "metric": "{os.net.spurious_retrans_share}",
+      "unit": "ratio",
+      "groups": [
+        {
+          "name": "kind",
+          "modifiers": [
+            { "name": "loss_driven", "down": [0.2, 0.4] },
+            { "name": "mixed", "band": [0.2, 0.4, 0.6, 0.8] },
+            { "name": "spurious", "up": [0.6, 0.8] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "incident.host_coverage",
+      "title": "Host Coverage",
+      "doc": "Which host-side views the collection is missing. pt-stalk captures iostat and mpstat only if sysstat is installed and the kernel log only with privileges, and nothing on the host captures NFS latency unless nfsiostat is there. ASH rebuilds CPU and block-device views from /proc, but per-device queueing, the kernel's own error reports and network storage latency cannot be rebuilt -- and saying so is the difference between 'nothing was found' and 'nothing could be seen'.",
+      "tags": ["quality", "meta", "observability"],
+      "groups": [
+        {
+          "name": "gaps",
+          "type": "fuzzy",
+          "modifiers": [
+            { "name": "sysstat_missing", "doc": "No iostat or mpstat: CPU and block-device views come from /proc deltas, without per-device queue sizes.", "when": "probor(fnot({collection.has_iostat}), fnot({collection.has_mpstat}))" },
+            { "name": "kernel_log_missing", "doc": "No dmesg: OOM kills, hung tasks and storage errors would not show.", "when": "fnot({collection.has_kernel_log})" },
+            { "name": "storage_unobserved", "doc": "The database's storage is not on a block device and no NFS statistics were captured: storage latency is known only from InnoDB's pending counts.", "when": "min(probor({@io.storage_visibility.invisible}, {@io.storage_visibility.partial}), fnot({collection.has_nfs_stats}))" },
+            { "name": "complete", "complement": true }
+          ]
+        }
+      ]
+    }
+  ]
+}
