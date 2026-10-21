@@ -3,6 +3,7 @@ package store_test
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"ash/internal/classify"
 	"ash/internal/store"
@@ -47,5 +48,29 @@ func TestEvidenceRoundTrip(t *testing.T) {
 	}
 	if got, _ := db.Evidence(old); got != nil {
 		t.Errorf("the older run gained evidence: %v", got)
+	}
+}
+
+// A run's attachment kind and span come back with its vector; a run stored
+// before attachments were recorded reads as pt-stalk.
+func TestAttachmentRoundTrip(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "ash.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	old := saveWithActions(t, db, "T-1", nil)
+	vecs, err := db.TicketVectors("T-1")
+	if err != nil || len(vecs) != 1 || vecs[0].Kind != "pt-stalk" {
+		t.Fatalf("before any attachment: %+v %v", vecs, err)
+	}
+	from := time.Date(2019, 1, 1, 12, 0, 0, 0, time.UTC)
+	if err := db.SaveAttachment(old, store.Attachment{Kind: "error-log", Name: "mysqld.err",
+		From: from, To: from.Add(time.Hour), Zoned: true}); err != nil {
+		t.Fatal(err)
+	}
+	vecs, _ = db.TicketVectors("T-1")
+	if v := vecs[0]; v.Kind != "error-log" || !v.SpanFrom.Equal(from) || !v.SpanTo.Equal(from.Add(time.Hour)) || !v.SpanZoned {
+		t.Errorf("attachment = %+v", v)
 	}
 }

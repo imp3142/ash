@@ -35,7 +35,7 @@ type File struct {
 func (f *File) Lines() ([]string, error) {
 	if !f.read {
 		f.read = true
-		b, err := os.ReadFile(f.path)
+		b, err := readMaybeGzip(f.path)
 		if err != nil {
 			f.err = err
 		} else {
@@ -61,7 +61,8 @@ type Collection struct {
 	Service string
 
 	byKind map[string][]*File
-	pmm    *pmmDump // set when the collection is a pmm-dump
+	pmm    *pmmDump  // set when the collection is a pmm-dump
+	errlog *errorLog // set when the collection is an attached error log
 }
 
 // IsPMM reports whether the collection is a pmm-dump rather than pt-stalk output.
@@ -71,6 +72,9 @@ func (c *Collection) IsPMM() bool { return c.pmm != nil }
 // a pmm-dump. service is ignored for pt-stalk, and may be empty for a dump
 // that holds a single MySQL service.
 func OpenCapture(dir, service string) (*Collection, error) {
+	if st, err := os.Stat(dir); err == nil && st.Mode().IsRegular() {
+		return openErrorLog(dir)
+	}
 	if IsPMMDump(dir) {
 		return openPMM(dir, service)
 	}
@@ -179,6 +183,9 @@ func globMatch(pat, name string) bool {
 // compared against to decide whether the thing it describes happened during
 // the incident or long before it.
 func (c *Collection) End() time.Time {
+	if c.errlog != nil {
+		return c.Span().To
+	}
 	end := c.Day
 	for _, f := range c.Files {
 		if f.Time.After(end) {

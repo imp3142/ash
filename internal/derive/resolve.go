@@ -2,6 +2,7 @@ package derive
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"ash/internal/extract"
@@ -23,6 +24,58 @@ type Resolver struct {
 	// classifier membership degree. The classify package installs it; the
 	// expression language itself does not need to know classifiers exist.
 	ClassifierRef func(ref string) (Val, error)
+	// OnRead, when set, is told of every feature read and whether it had a
+	// value. The classify package uses it to tell a verdict that rests on
+	// data from one computed from defaults alone.
+	OnRead func(name string, present bool)
+
+	grounded map[string]bool
+}
+
+// featureRefRe finds the features an expression reads: {name},
+// {name{instance}}, {name.accessor}; not classifier references ({@...}).
+var featureRefRe = regexp.MustCompile(`\{([a-zA-Z][^{}@]*(?:\{[^{}]*\}[^{}]*)?)\}`)
+
+// Grounded reports whether a feature's value rests on something the capture
+// actually holds. An extracted feature is grounded when it has a value; a
+// derived one when any feature its expression reads is grounded. A derived
+// feature can have a value with nothing under it -- default({x}, 0) -- and
+// that value says nothing about the capture.
+func (r *Resolver) Grounded(name string) bool {
+	if g, ok := r.grounded[name]; ok {
+		return g
+	}
+	if r.grounded == nil {
+		r.grounded = map[string]bool{}
+	}
+	r.grounded[name] = false // a cycle is not grounded through itself
+	rule, ok := r.E.Reg.Get(name)
+	if !ok {
+		return false
+	}
+	g := false
+	if rule.Source.Kind != "expr" {
+		for _, v := range r.E.Values(rule) {
+			g = g || !v.Missing
+		}
+	} else {
+		for _, m := range featureRefRe.FindAllStringSubmatch(rule.Source.Expr, -1) {
+			if n, _, _, ok := r.Split(m[1]); ok && r.Grounded(n) {
+				g = true
+				break
+			}
+		}
+		// An expression with a non-expr alternative is grounded by it.
+		for i := 0; !g && i < len(rule.Sources); i++ {
+			if rule.Sources[i].Kind != "expr" {
+				for _, v := range r.E.Values(rule) {
+					g = g || (!v.Missing && v.Source != "expr")
+				}
+			}
+		}
+	}
+	r.grounded[name] = g
+	return g
 }
 
 func NewResolver(e *extract.Engine) *Resolver {
@@ -65,6 +118,13 @@ func (r *Resolver) Resolve(sel string) ([]*feature.Value, error) {
 	}
 	rule, _ := r.E.Reg.Get(name)
 	vals := r.E.Values(rule)
+	if r.OnRead != nil {
+		present := false
+		for _, v := range vals {
+			present = present || !v.Missing
+		}
+		r.OnRead(name, present)
+	}
 	var out []*feature.Value
 	for _, v := range vals {
 		if inst != "" && v.Instance != inst {

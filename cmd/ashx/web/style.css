@@ -250,3 +250,15 @@ svg.evplot .win { fill: var(--warning); opacity: .22; }
 svg.evplot .mark { fill: var(--surface); stroke: var(--text); stroke-width: 2; }
 .ev-legend { font-size: 12px; }
 .swatch.win { display: inline-block; width: 12px; height: 10px; background: var(--warning); opacity: .4; vertical-align: middle; }
+
+/* a ticket's attachments */
+.attachments { margin: 10px 0; }
+.attach-list td { padding: 2px 10px 2px 0; }
+svg.timeline { width: 100%; max-width: 720px; height: auto; display: block; font: 11px var(--sans); margin-top: 6px; }
+svg.timeline .axis { fill: var(--muted); }
+svg.timeline .span { fill: var(--series); opacity: .75; }
+svg.timeline .span.error-log { fill: var(--warning); }
+svg.timeline .span.pmm-dump { fill: var(--muted); }
+.log-lines { margin: 4px 0 6px; font-size: 12px; overflow-x: auto; }
+.log-lines div { white-space: nowrap; }
+.inputs textarea { width: 100%; font: 13px var(--mono); resize: vertical; padding: 6px 8px; box-sizing: border-box; }

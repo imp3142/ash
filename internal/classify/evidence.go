@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ash/internal/derive"
+	"ash/internal/extract"
 	"ash/internal/feature"
 )
 
@@ -88,6 +89,10 @@ type EvidenceWindow struct {
 type EvidenceInput struct {
 	Ref   string  `json:"ref"`
 	Value float64 `json:"value"`
+	// Lines quotes what a feature read from a log matched, when it matched
+	// anything, and Matches counts them all.
+	Lines   []extract.MatchedLine `json:"lines,omitempty"`
+	Matches int                   `json:"matches,omitempty"`
 }
 
 // EvidenceLine is a horizontal reference.
@@ -347,7 +352,12 @@ func (e *Engine) inputsOf(g *Group) []EvidenceInput {
 			if err != nil {
 				continue
 			}
-			out = append(out, EvidenceInput{Ref: ref, Value: f})
+			in := EvidenceInput{Ref: ref, Value: f}
+			if f != 0 && e.Res.E != nil {
+				name, _, _, _ := e.Res.Split(ref)
+				in.Lines, in.Matches = e.Res.E.Matches(name, 3)
+			}
+			out = append(out, in)
 		}
 	}
 	return out

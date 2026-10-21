@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"sort"
 	"strconv"
 
 	"ash/internal/action"
@@ -221,6 +220,7 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 		Name     string `json:"name"`
 		Dir      string `json:"dir"`
 		Hostname string `json:"hostname,omitempty"`
+		attachmentOut
 	}
 	ms, from := ticketMemberships(clusters, vecs)
 	cut, minConf := cutoffs(r)
@@ -262,7 +262,8 @@ func (s *server) handleTicket(w http.ResponseWriter, r *http.Request) {
 		packOf[r.ID] = r.PackID
 	}
 	for _, v := range vecs {
-		doc.Captures = append(doc.Captures, captureOut{v.RunID, selection.CaptureLabel(v), v.Dir, v.Hostname})
+		doc.Captures = append(doc.Captures, captureOut{v.RunID, selection.CaptureLabel(v), v.Dir, v.Hostname,
+			newAttachmentOut(selection.CaptureLabel(v), v.Kind, v.SpanFrom, v.SpanTo, v.SpanZoned)})
 		if current != "" && packOf[v.RunID] != current {
 			doc.PackStale = true
 		}
@@ -314,26 +315,12 @@ func byTicketOrder(vecs []*store.RunVector) [][]*store.RunVector {
 // captures, with the evidence of the capture it came from. from names that
 // capture.
 func ticketMemberships(reg *cluster.Registry, vecs []*store.RunVector) ([]cluster.Membership, map[string]string) {
-	best := map[string]cluster.Membership{}
+	comb := selection.CombineRuns(reg, vecs)
 	from := map[string]string{}
-	var order []string
-	for _, v := range vecs {
-		for _, m := range reg.EvaluateAll(cluster.Vector{Degrees: v.Degrees, Confidence: v.Confidence}) {
-			cur, ok := best[m.Cluster]
-			if !ok {
-				order = append(order, m.Cluster)
-			}
-			if !ok || m.Degree > cur.Degree {
-				best[m.Cluster], from[m.Cluster] = m, selection.CaptureLabel(v)
-			}
-		}
+	for name, k := range comb.Best {
+		from[name] = selection.CaptureLabel(vecs[k.Base])
 	}
-	out := make([]cluster.Membership, 0, len(order))
-	for _, n := range order {
-		out = append(out, best[n])
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Degree > out[j].Degree })
-	return out, from
+	return comb.Memberships, from
 }
 
 // ticketActions pools the obvious actions stored with a ticket's captures:

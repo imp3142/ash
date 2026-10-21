@@ -23,7 +23,7 @@ func (b *Brief) Markdown() string {
 	}
 	p("Collection: %s\n", b.Dir)
 	for _, c := range b.Captures {
-		p("- capture: %s\n", c)
+		p("- attachment: %s\n", c)
 	}
 	p("ASH stage #4 decision: **%s**\n", b.Decision)
 	if len(b.Reasons) > 0 {
@@ -272,6 +272,12 @@ Ground rules:
 9. When you say why a problem is present, cite the data the brief gives under
    "Why, from the data": the value and the time window in which the condition
    held. Do not describe a moment the brief does not name.
+
+10. A ticket's attachments (pt-stalk captures, pmm-dumps, error logs) are
+   about the same problem but often from different moments. A finding says
+   which attachment each member came from ("[from ...]"); say so too, and do
+   not present two attachments' observations as simultaneous unless their
+   time spans overlap.
 
 6. Findings marked as standing facts are properties of the configuration, not
    explanations of today's problem. Report them as worth fixing, separately

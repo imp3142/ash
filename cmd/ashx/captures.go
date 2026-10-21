@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"ash/internal/action"
@@ -13,12 +12,12 @@ import (
 	"ash/internal/selection"
 )
 
-// A ticket arrives with one or more pt-stalk captures -- archives or
-// directories, one per node or one per moment -- and ASH analyses them as one
-// problem. Each capture goes through stages #1 to #3 on its own; the problem's
-// position in cluster space is their fuzzy union, each cluster at its
-// strongest in any capture, and the capture it came from is recorded so a
-// reply can say "on node 2".
+// A ticket arrives with one or more attachments -- pt-stalk captures,
+// pmm-dumps, error logs; archives, directories or files; one per node or one
+// per moment -- and ASH analyses them as one problem. Each goes through
+// stages #1 and #2 on its own; stage #3 reads them together (see combine),
+// and the attachment each cluster and each of its members came from is
+// recorded so a reply can say "on node 2, with the crash from the error log".
 
 // unpackDir is where archives are unpacked: -unpack-dir, else the user's
 // cache directory. Archives are unpacked once per content hash.
@@ -70,20 +69,23 @@ func analyseCaptures(o *options, caps []archive.Capture) (*problem, error) {
 		}
 		results = append(results, captureResult{c, p})
 	}
-	return combine(results), nil
+	return combine(results[0].p.clusters, results), nil
 }
 
 // combine merges analysed captures into one problem. With one capture it is
 // that capture's analysis; with several:
 //
-//   - each cluster membership is the strongest any capture reached, and
-//     clusterFrom records which capture that was;
+//   - cluster memberships come from cluster.Combine: each capture as a base,
+//     completed with what captures of other kinds decided and it could not
+//     (an error log's crash, a dump's saturation), never mixed with another
+//     capture of its own kind; each cluster at its best combination, and
+//     clusterFrom records that combination's base;
 //   - the classifier vector, the resolver and the stage #1/#2 detail come from
 //     the primary capture, the one with the most cluster mass above zero --
 //     they are what a reader drills into, and they cannot be merged;
 //   - caveats and obvious actions are pooled, an action carrying the capture
 //     it fired in.
-func combine(rs []captureResult) *problem {
+func combine(clusters *cluster.Registry, rs []captureResult) *problem {
 	p := rs[0].p
 	p.captures = rs
 	p.label = rs[0].Name
@@ -109,29 +111,20 @@ func combine(rs []captureResult) *problem {
 	}
 	out := *primary.p
 	out.captures = rs
-	out.label = fmt.Sprintf("%d captures", len(rs))
+	out.label = fmt.Sprintf("%d attachments", len(rs))
 	out.ticket = p.ticket
-	out.clusterFrom = map[string]string{}
 
-	best := map[string]cluster.Membership{}
+	var atts []cluster.Attachment
 	for _, r := range rs {
-		for _, m := range r.p.memberships {
-			if cur, ok := best[m.Cluster]; !ok || m.Degree > cur.Degree {
-				best[m.Cluster] = m
-				out.clusterFrom[m.Cluster] = r.Name
-			}
-		}
+		atts = append(atts, cluster.Attachment{Name: r.Name, Kind: r.Kind,
+			Vector: cluster.Vector{Degrees: r.p.degrees, Confidence: r.p.conf}})
 	}
-	out.memberships = nil
-	for _, m := range best {
-		out.memberships = append(out.memberships, m)
+	out.combined = cluster.Combine(clusters, atts)
+	out.memberships = out.combined.Memberships
+	out.clusterFrom = map[string]string{}
+	for name, k := range out.combined.Best {
+		out.clusterFrom[name] = rs[k.Base].Name
 	}
-	sort.SliceStable(out.memberships, func(i, j int) bool {
-		if out.memberships[i].Degree != out.memberships[j].Degree {
-			return out.memberships[i].Degree > out.memberships[j].Degree
-		}
-		return out.memberships[i].Cluster < out.memberships[j].Cluster
-	})
 
 	seen := map[string]bool{}
 	out.caveats = nil
@@ -207,8 +200,22 @@ func (p *problem) captureNames() []string {
 		return nil
 	}
 	var out []string
-	for _, r := range p.captures {
-		out = append(out, r.Name)
+	for _, a := range p.attachments() {
+		out = append(out, a.describe())
 	}
 	return out
+}
+
+// describe names an attachment for the brief: what it is and when it looked.
+func (a attachmentOut) describe() string {
+	kind := strings.ReplaceAll(a.Kind, "-", " ")
+	if a.From == "" {
+		return fmt.Sprintf("%s (%s)", a.Name, kind)
+	}
+	zone := " UTC"
+	if !a.Zoned {
+		zone = ", the host's clock"
+	}
+	f := func(s string) string { return strings.TrimSuffix(strings.Replace(s, "T", " ", 1), "Z") }
+	return fmt.Sprintf("%s (%s, %s to %s%s)", a.Name, kind, f(a.From), f(a.To), zone)
 }

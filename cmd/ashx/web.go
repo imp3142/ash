@@ -26,6 +26,7 @@ import (
 	"ash/internal/config"
 	"ash/internal/derive"
 	"ash/internal/explain"
+	"ash/internal/extract"
 	"ash/internal/feature"
 	"ash/internal/llm"
 	"ash/internal/mcpx"
@@ -347,12 +348,14 @@ func (s *server) handleCatalogue(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---------------------------------------------------------------------------
-// /api/browse: picking a collection directory
+// /api/browse: picking a ticket's attachments
 // ---------------------------------------------------------------------------
 
 type dirEntry struct {
 	Name       string `json:"name"`
 	Collection bool   `json:"collection"`
+	// Kind is pt-stalk or pmm-dump for a directory that is an attachment.
+	Kind string `json:"kind,omitempty"`
 }
 
 type listing struct {
@@ -360,12 +363,15 @@ type listing struct {
 	Parent     string     `json:"parent"`
 	Collection bool       `json:"collection"`
 	Dirs       []dirEntry `json:"dirs"`
-	// Archives are pt-stalk archives in the directory, analysed as they are.
+	// Archives are archives in the directory, analysed as they are; Logs are
+	// MySQL error logs.
 	Archives []string `json:"archives"`
+	Logs     []string `json:"logs"`
 }
 
-// browse lists the subdirectories of path, marking those that look like a
-// pt-stalk collection.
+// browse lists the subdirectories of path, marking those that are an
+// attachment (a pt-stalk collection or a pmm-dump), and the archives and
+// error logs in it.
 func browse(path string) (*listing, error) {
 	if path == "" {
 		path = "."
@@ -378,7 +384,7 @@ func browse(path string) (*listing, error) {
 	if err != nil {
 		return nil, err
 	}
-	dirs, archives := []dirEntry{}, []string{}
+	dirs, archives, logs := []dirEntry{}, []string{}, []string{}
 	for _, e := range ents {
 		if strings.HasPrefix(e.Name(), ".") {
 			continue
@@ -389,15 +395,24 @@ func browse(path string) (*listing, error) {
 		switch {
 		case err != nil:
 		case st.IsDir():
-			dirs = append(dirs, dirEntry{e.Name(), archive.LooksLikeCollection(full)})
+			d := dirEntry{Name: e.Name(), Collection: archive.LooksLikeCollection(full)}
+			if d.Collection {
+				d.Kind = "pt-stalk"
+				if extract.IsPMMDump(full) {
+					d.Kind = "pmm-dump"
+				}
+			}
+			dirs = append(dirs, d)
 		case archive.IsArchive(e.Name()):
 			archives = append(archives, e.Name())
+		case archive.LooksLikeErrorLogName(e.Name()) && extract.IsErrorLogFile(full):
+			logs = append(logs, e.Name())
 		}
 	}
 	sort.Slice(dirs, func(i, j int) bool { return dirs[i].Name < dirs[j].Name })
 	sort.Strings(archives)
 	return &listing{Path: abs, Parent: filepath.Dir(abs), Collection: archive.LooksLikeCollection(abs),
-		Dirs: dirs, Archives: archives}, nil
+		Dirs: dirs, Archives: archives, Logs: logs}, nil
 }
 
 func (s *server) handleBrowse(w http.ResponseWriter, r *http.Request) {
@@ -413,17 +428,37 @@ func (s *server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 // stages #1 to #4 for one directory
 // ---------------------------------------------------------------------------
 
-// analysis returns the cached stages #1 to #3 for dir, running them if they
-// have not been run or if force asks for the directory and the packs to be
-// read again.
-func (s *server) analysis(dir string, force bool) (a *analysed, cached bool, err error) {
-	if strings.TrimSpace(dir) == "" {
-		return nil, false, fmt.Errorf("no collection directory given")
+// splitInputs reads the analysis form's inputs: one attachment per line --
+// a directory, an archive, a pmm-dump, an error log, or a ticket folder
+// holding several.
+func splitInputs(dir string) ([]string, error) {
+	var out []string
+	for _, ln := range strings.Split(dir, "\n") {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		abs, err := filepath.Abs(ln)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, abs)
 	}
-	abs, err := filepath.Abs(dir)
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no attachment given")
+	}
+	return out, nil
+}
+
+// analysis returns the cached stages #1 to #3 for a ticket's inputs (dir,
+// one per line), running them if they have not been run or if force asks for
+// the inputs and the packs to be read again.
+func (s *server) analysis(dir string, force bool) (a *analysed, cached bool, err error) {
+	inputs, err := splitInputs(dir)
 	if err != nil {
 		return nil, false, err
 	}
+	abs := strings.Join(inputs, "\n")
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if a, ok := s.cache[abs]; ok && !force {
@@ -432,8 +467,9 @@ func (s *server) analysis(dir string, force bool) (a *analysed, cached bool, err
 	o := s.base
 	o.packs = nil
 	start := time.Now()
-	// A directory or an archive; either may hold several captures.
-	p, err := analyseInputs(&o, []string{abs})
+	// Each input is a directory, an archive or a file; any may hold several
+	// attachments.
+	p, err := analyseInputs(&o, inputs)
 	if err != nil {
 		return nil, false, err
 	}
@@ -441,7 +477,7 @@ func (s *server) analysis(dir string, force bool) (a *analysed, cached bool, err
 		sanitise(r.p.results)
 	}
 	if len(p.coll.Files) == 0 {
-		return nil, false, fmt.Errorf("%s: the directory is empty", abs)
+		return nil, false, fmt.Errorf("%s: nothing to read", abs)
 	}
 	sanitise(p.results)
 	a = &analysed{p: p, at: time.Now(), took: time.Since(start),
@@ -580,12 +616,14 @@ func (s *server) handleAnalyse(w http.ResponseWriter, r *http.Request) {
 		// Captures names the problem's captures when it has several; the
 		// classifiers and collection detail are the primary capture's.
 		Captures []string `json:"captures,omitempty"`
-		Ticket   string   `json:"ticket,omitempty"`
+		// Attachments are every capture with its kind and time span.
+		Attachments []attachmentOut `json:"attachments"`
+		Ticket      string          `json:"ticket,omitempty"`
 	}{
 		Dir: req.Dir, DB: db, DBNote: dbNote, Cached: cached,
 		TookMS: a.took.Milliseconds(), AnalysedAt: a.at.Format(time.RFC3339),
 		Sources: a.from, Selection: sel, Actions: action.Fired(p.actions),
-		Captures: p.captureNames(), Ticket: p.ticket,
+		Captures: p.captureNames(), Ticket: p.ticket, Attachments: p.attachments(),
 	}
 
 	c := p.coll

@@ -154,6 +154,12 @@ func (e *Engine) extract(r *feature.Rule, s *feature.Source) []*feature.Value {
 		return []*feature.Value{v}
 	}
 	files := e.C.Match(s.File)
+	// An attached error log has one file. Every other file a rule asks for
+	// was not absent from a collection -- there was no collection -- so
+	// "no such file" is not evidence of anything, not even for file_state.
+	if e.C.errlog != nil && len(files) == 0 {
+		return []*feature.Value{missing(r, "", "an error-log capture has no "+s.File)}
+	}
 	if len(files) == 0 && s.Kind != "file_state" {
 		return []*feature.Value{missing(r, "", "no file matches "+s.File)}
 	}

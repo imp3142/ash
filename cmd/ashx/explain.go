@@ -12,31 +12,35 @@ import (
 )
 
 // explainCluster explains one cluster of an analysed problem. With several
-// captures it is explained from the capture where it was strongest, which is
-// the one whose membership the problem reports.
+// attachments, each member's evidence comes from the attachment that
+// supplied it in the combination the cluster was read from (see
+// cluster.Combine): the base for what it decided itself, another attachment
+// for what it borrowed.
 func (p *problem) explainCluster(name string) (*explain.Explanation, error) {
 	c, ok := p.clusters.Get(name)
 	if !ok {
 		return nil, fmt.Errorf("no cluster %q", name)
 	}
-	src, capture := p, ""
-	if from := p.clusterFrom[name]; from != "" {
-		for _, r := range p.captures {
-			if r.Name == from {
-				src, capture = r.p, r.Name
-			}
-		}
-	}
 	var m *cluster.Membership
-	for i := range src.memberships {
-		if src.memberships[i].Cluster == name {
-			m = &src.memberships[i]
+	for i := range p.memberships {
+		if p.memberships[i].Cluster == name {
+			m = &p.memberships[i]
 		}
 	}
 	if m == nil {
 		return nil, fmt.Errorf("cluster %q was not evaluated", name)
 	}
+	supplier := func(cls string) *problem {
+		if p.combined == nil {
+			return p
+		}
+		if j := p.combined.Supplier(name, cls); j >= 0 {
+			return p.captures[j].p
+		}
+		return p
+	}
 	x := explain.Explain(*m, c, func(cls string) *classify.Evidence {
+		src := supplier(cls)
 		if src.ce == nil {
 			return nil
 		}
@@ -46,7 +50,15 @@ func (p *problem) explainCluster(name string) (*explain.Explanation, error) {
 		}
 		return src.ce.Explain(def)
 	})
-	x.Capture = capture
+	if p.combined != nil {
+		x.Capture = p.clusterFrom[name]
+		for i := range x.Members {
+			if j := p.combined.Supplier(name, x.Members[i].Classifier); j >= 0 {
+				x.Members[i].From = p.captures[j].Name
+				x.Members[i].FromKind = p.captures[j].Kind
+			}
+		}
+	}
 	return x, nil
 }
 

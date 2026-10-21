@@ -1,4 +1,5 @@
-// Command ashx extracts ASH features from a pt-stalk collection directory.
+// Command ashx runs ASH over a ticket's attachments: pt-stalk captures,
+// pmm-dumps and MySQL error logs.
 //
 //	ashx list                                   # what can be extracted
 //	ashx list -tags io,saturation
@@ -115,6 +116,7 @@ type options struct {
 	// archives and PMM dumps
 	unpackDir string
 	service   string
+	attach    string
 }
 
 func run(args []string) error {
@@ -125,13 +127,13 @@ func run(args []string) error {
 	cmd := args[0]
 	fl := flag.NewFlagSet("ashx "+cmd, flag.ContinueOnError)
 	var o options
-	fl.StringVar(&o.dir, "dir", ".", "pt-stalk collection directory")
+	fl.StringVar(&o.dir, "dir", ".", "extract/classify/info: one attachment -- a pt-stalk directory or archive, a pmm-dump, or a MySQL error log")
 	fl.StringVar(&o.rules, "rules", "", "load feature rule packs from this directory (default: ./features if present, else the packs embedded in the binary)")
 	fl.StringVar(&o.classifiers, "classifiers", "", "load classifier packs from this directory (default: ./classifiers if present, else embedded)")
 	fl.BoolVar(&o.vector, "vector", false, "classify: emit the flat classifier.modifier -> degree vector that stage #3 consumes")
 	fl.BoolVar(&o.evidence, "evidence", false, "classify: show the statistics behind each verdict")
 	fl.StringVar(&o.db, "db", "ash.db", "SQLite database for stored runs")
-	fl.StringVar(&o.ticket, "ticket", "", "store/vector: ticket identifier (default: the collection directory's name)")
+	fl.StringVar(&o.ticket, "ticket", "", "store/vector: ticket identifier (default: the ticket number the input names start with, else the input's name)")
 	fl.StringVar(&o.notes, "notes", "", "store: free-text note kept with the run")
 	fl.BoolVar(&o.replace, "replace", false, "store: overwrite an existing run with the same ticket, collection and packs")
 	fl.Int64Var(&o.run, "run", 0, "vector: read a specific run id instead of the ticket's latest")
@@ -186,6 +188,7 @@ func run(args []string) error {
 	fl.IntVar(&o.timeout, "timeout", 0, "ask/solve: per-request timeout in seconds (default 600)")
 	fl.StringVar(&o.listen, "listen", "127.0.0.1:8347", "serve: address the web interface listens on")
 	fl.StringVar(&o.service, "service", "", "extract/classify/info: the MySQL service to read from a pmm-dump that holds several")
+	fl.StringVar(&o.attach, "attachment", "", "extract/classify/info: which attachment to read when -dir holds several (a part of its name)")
 	fl.StringVar(&o.unpackDir, "unpack-dir", "", "where archives are unpacked, once per content (default: the user cache directory)")
 	if err := fl.Parse(args[1:]); err != nil {
 		return err
@@ -261,25 +264,34 @@ func usage() {
 stage #1, features:
   ashx list      [-tags ...] [-type ...] [-pack ...] [-select glob] [-all]
   ashx describe  <feature>
-  ashx extract   -dir <collection> [-select ...] [-tags ...] [-format table|json|csv]
+  ashx extract   -dir <attachment> [-select ...] [-tags ...] [-format table|json|csv]
                  [-series] [-stats] [-all]
   ashx accessors
-  ashx info      -dir <collection>
+  ashx info      -dir <attachment>
+
+  extract, classify and info read one attachment: a pt-stalk directory or
+  archive, a pmm-dump (-service picks the MySQL service when it holds several)
+  or a MySQL error log of any version. When -dir holds several (a ticket
+  folder or archive), -attachment picks one by name.
 
 stage #2, classifiers:
   ashx classifiers [-tags ...] [-pack ...] [-select glob]
   ashx describe    <classifier>
-  ashx classify  -dir <collection> [-select ...] [-tags ...] [-pack ...]
+  ashx classify  -dir <attachment> [-select ...] [-tags ...] [-pack ...]
                  [-format table|json|csv] [-evidence] [-vector]
 
 storage (the history stage #3 clusters over: which ticket had what):
-  ashx store   -db ash.db [-ticket ID] <capture> [<capture> ...] [-series] [-replace]
+  ashx store   -db ash.db [-ticket ID] <input> [<input> ...] [-series] [-replace]
 
-  A capture is a pt-stalk directory or an archive (.tar.gz, .tgz, .tar.bz2,
-  .tar, .zip), and one input may hold several. A ticket may have several
-  captures (nodes, or before/during). Without -ticket each takes the ticket its
-  name starts with (CS0036004_node1.tar.gz -> CS0036004), else its directory
-  name. Archives are unpacked once into the cache (-unpack-dir to move it).
+  A ticket has one or more attachments, of three kinds: pt-stalk captures,
+  pmm-dumps (one attachment per MySQL service) and MySQL error logs (any
+  version, plain or gzipped). An input is any of them -- a directory, an
+  archive (.tar.gz, .tgz, .tar.bz2, .tar, .zip) or a file -- or a folder or
+  archive holding several. They may come from different moments: each keeps
+  its time span, and they are read together by kind (see README). Without
+  -ticket each takes the ticket its name starts with
+  (CS0036004_node1.tar.gz -> CS0036004), else its directory name. Archives
+  are unpacked once into the cache (-unpack-dir to move it).
   ashx runs    [-db ash.db] [-ticket ID]
   ashx show    -ticket ID [-db ash.db] [-run N] [-features] [-select glob]
                [-evidence] [-all] [-format json|csv]
@@ -288,8 +300,8 @@ storage (the history stage #3 clusters over: which ticket had what):
 
 stage #3, clusters:
   ashx clusters  [-tags ...] [-pack ...]
-  ashx match     [-db cases.db] [-cutoff 0.4] <capture> [<capture> ...]
-  ashx explain   [-select cluster.a,cluster.b] [-format json] <capture> [<capture> ...]
+  ashx match     [-db cases.db] [-cutoff 0.4] <input> [<input> ...]
+  ashx explain   [-select cluster.a,cluster.b] [-format json] <input> [<input> ...]
                  why each matched cluster was selected: every member, how much
                  it counted, the value its classifier judged and the stretches
                  of the capture in which the condition held
@@ -302,7 +314,7 @@ or not stage #4 finds a precedent):
   ashx actions   [-tags ...] [-pack ...] [-select glob] [-format json]
 
 stage #4, selecting the tickets needed to form a reply:
-  ashx select    -db cases.db [-cutoff 0.4] <capture> [<capture> ...]
+  ashx select    -db cases.db [-cutoff 0.4] <input> [<input> ...]
                  [-ticket-cutoff 0.5] [-require-coverage 0.6] [-min-tickets 2]
                  [-tnorm min|product|lukasiewicz] [-tconorm max|probor|lukasiewicz]
                  [-rejected] [-format json]
@@ -311,7 +323,7 @@ stage #5, asking a model to draft the reply:
   ashx config    [-example]
   ashx mcp       [-server a,b] [-call server.tool -args '{"k":"v"}']
   ashx ask       [-provider claude] [-tools] [-v] "question"
-  ashx solve     -db cases.db [-ticket <id>] <capture> [<capture> ...] ["question"]
+  ashx solve     -db cases.db [-ticket <id>] <input> [<input> ...] ["question"]
                  [-provider claude] [-tools] [-all-tools] [-ticket-file t.txt]
                  [-show-prompt] [-anyway] [-no-store] [-v] [-show-thinking]
                  [-format table|json|brief]
@@ -654,7 +666,7 @@ func cmdValidate(o *options) error {
 	// Expression syntax is checked against a resolver when a collection is
 	// available; without one, only the references are linted.
 	var res *derive.Resolver
-	if c, cerr := extract.OpenCapture(o.dir, o.service); cerr == nil {
+	if c, cerr := openAttachment(o); cerr == nil {
 		eng := extract.NewEngine(c, reg)
 		res = derive.Install(eng)
 		classify.NewEngine(res, cls)
@@ -732,11 +744,24 @@ func cmdValidate(o *options) error {
 }
 
 func cmdInfo(o *options) error {
-	c, err := extract.OpenCapture(o.dir, o.service)
+	c, err := openAttachment(o)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("directory:  %s\n", c.Dir)
+	sp := c.Span()
+	zone := "UTC"
+	if !sp.Zoned {
+		zone = "the host's clock, zone not stated"
+	}
+	fmt.Printf("attachment: %s\n", c.Dir)
+	fmt.Printf("kind:       %s\n", c.Kind())
+	if c.Service != "" {
+		fmt.Printf("service:    %s\n", c.Service)
+	}
+	fmt.Printf("span:       %s to %s (%s)\n", sp.From.Format("2006-01-02 15:04:05"), sp.To.Format("2006-01-02 15:04:05"), zone)
+	if evs := c.LogEvents(); evs != nil {
+		fmt.Printf("entries:    %d\n", len(evs))
+	}
 	fmt.Printf("files:      %d\n", len(c.Files))
 	fmt.Printf("iterations: %d %v\n", len(c.Prefixes), c.Prefixes)
 	fmt.Printf("interval:   %gs\n", c.Interval())
@@ -767,7 +792,7 @@ func cmdExtract(o *options, args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := extract.OpenCapture(o.dir, o.service)
+	c, err := openAttachment(o)
 	if err != nil {
 		return err
 	}
@@ -1062,7 +1087,7 @@ func cmdClassify(o *options, args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := extract.OpenCapture(o.dir, o.service)
+	c, err := openAttachment(o)
 	if err != nil {
 		return err
 	}
@@ -1486,6 +1511,11 @@ func storeOne(db *store.Store, o *options, feats *feature.Registry, cls *classif
 	}
 	if err := db.SaveEvidence(saved.RunID, evs); err != nil {
 		return saved, fmt.Errorf("storing evidence: %w", err)
+	}
+	sp := c.Span()
+	if err := db.SaveAttachment(saved.RunID, store.Attachment{Kind: c.Kind(), Name: cp.Name,
+		From: sp.From, To: sp.To, Zoned: sp.Zoned}); err != nil {
+		return saved, fmt.Errorf("storing the attachment: %w", err)
 	}
 	return saved, nil
 }
@@ -2088,6 +2118,7 @@ type problem struct {
 	dir         string
 	memberships []cluster.Membership
 	degrees     map[string]float64
+	conf        map[string]float64 // per classifier
 	caveats     []string
 	clusters    *cluster.Registry
 	// res is kept so stage #5 can read inventory features -- host, version,
@@ -2112,6 +2143,10 @@ type problem struct {
 	label       string
 	ticket      string
 	clusterFrom map[string]string
+	// combined is how the captures were read together: which capture each
+	// cluster is based on, and which capture supplied each classifier it
+	// borrowed (see cluster.Combine). Nil for a single capture.
+	combined *cluster.Combined
 }
 
 // analyse runs stages #1 to #3 over a directory.
@@ -2170,6 +2205,7 @@ func analyse(o *options, dir, service string) (*problem, error) {
 			}
 		}
 	}
+	p.conf = conf
 	p.memberships = clusters.EvaluateAll(cluster.Vector{Degrees: p.degrees, Confidence: conf})
 	byCluster := map[string]float64{}
 	for _, m := range p.memberships {
@@ -2823,4 +2859,36 @@ func sharedLine(sc selection.SharedCluster) string {
 		line += " in " + sc.StoredFrom
 	}
 	return line
+}
+
+// openAttachment opens the one attachment extract, classify and info read:
+// -dir may name any kind, or a folder or archive holding several, from which
+// -attachment (and -service, for a pmm-dump) pick one.
+func openAttachment(o *options) (*extract.Collection, error) {
+	caps, err := archive.Resolve([]string{o.dir}, unpackDir(o), archive.DefaultLimits)
+	if err != nil {
+		return nil, err
+	}
+	var pick []archive.Capture
+	for _, c := range caps {
+		if o.attach != "" && !strings.Contains(c.Name, o.attach) {
+			continue
+		}
+		if o.service != "" && c.Service != "" && c.Service != o.service {
+			continue
+		}
+		pick = append(pick, c)
+	}
+	switch len(pick) {
+	case 1:
+		return extract.OpenCapture(pick[0].Dir, pick[0].Service)
+	case 0:
+		return nil, fmt.Errorf("%s: no attachment matches -attachment %q -service %q", o.dir, o.attach, o.service)
+	}
+	var names []string
+	for _, c := range pick {
+		names = append(names, fmt.Sprintf("%s (%s)", c.Name, c.Kind))
+	}
+	return nil, fmt.Errorf("%s holds %d attachments; this command reads one, so pick it with -attachment:\n  %s",
+		o.dir, len(pick), strings.Join(names, "\n  "))
 }

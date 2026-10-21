@@ -901,3 +901,76 @@ func reMatch(pat, s string) bool {
 	whereRe.Store(pat, re)
 	return re.MatchString(s)
 }
+
+// MatchedLine is one line a regex feature matched: where it is and what it
+// says.
+type MatchedLine struct {
+	File string `json:"file"`
+	Line int    `json:"line"` // 1-based
+	Text string `json:"text"`
+	// At is when the error-log entry holding the line was written: a stack
+	// trace or a monitor dump continues an entry and has no date of its own.
+	At string `json:"at,omitempty"`
+}
+
+// entryTime finds the time of the error-log entry line i belongs to.
+func entryTime(lines []string, i int) string {
+	for j := i; j >= 0 && j > i-500; j-- {
+		if ev, ok := parse.ParseLogLine(lines[j]); ok {
+			if ev.Zoned {
+				return ev.Time.Format("2006-01-02 15:04:05Z")
+			}
+			return ev.Time.Format("2006-01-02 15:04:05")
+		}
+	}
+	return ""
+}
+
+// Matches returns up to max lines a regex-sourced feature matched, and how
+// many there were in all. An explanation quotes them: "has_crash = 1" says
+// that a crash was logged, the line says when and how.
+func (e *Engine) Matches(name string, max int) ([]MatchedLine, int) {
+	r, ok := e.Reg.Get(name)
+	if !ok {
+		return nil, 0
+	}
+	srcs := append([]feature.Source{r.Source}, r.Sources...)
+	for i := range srcs {
+		s := &srcs[i]
+		if s.Kind != "regex" || s.Pattern == "" {
+			continue
+		}
+		re, skip := e.re(s.Pattern), e.re(s.Skip)
+		if re == nil {
+			continue
+		}
+		var out []MatchedLine
+		total := 0
+		for _, f := range e.C.Match(s.File) {
+			lines, err := f.Lines()
+			if err != nil {
+				continue
+			}
+			for i, ln := range lines {
+				if (skip != nil && skip.MatchString(ln)) || !re.MatchString(ln) {
+					continue
+				}
+				total++
+				if len(out) < max {
+					if len(ln) > 240 {
+						ln = ln[:240] + "…"
+					}
+					ml := MatchedLine{File: f.Rel, Line: i + 1, Text: ln}
+					if f.Kind == "log_error" {
+						ml.At = entryTime(lines, i)
+					}
+					out = append(out, ml)
+				}
+			}
+		}
+		if total > 0 {
+			return out, total
+		}
+	}
+	return nil, 0
+}

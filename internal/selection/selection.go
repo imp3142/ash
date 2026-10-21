@@ -302,8 +302,8 @@ type Corpus struct {
 
 // Input is everything stage #4 needs about the new problem.
 type Input struct {
-	// Memberships come from stage #3. With several captures they are the
-	// fuzzy union: each cluster at its strongest across them.
+	// Memberships come from stage #3. With several attachments they are
+	// read together by kind (cluster.Combine).
 	Memberships []cluster.Membership
 	// Degrees is the classifier-level vector, for the similarity tie-break.
 	Degrees map[string]float64
@@ -332,15 +332,18 @@ type ticketGroup struct {
 	runs    []*store.RunVector
 	profile Profile
 	from    map[string]string // cluster -> the capture it was strongest in
+	// combined is how the ticket's runs were read together.
+	combined *cluster.Combined
 }
 
 // groupByTicket collects the corpus's captures into tickets, in corpus order.
 //
-// A ticket's profile is the union of its captures' profiles, taken per
-// cluster with max. The union is taken over clusters, not over classifier
-// degrees: merging degrees from two captures could assemble a cluster neither
-// capture showed -- one node's CPU saturation with another's storage latency
-// -- and that ticket never looked like that.
+// A ticket's profile is read from its attachments together, the same way as
+// the new problem's (cluster.Combine): each attachment completed with what
+// attachments of other kinds decided and it could not, never mixed with one
+// of its own kind -- merging two nodes' degrees could assemble a cluster
+// neither node showed, one node's CPU saturation with another's storage
+// latency, and that ticket never looked like that.
 func groupByTicket(reg *cluster.Registry, corpus []*store.RunVector, cutoff float64, exclude string) []*ticketGroup {
 	var out []*ticketGroup
 	byTicket := map[string]*ticketGroup{}
@@ -355,14 +358,31 @@ func groupByTicket(reg *cluster.Registry, corpus []*store.RunVector, cutoff floa
 			out = append(out, g)
 		}
 		g.runs = append(g.runs, r)
-		for name, d := range profileOf(reg, cluster.Vector{Degrees: r.Degrees, Confidence: r.Confidence}, cutoff) {
-			if d > g.profile[name] {
-				g.profile[name] = d
-				g.from[name] = CaptureLabel(r)
+	}
+	for _, g := range out {
+		g.combined = CombineRuns(reg, g.runs)
+		for _, m := range g.combined.Memberships {
+			if m.Degree >= cutoff {
+				g.profile[m.Cluster] = m.Degree
+				g.from[m.Cluster] = CaptureLabel(g.runs[g.combined.Best[m.Cluster].Base])
 			}
 		}
 	}
 	return out
+}
+
+// CombineRuns reads a stored ticket's runs together.
+func CombineRuns(reg *cluster.Registry, runs []*store.RunVector) *cluster.Combined {
+	var atts []cluster.Attachment
+	for _, r := range runs {
+		kind := r.Kind
+		if kind == "" {
+			kind = "pt-stalk"
+		}
+		atts = append(atts, cluster.Attachment{Name: CaptureLabel(r), Kind: kind,
+			Vector: cluster.Vector{Degrees: r.Degrees, Confidence: r.Confidence}})
+	}
+	return cluster.Combine(reg, atts)
 }
 
 // CaptureLabel names a stored capture for a reader: its directory's base name.

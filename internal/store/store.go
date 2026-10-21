@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -725,6 +726,18 @@ func CaptureID(dir, service string) (string, error) {
 
 func CollectionID(dir string) (string, error) {
 	h := sha256.New()
+	// An attached error log is one file: its identity is its content.
+	if st, err := os.Stat(dir); err == nil && st.Mode().IsRegular() {
+		f, err := os.Open(dir)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		if _, err := io.Copy(h, f); err != nil {
+			return "", err
+		}
+		return "sha256:" + hex.EncodeToString(h.Sum(nil))[:32], nil
+	}
 	var names []string
 	sizes := map[string]int64{}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -806,10 +819,16 @@ type RunVector struct {
 	// each is a run of its own.
 	Dir          string
 	CollectionID string
-	Degrees      map[string]float64
-	Confidence   map[string]float64 // per classifier name
-	Summary      string
-	Resolution   string
+	// Kind is the attachment's kind (pt-stalk, pmm-dump, error-log), and
+	// SpanFrom/SpanTo the stretch of time it observed; runs stored before
+	// attachments were recorded read as pt-stalk with no span.
+	Kind             string
+	SpanFrom, SpanTo time.Time
+	SpanZoned        bool
+	Degrees          map[string]float64
+	Confidence       map[string]float64 // per classifier name
+	Summary          string
+	Resolution       string
 }
 
 // Vectors loads the full vector of every stored run, newest first. With
@@ -868,6 +887,10 @@ func (s *Store) vectors(latest bool, ticket string) ([]*RunVector, error) {
 	}
 	if len(out) == 0 {
 		return out, nil
+	}
+
+	if err := s.loadAttachments(byID); err != nil {
+		return nil, err
 	}
 
 	// One pass over the modifier table rather than a query per run.
@@ -1469,4 +1492,74 @@ func (s *Store) Evidence(runID int64) (map[string]*classify.Evidence, error) {
 		out[e.Classifier] = e
 	}
 	return out, nil
+}
+
+// ---------------------------------------------------------------------------
+// attachments: what kind of capture a run analysed, and when it looked
+// ---------------------------------------------------------------------------
+
+// attachmentTableSQL is created on first write. One row per run.
+const attachmentTableSQL = `CREATE TABLE IF NOT EXISTS attachment (
+  run_id    INTEGER PRIMARY KEY REFERENCES run(id) ON DELETE CASCADE,
+  kind      TEXT NOT NULL,
+  name      TEXT NOT NULL DEFAULT '',
+  span_from TEXT,
+  span_to   TEXT,
+  zoned     INTEGER NOT NULL DEFAULT 0
+)`
+
+// Attachment describes the capture a run analysed.
+type Attachment struct {
+	Kind     string
+	Name     string
+	From, To time.Time
+	Zoned    bool
+}
+
+// SaveAttachment records what a run analysed. A ticket's attachments are
+// read together (see cluster.Combine), and that needs their kinds.
+func (s *Store) SaveAttachment(runID int64, a Attachment) error {
+	if _, err := s.db.Exec(attachmentTableSQL); err != nil {
+		return fmt.Errorf("creating the attachment table: %w", err)
+	}
+	ts := func(t time.Time) any {
+		if t.IsZero() {
+			return nil
+		}
+		return t.Format(time.RFC3339Nano)
+	}
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO attachment(run_id, kind, name, span_from, span_to, zoned)
+	                     VALUES (?, ?, ?, ?, ?, ?)`, runID, a.Kind, a.Name, ts(a.From), ts(a.To), a.Zoned)
+	return err
+}
+
+func (s *Store) loadAttachments(byID map[int64]*RunVector) error {
+	for _, v := range byID {
+		v.Kind = "pt-stalk"
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='attachment'`).Scan(&n); err != nil || n == 0 {
+		return err
+	}
+	rows, err := s.db.Query(`SELECT run_id, kind, COALESCE(span_from,''), COALESCE(span_to,''), zoned FROM attachment`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var kind, from, to string
+		var zoned bool
+		if err := rows.Scan(&id, &kind, &from, &to, &zoned); err != nil {
+			return err
+		}
+		v := byID[id]
+		if v == nil {
+			continue
+		}
+		v.Kind, v.SpanZoned = kind, zoned
+		v.SpanFrom, _ = time.Parse(time.RFC3339Nano, from)
+		v.SpanTo, _ = time.Parse(time.RFC3339Nano, to)
+	}
+	return rows.Err()
 }

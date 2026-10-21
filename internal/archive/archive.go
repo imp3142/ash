@@ -1,5 +1,6 @@
-// Package archive turns what arrives with a ticket -- pt-stalk archives or
-// directories -- into the collection directories the rest of ASH reads.
+// Package archive turns what arrives with a ticket -- archives, directories
+// and files -- into the captures the rest of ASH reads: pt-stalk collections,
+// pmm-dumps (one capture per MySQL service) and MySQL error logs.
 //
 // An archive is untrusted input from a customer's machine, so unpacking is
 // defensive: every member must land inside the destination, links and device
@@ -40,9 +41,12 @@ type Limits struct {
 // uncompressed; a raw sample series is the largest member.
 var DefaultLimits = Limits{MaxBytes: 20 << 30, MaxFile: 8 << 30, MaxEntries: 200000}
 
-// Capture is one pt-stalk collection found in an input.
+// Capture is one attachment found in an input: a pt-stalk collection, one
+// MySQL service of a pmm-dump, or an error log.
 type Capture struct {
-	// Dir is where the collection's files are.
+	// Kind is "pt-stalk", "pmm-dump" or "error-log".
+	Kind string
+	// Dir is where the collection's files are; for an error log, the file.
 	Dir string
 	// Source is the input it came from: the archive, or the directory given.
 	Source string
@@ -96,62 +100,206 @@ func TicketFromName(name string) string {
 	return ""
 }
 
-// Resolve turns inputs -- archives or directories -- into captures. Archives
-// are unpacked under cache. A directory that is not itself a collection is
-// searched a few levels down, because captures are often filed one level
-// below a ticket folder.
+// Resolve turns inputs -- directories, archives, error logs -- into
+// captures. Archives are unpacked under cache. A directory that is not itself
+// a collection is searched a few levels down, because captures are often
+// filed one level below a ticket folder, and the archives found there are
+// unpacked and searched in turn: a ticket folder is usually a pile of the
+// archives the customer uploaded, sometimes an archive of archives.
 func Resolve(inputs []string, cache string, lim Limits) ([]Capture, error) {
 	var out []Capture
 	for _, in := range inputs {
-		st, err := os.Stat(in)
+		caps, err := resolveOne(in, in, filepath.Base(filepath.Clean(in)), TicketFromName(in), cache, lim, maxNesting)
 		if err != nil {
 			return nil, err
 		}
-		root, label := in, filepath.Base(filepath.Clean(in))
-		if !st.IsDir() {
-			if !IsArchive(in) {
-				return nil, fmt.Errorf("%s: not a directory or a supported archive (.tar.gz, .tgz, .tar.bz2, .tar, .zip)", in)
-			}
-			root, err = Unpack(in, cache, lim)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", in, err)
-			}
-			label = stripArchiveSuffix(label)
+		out = append(out, caps...)
+	}
+	return out, nil
+}
+
+// maxNesting bounds how many archives deep a capture is looked for: a folder
+// of archives is one level, an archive of archives two.
+const maxNesting = 3
+
+// resolveOne finds the captures in one input. source is the input the person
+// gave, label names this part of it, and nest is how many more archive
+// levels may be opened.
+func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int) ([]Capture, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if ticket == "" {
+		ticket = TicketFromName(path)
+	}
+	if !st.IsDir() && !IsArchive(path) {
+		if !extract.IsErrorLogFile(path) {
+			return nil, fmt.Errorf("%s: not a directory, a supported archive (.tar.gz, .tgz, .tar.bz2, .tar, .zip) or a MySQL error log", path)
 		}
-		dirs, err := FindCollections(root, searchDepth)
+		return []Capture{{Kind: "error-log", Dir: path, Source: source, Name: label, Ticket: ticket}}, nil
+	}
+	root := path
+	if !st.IsDir() {
+		root, err = Unpack(path, cache, lim)
 		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		label = stripArchiveSuffix(label)
+	}
+	dirs, err := FindCollections(root, searchDepth)
+	if err != nil {
+		return nil, err
+	}
+	logs, err := FindErrorLogs(root, dirs, searchDepth)
+	if err != nil {
+		return nil, err
+	}
+	var arcs []string
+	if nest > 0 {
+		if arcs, err = FindArchives(root, dirs, searchDepth); err != nil {
 			return nil, err
-		}
-		if len(dirs) == 0 {
-			return nil, fmt.Errorf("%s: no capture inside (no pt-stalk YYYY_MM_DD_HH_MM_SS-* files, "+
-				"no pt-summary.out or pt-mysql-summary.out, no pmm-dump within %d levels)", in, searchDepth)
-		}
-		ticket := TicketFromName(in)
-		for _, d := range dirs {
-			name := label
-			if rel, err := filepath.Rel(root, d); err == nil && rel != "." && len(dirs) > 1 {
-				name = label + "/" + filepath.ToSlash(rel)
-			}
-			if !extract.IsPMMDump(d) {
-				out = append(out, Capture{Dir: d, Source: in, Name: name, Ticket: ticket})
-				continue
-			}
-			services, err := extract.PMMServices(d)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", in, err)
-			}
-			if len(services) == 0 {
-				return nil, fmt.Errorf("%s: %s", in, extract.PMMWhyNoMySQL(d))
-			}
-			for _, sv := range services {
-				n := name
-				if len(services) > 1 {
-					n = name + "/" + sv.Name
-				}
-				out = append(out, Capture{Dir: d, Source: in, Name: n, Ticket: ticket, Service: sv.Name})
-			}
 		}
 	}
+	many := len(dirs)+len(logs)+len(arcs) > 1
+	sub := func(p string) string {
+		if rel, err := filepath.Rel(root, p); err == nil && rel != "." && many {
+			return label + "/" + filepath.ToSlash(rel)
+		}
+		return label
+	}
+
+	var out []Capture
+	for _, d := range dirs {
+		name := sub(d)
+		if !extract.IsPMMDump(d) {
+			out = append(out, Capture{Kind: "pt-stalk", Dir: d, Source: source, Name: name, Ticket: ticket})
+			continue
+		}
+		services, err := extract.PMMServices(d)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if len(services) == 0 {
+			return nil, fmt.Errorf("%s: %s", path, extract.PMMWhyNoMySQL(d))
+		}
+		for _, sv := range services {
+			n := name
+			if len(services) > 1 {
+				n = name + "/" + sv.Name
+			}
+			out = append(out, Capture{Kind: "pmm-dump", Dir: d, Source: source, Name: n, Ticket: ticket, Service: sv.Name})
+		}
+	}
+	for _, l := range logs {
+		out = append(out, Capture{Kind: "error-log", Dir: l, Source: source, Name: sub(l), Ticket: ticket})
+	}
+	// An archive in the pile that cannot be read -- truncated, unsafe, or
+	// holding nothing ASH knows -- does not sink the ones that can; it is
+	// only an error when nothing at all was found.
+	var skipped []string
+	for _, a := range arcs {
+		caps, err := resolveOne(a, source, sub(a), ticketOr(ticket, TicketFromName(a)), cache, lim, nest-1)
+		if err != nil {
+			skipped = append(skipped, err.Error())
+			continue
+		}
+		out = append(out, caps...)
+	}
+	if len(out) == 0 {
+		msg := fmt.Sprintf("%s: no capture inside (no pt-stalk YYYY_MM_DD_HH_MM_SS-* files, "+
+			"no pt-summary.out or pt-mysql-summary.out, no pmm-dump, no MySQL error log within %d levels", path, searchDepth)
+		if len(arcs) > 0 {
+			msg += fmt.Sprintf(", nor in the %d archive(s) there", len(arcs))
+		}
+		msg += ")"
+		if len(skipped) > 0 {
+			msg += ":\n  " + strings.Join(skipped, "\n  ")
+		}
+		return nil, errors.New(msg)
+	}
+	return out, nil
+}
+
+func ticketOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// FindArchives returns the archives at or below root, at most depth levels
+// down, outside the given collections.
+func FindArchives(root string, collections []string, depth int) ([]string, error) {
+	return findFiles(root, collections, depth, func(p, name string) bool { return IsArchive(name) })
+}
+
+// errorLogName is what an error log is usually called: mysqld.log,
+// mysql-error.log, host.err, error.log.1, error.log.2.gz. Only files named
+// like this are opened to check, so an archive of thousands of files is not
+// read through.
+var errorLogName = regexp.MustCompile(`(?i)(\.err|\.log|error|mysqld)[^/]*$`)
+
+// LooksLikeErrorLogName reports whether a file is named like an error log,
+// the cheap test made before its content is read.
+func LooksLikeErrorLogName(name string) bool { return errorLogName.MatchString(name) }
+
+// FindErrorLogs returns the MySQL error logs at or below root, at most depth
+// levels down, outside the given collections: the log pt-stalk tailed into
+// its own collection belongs to that collection.
+func FindErrorLogs(root string, collections []string, depth int) ([]string, error) {
+	return findFiles(root, collections, depth, func(p, name string) bool {
+		return errorLogName.MatchString(name) && !IsArchive(name) && extract.IsErrorLogFile(p)
+	})
+}
+
+// findFiles walks root at most depth levels down, outside the collections,
+// and returns the regular files keep accepts.
+func findFiles(root string, collections []string, depth int, keep func(path, name string) bool) ([]string, error) {
+	inside := func(p string) bool {
+		for _, c := range collections {
+			if p == c || strings.HasPrefix(p, c+string(filepath.Separator)) {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	var walk func(dir string, depth int) error
+	walk = func(dir string, depth int) error {
+		if inside(dir) {
+			return nil
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			p := filepath.Join(dir, e.Name())
+			switch {
+			case strings.HasPrefix(e.Name(), "."):
+			case e.IsDir():
+				if depth > 0 {
+					if err := walk(p, depth-1); err != nil {
+						return err
+					}
+				}
+			case e.Type().IsRegular() && keep(p, e.Name()):
+				out = append(out, p)
+			case e.Type()&fs.ModeSymlink != 0:
+				// A file linked into a ticket folder counts; a linked
+				// directory is not followed, so a loop cannot be.
+				if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && keep(p, e.Name()) {
+					out = append(out, p)
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(root, depth); err != nil {
+		return nil, err
+	}
+	sort.Strings(out)
 	return out, nil
 }
 

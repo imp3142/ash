@@ -281,7 +281,9 @@ type GroupResult struct {
 
 // Result is one classifier evaluated against one collection.
 type Result struct {
-	Name       string        `json:"name"`
+	Name string `json:"name"`
+	// grounded is set when the verdict read something the capture holds.
+	grounded   bool
 	Title      string        `json:"title"`
 	Pack       string        `json:"pack,omitempty"`
 	Tags       []string      `json:"tags,omitempty"`

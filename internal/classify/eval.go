@@ -20,6 +20,10 @@ type Engine struct {
 
 	cache map[string]*Result
 	inFly map[string]bool
+	// reads counts the grounded features (and grounded classifiers) the
+	// classifier being evaluated has read, and tried every read attempted;
+	// see Evaluate.
+	reads, tried int
 }
 
 func NewEngine(res *derive.Resolver, reg *Registry) *Engine {
@@ -27,6 +31,12 @@ func NewEngine(res *derive.Resolver, reg *Registry) *Engine {
 	// Let expressions reach classifier memberships: {@io.write_latency.poor}.
 	// This is what makes composite classifiers ("IO Saturation") declarable.
 	res.ClassifierRef = e.ref
+	res.OnRead = func(name string, present bool) {
+		e.tried++
+		if present && res.Grounded(name) {
+			e.reads++
+		}
+	}
 	return e
 }
 
@@ -55,6 +65,10 @@ func (e *Engine) ref(sel string) (derive.Val, error) {
 		return derive.Val{}, fmt.Errorf("circular classifier reference at %q", name)
 	}
 	r := e.Evaluate(c)
+	e.tried++
+	if r.grounded {
+		e.reads++
+	}
 	if !r.Applicable {
 		// A classifier that does not apply contributes nothing rather than
 		// poisoning the whole expression: a standalone server is not a Galera
@@ -110,7 +124,21 @@ func (e *Engine) Evaluate(c *Classifier) *Result {
 		return r
 	}
 	e.inFly[c.Name] = true
+	outerReads, outerTried := e.reads, e.tried
+	e.reads, e.tried = 0, 0
 	r := e.evaluate(c)
+	// A classifier that reads nothing at all -- a constant -- is grounded
+	// in its definition.
+	r.grounded = e.reads > 0 || e.tried == 0
+	e.reads, e.tried = outerReads, outerTried
+	// A verdict needs data under it. A classifier that read nothing the
+	// capture holds -- directly, or through the classifiers it composes --
+	// has computed its answer from defaults and complements: "no CPU
+	// saturation" from an error log that never measured the CPU. That is
+	// not an answer, and composing it would spread it.
+	if !r.grounded && r.Applicable && !r.Unknown {
+		r.Unknown, r.Reason = true, "nothing it reads is in this capture"
+	}
 	delete(e.inFly, c.Name)
 	e.cache[c.Name] = r
 	return r

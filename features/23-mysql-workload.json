@@ -1933,7 +1933,7 @@
       "source": {
         "kind": "regex",
         "file": "*-log_error",
-        "pattern": "\\] \\[([A-Za-z]+)\\]",
+        "pattern": "(?:\\] (?:\\[FATAL\\] )?\\[?|\\s[0-9a-f]{6,}\\s+|^\\d{6}\\s+\\d{1,2}:\\d\\d:\\d\\d\\s+)([A-Z][A-Za-z]+)(?:\\]|:\\s)",
         "group": 1
       }
     },
@@ -2336,7 +2336,7 @@
       "source": {
         "kind": "regex",
         "file": "*-log_error",
-        "pattern": "^(\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z)",
+        "pattern": "^(\\d{4}-\\d\\d-\\d\\d[T ][\\d:.]+(?:Z|[+-]\\d\\d:?\\d\\d)?|\\d{6}\\s+\\d{1,2}:\\d\\d:\\d\\d)",
         "group": 1,
         "mode": "first"
       }

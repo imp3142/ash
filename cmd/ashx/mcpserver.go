@@ -32,9 +32,9 @@ import (
 // server instructions tell the model what that means, and the diagnose prompt
 // carries ASH's full stage #5 rules.
 
-const mcpInstructions = `ASH analyses pt-stalk collections from MySQL / Percona servers with Percona Support's rule packs: features (stage #1), classifiers (#2), clusters of classifiers (#3) and fuzzy selection of precedent tickets (#4). You are stage #5.
+const mcpInstructions = `ASH analyses a support ticket's attachments from MySQL / Percona servers -- pt-stalk captures, pmm-dumps and MySQL error logs, several per ticket, often from different moments -- with Percona Support's rule packs: features (stage #1), classifiers (#2), clusters of classifiers (#3) and fuzzy selection of precedent tickets (#4). You are stage #5.
 
-Start with analyse_collection on the collection directory (find_collections helps locate one). Its brief is your evidence; drill into it with classifier_verdicts and feature_series, and read rule definitions with search_rules / describe_rule.
+Start with analyse_collection on the ticket's attachments: pass them all in inputs, or a folder or archive holding them in dir (find_collections helps locate them). The attachments are read together: a finding names the attachment each piece of evidence came from, and two attachments' observations are simultaneous only when their time spans overlap. Its brief is your evidence; drill into it with classifier_verdicts and feature_series, and read rule definitions with search_rules / describe_rule.
 
 Percentages are fuzzy membership degrees, not probabilities or measurements.
 
@@ -51,13 +51,14 @@ func (s *server) mcpServer() *mcp.Server {
 
 	mcp.AddTool(m, &mcp.Tool{
 		Name:        "analyse_collection",
-		Title:       "Analyse a pt-stalk collection",
+		Title:       "Analyse a ticket's attachments",
 		Annotations: ro,
-		Description: "Run ASH stages #1-#4 over a pt-stalk collection directory and return the brief: " +
-			"the instance, what the collection cannot support, the matched clusters with their classifier " +
+		Description: "Run ASH stages #1-#4 over a ticket's attachments -- pt-stalk captures, pmm-dumps and MySQL " +
+			"error logs (directories, archives or files; a folder or archive may hold several) -- and return the brief: " +
+			"the attachments and their time spans, the instance, what the attachments cannot support, the matched clusters with their classifier " +
 			"evidence, obvious actions (violations of good practice and dead-clear remedies, reported whatever " +
 			"stage #4 decides), standing facts, near misses, the stage #4 decision (answerable, answerable_with_caveats " +
-			"or declined) and the selected precedent tickets. The first analysis of a directory takes several " +
+			"or declined) and the selected precedent tickets. The first analysis of a ticket takes several " +
 			"seconds; later calls are cached.",
 	}, s.toolAnalyse)
 
@@ -65,7 +66,7 @@ func (s *server) mcpServer() *mcp.Server {
 		Name:        "classifier_verdicts",
 		Title:       "Classifier verdicts",
 		Annotations: ro,
-		Description: "Stage #2 detail for an analysed collection: each classifier's label (its strongest " +
+		Description: "Stage #2 detail for an analysed ticket (its primary attachment): each classifier's label (its strongest " +
 			"modifier per group, e.g. saturation.cpu = high), confidence and, with detail, every modifier degree " +
 			"and the measured value. Filter by a name substring; by default classifiers that were not " +
 			"applicable or could not be evaluated are left out.",
@@ -75,7 +76,7 @@ func (s *server) mcpServer() *mcp.Server {
 		Name:        "feature_series",
 		Title:       "Feature values and series",
 		Annotations: ro,
-		Description: "Stage #1 data for an analysed collection: resolve a feature selector (a feature name, " +
+		Description: "Stage #1 data for an analysed ticket (its primary attachment): resolve a feature selector (a feature name, " +
 			"optionally with an accessor such as .avg, .p95, .rate, or a wildcard like disk.*.util) and return " +
 			"its values, statistics and the time series as [seconds, value] points, thinned to max_points.",
 	}, s.toolFeature)
@@ -96,19 +97,20 @@ func (s *server) mcpServer() *mcp.Server {
 
 	mcp.AddTool(m, &mcp.Tool{
 		Name:        "find_collections",
-		Title:       "Find pt-stalk collections",
+		Title:       "Find a ticket's attachments",
 		Annotations: ro,
-		Description: "List the subdirectories of a path on the machine running ASH, marking which look like " +
-			"pt-stalk collections. ASH reads unpacked directories, not tarballs.",
+		Description: "List a path on the machine running ASH: its subdirectories, marking those that are an " +
+			"attachment (a pt-stalk capture or a pmm-dump), and the archives and MySQL error logs in it. " +
+			"Any of them can be passed to analyse_collection, and so can the folder itself.",
 	}, s.toolBrowse)
 
 	m.AddPrompt(&mcp.Prompt{
 		Name:        "diagnose",
-		Title:       "Diagnose a pt-stalk collection",
-		Description: "Draft a reply to a support ticket from a pt-stalk collection, with ASH's stage #5 rules.",
+		Title:       "Diagnose a ticket",
+		Description: "Draft a reply to a support ticket from its attachments (pt-stalk captures, pmm-dumps, error logs), with ASH's stage #5 rules.",
 		Arguments: []*mcp.PromptArgument{
-			{Name: "dir", Description: "the collection directory", Required: true},
-			{Name: "question", Description: "a specific question to answer, beyond diagnosing the collection"},
+			{Name: "dir", Description: "the ticket's attachments: one path, or several one per line", Required: true},
+			{Name: "question", Description: "a specific question to answer, beyond diagnosing the ticket"},
 		},
 	}, s.promptDiagnose)
 	return m
@@ -138,22 +140,23 @@ func (s *server) mcpHandler() http.Handler {
 // ---------------------------------------------------------------------------
 
 type analyseIn struct {
-	Dir           string  `json:"dir" jsonschema:"the pt-stalk collection directory, absolute or relative to where ASH runs"`
-	DB            string  `json:"db,omitempty" jsonschema:"the ticket history (SQLite) to select precedents from; default is the server's -db"`
-	Question      string  `json:"question,omitempty" jsonschema:"a specific question to answer, beyond diagnosing the collection"`
-	Ticket        string  `json:"ticket,omitempty" jsonschema:"the ticket id, for the record"`
-	TicketText    string  `json:"ticket_text,omitempty" jsonschema:"the customer's own words, if you have them"`
-	ClusterCutoff float64 `json:"cluster_cutoff,omitempty" jsonschema:"membership a cluster needs to count, 0..1 (default 0.4)"`
-	TicketCutoff  float64 `json:"ticket_cutoff,omitempty" jsonschema:"relevance a stored ticket needs to be selected, 0..1 (default 0.5)"`
-	MaxTickets    int     `json:"max_tickets,omitempty" jsonschema:"cap on selected precedents (default 10)"`
-	Refresh       bool    `json:"refresh,omitempty" jsonschema:"re-read the directory and rule packs instead of using the cached analysis"`
+	Dir           string   `json:"dir,omitempty" jsonschema:"one attachment, or a folder or archive holding a ticket's attachments, absolute or relative to where ASH runs"`
+	Inputs        []string `json:"inputs,omitempty" jsonschema:"the ticket's attachments, one path each: pt-stalk directories or archives, pmm-dumps, MySQL error logs"`
+	DB            string   `json:"db,omitempty" jsonschema:"the ticket history (SQLite) to select precedents from; default is the server's -db"`
+	Question      string   `json:"question,omitempty" jsonschema:"a specific question to answer, beyond diagnosing the ticket"`
+	Ticket        string   `json:"ticket,omitempty" jsonschema:"the ticket id, for the record"`
+	TicketText    string   `json:"ticket_text,omitempty" jsonschema:"the customer's own words, if you have them"`
+	ClusterCutoff float64  `json:"cluster_cutoff,omitempty" jsonschema:"membership a cluster needs to count, 0..1 (default 0.4)"`
+	TicketCutoff  float64  `json:"ticket_cutoff,omitempty" jsonschema:"relevance a stored ticket needs to be selected, 0..1 (default 0.5)"`
+	MaxTickets    int      `json:"max_tickets,omitempty" jsonschema:"cap on selected precedents (default 10)"`
+	Refresh       bool     `json:"refresh,omitempty" jsonschema:"re-read the attachments and rule packs instead of using the cached analysis"`
 }
 
 // toolAnalyse returns the brief as text only. Given structured content as
 // well, a host may show the model that instead -- and the brief, which is the
 // evidence, would be lost behind a summary of it.
 func (s *server) toolAnalyse(_ context.Context, _ *mcp.CallToolRequest, in analyseIn) (*mcp.CallToolResult, any, error) {
-	a, _, err := s.analysis(in.Dir, in.Refresh)
+	a, _, err := s.analysis(inputKey(in.Dir, in.Inputs), in.Refresh)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -168,7 +171,7 @@ func (s *server) toolAnalyse(_ context.Context, _ *mcp.CallToolRequest, in analy
 		opts.MaxTickets = in.MaxTickets
 	}
 	req := solveRequest{
-		problemRequest: problemRequest{Dir: in.Dir, DB: in.DB, Options: opts},
+		problemRequest: problemRequest{Dir: inputKey(in.Dir, in.Inputs), DB: in.DB, Options: opts},
 		Ticket:         in.Ticket,
 		Question:       in.Question,
 	}
@@ -204,10 +207,11 @@ func (s *server) toolAnalyse(_ context.Context, _ *mcp.CallToolRequest, in analy
 }
 
 type classifiersIn struct {
-	Dir    string `json:"dir" jsonschema:"the collection directory, as given to analyse_collection"`
-	Match  string `json:"match,omitempty" jsonschema:"keep classifiers whose name or title contains this text (case-insensitive)"`
-	All    bool   `json:"all,omitempty" jsonschema:"include classifiers that were not applicable or could not be evaluated"`
-	Detail bool   `json:"detail,omitempty" jsonschema:"include every group's modifier degrees and measured value"`
+	Dir    string   `json:"dir,omitempty" jsonschema:"as given to analyse_collection"`
+	Inputs []string `json:"inputs,omitempty" jsonschema:"as given to analyse_collection"`
+	Match  string   `json:"match,omitempty" jsonschema:"keep classifiers whose name or title contains this text (case-insensitive)"`
+	All    bool     `json:"all,omitempty" jsonschema:"include classifiers that were not applicable or could not be evaluated"`
+	Detail bool     `json:"detail,omitempty" jsonschema:"include every group's modifier degrees and measured value"`
 }
 
 type verdictOut struct {
@@ -225,7 +229,7 @@ type classifiersOut struct {
 }
 
 func (s *server) toolClassifiers(_ context.Context, _ *mcp.CallToolRequest, in classifiersIn) (*mcp.CallToolResult, classifiersOut, error) {
-	a, _, err := s.analysis(in.Dir, false)
+	a, _, err := s.analysis(inputKey(in.Dir, in.Inputs), false)
 	if err != nil {
 		return nil, classifiersOut{}, err
 	}
@@ -248,9 +252,10 @@ func (s *server) toolClassifiers(_ context.Context, _ *mcp.CallToolRequest, in c
 }
 
 type featureIn struct {
-	Dir       string `json:"dir" jsonschema:"the collection directory, as given to analyse_collection"`
-	Select    string `json:"select" jsonschema:"a feature selector, e.g. os.cpu.util, mysql.threads_running.p95, disk.*.util"`
-	MaxPoints int    `json:"max_points,omitempty" jsonschema:"thin each series to about this many points (default 60, 0 or negative for the default)"`
+	Dir       string   `json:"dir,omitempty" jsonschema:"as given to analyse_collection"`
+	Inputs    []string `json:"inputs,omitempty" jsonschema:"as given to analyse_collection"`
+	Select    string   `json:"select" jsonschema:"a feature selector, e.g. os.cpu.util, mysql.threads_running.p95, disk.*.util"`
+	MaxPoints int      `json:"max_points,omitempty" jsonschema:"thin each series to about this many points (default 60, 0 or negative for the default)"`
 }
 
 type featureOut struct {
@@ -263,7 +268,7 @@ func (s *server) toolFeature(_ context.Context, _ *mcp.CallToolRequest, in featu
 	if in.MaxPoints <= 0 {
 		in.MaxPoints = 60
 	}
-	total, vals, err := s.feature(in.Dir, in.Select, in.MaxPoints)
+	total, vals, err := s.feature(inputKey(in.Dir, in.Inputs), in.Select, in.MaxPoints)
 	if err != nil {
 		return nil, featureOut{}, err
 	}
@@ -437,7 +442,11 @@ func (s *server) promptDiagnose(_ context.Context, req *mcp.GetPromptRequest) (*
 	}
 	var b strings.Builder
 	b.WriteString(system)
-	fmt.Fprintf(&b, "\n\n---\n\nCall the ASH tool analyse_collection with dir %q", dir)
+	if lines := strings.Split(dir, "\n"); len(lines) > 1 {
+		fmt.Fprintf(&b, "\n\n---\n\nCall the ASH tool analyse_collection with inputs %q", lines)
+	} else {
+		fmt.Fprintf(&b, "\n\n---\n\nCall the ASH tool analyse_collection with dir %q", dir)
+	}
 	if q := strings.TrimSpace(req.Params.Arguments["question"]); q != "" {
 		fmt.Fprintf(&b, " and question %q", q)
 	}
@@ -447,4 +456,14 @@ func (s *server) promptDiagnose(_ context.Context, req *mcp.GetPromptRequest) (*
 		Description: "Diagnose " + dir + " with ASH",
 		Messages:    []*mcp.PromptMessage{{Role: "user", Content: &mcp.TextContent{Text: b.String()}}},
 	}, nil
+}
+
+// inputKey turns a tool's dir and inputs into the analysis form's input: one
+// attachment per line, the same key the web interface caches by.
+func inputKey(dir string, inputs []string) string {
+	all := append([]string(nil), inputs...)
+	if strings.TrimSpace(dir) != "" {
+		all = append([]string{dir}, all...)
+	}
+	return strings.Join(all, "\n")
 }

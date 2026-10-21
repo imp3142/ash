@@ -45,8 +45,15 @@ type Member struct {
 	// Term is the member's contribution to the aggregate: 1 - w(1 - μ) for
 	// a member, the factor 1 - wμ for an exclude.
 	Term *float64 `json:"term,omitempty"`
+	// From names the attachment the member was read from, when a ticket
+	// has several, and FromKind its kind.
+	From     string `json:"from,omitempty"`
+	FromKind string `json:"from_kind,omitempty"`
 	// Binding marks the member that set the score.
-	Binding  bool               `json:"binding,omitempty"`
+	Binding bool `json:"binding,omitempty"`
+	// Caps is set when the aggregate takes a minimum, so a member's term is
+	// a ceiling on the score; under a mean it is only a contribution.
+	Caps     bool               `json:"caps,omitempty"`
 	Evidence *classify.Evidence `json:"evidence,omitempty"`
 }
 
@@ -63,6 +70,7 @@ func Explain(m cluster.Membership, c *cluster.Cluster, evidence func(classifier 
 	}
 	x := &Explanation{Cluster: c.Name, Title: c.Title, Doc: c.Doc, Kind: kind, Aggregate: agg,
 		Degree: m.Degree, Vetoed: m.Vetoed}
+	caps := agg == string(cluster.AggWeightedMin) || agg == string(cluster.AggMin) || agg == "product"
 	add := func(list []cluster.Member, scores []cluster.MemberScore, against bool) {
 		for i := range list {
 			mem := &list[i]
@@ -81,7 +89,7 @@ func Explain(m cluster.Membership, c *cluster.Cluster, evidence func(classifier 
 			if mem.Required && min <= 0 {
 				min = 0.05
 			}
-			out := Member{Role: role, Classifier: mem.Classifier,
+			out := Member{Role: role, Classifier: mem.Classifier, Caps: caps,
 				Modifiers: append([]string{mem.Modifier}, mem.Or...), Weight: w, Min: min, Doc: mem.Doc}
 			key := strings.Join(keysOf(mem), "|")
 			for _, s := range scores {
@@ -217,8 +225,13 @@ func (m Member) Line() string {
 		fmt.Fprintf(&b, ": μ %.2f (must reach %.2f)", *m.Degree, m.Min)
 	case m.Role == "against":
 		fmt.Fprintf(&b, ": μ %.2f, w %.2f, scales the score by %.2f", *m.Degree, m.Weight, *m.Term)
-	default:
+	case m.Caps:
 		fmt.Fprintf(&b, ": μ %.2f, w %.2f, caps the score at %.2f", *m.Degree, m.Weight, *m.Term)
+	default:
+		fmt.Fprintf(&b, ": μ %.2f, w %.2f", *m.Degree, m.Weight)
+	}
+	if m.From != "" {
+		fmt.Fprintf(&b, " [from %s]", m.From)
 	}
 	if m.Binding {
 		b.WriteString(" -- this set the score")
@@ -256,6 +269,18 @@ func (m Member) EvidenceLines() []string {
 				parts = append(parts, fmt.Sprintf("%s = %s", in.Ref, num(in.Value)))
 			}
 			out = append(out, "reads "+strings.Join(parts, ", "))
+			for _, in := range g.Inputs {
+				for _, l := range in.Lines {
+					at := ""
+					if l.At != "" {
+						at = " (" + l.At + ")"
+					}
+					out = append(out, fmt.Sprintf("%s matched %s:%d%s: %s", in.Ref, l.File, l.Line, at, l.Text))
+				}
+				if in.Matches > len(in.Lines) {
+					out = append(out, fmt.Sprintf("%s matched %d lines in all", in.Ref, in.Matches))
+				}
+			}
 		}
 		for _, mk := range g.Marks {
 			out = append(out, fmt.Sprintf("%s: %s at %s", mk.Label, num(mk.At.V), when(mk.At)))

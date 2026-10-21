@@ -251,16 +251,17 @@ function viewAnalyse(r) {
   const root = el('div');
   const meta = state.meta || { dbs: [] };
   root.append(el('form', { class: 'inputs', onsubmit: (e) => { e.preventDefault(); analyse(false); } },
-    el('label', { class: 'grow' }, 'pt-stalk collection directory',
-      el('input', { value: state.dir, placeholder: '/path/to/capture', spellcheck: 'false',
-        oninput: (e) => { state.dir = e.target.value; } })),
-    el('button', { type: 'button', onclick: () => browse(state.dir || '.') }, 'Browse…'),
+    el('label', { class: 'grow' }, 'Attachments — one per line: pt-stalk captures, pmm-dumps, error logs, or a ticket folder',
+      el('textarea', { rows: Math.min(6, Math.max(1, state.dir.split('\n').length)), placeholder: '/path/to/pt-stalk-capture\n/path/to/pmm-dump.tar.gz\n/path/to/mysqld.err', spellcheck: 'false',
+        oninput: (e) => { state.dir = e.target.value; e.target.rows = Math.min(6, Math.max(1, e.target.value.split('\n').length)); },
+        onkeydown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); analyse(false); } } }, state.dir)),
+    el('button', { type: 'button', onclick: () => browse(lastDir(state.dir) || '.') }, 'Browse…'),
     el('label', {}, 'History database',
       el('input', { value: state.db, list: 'dbs', spellcheck: 'false', oninput: (e) => { state.db = e.target.value; } }),
       el('datalist', { id: 'dbs' }, meta.dbs.map((d) => el('option', { value: d })))),
     el('button', { class: 'primary', disabled: !!state.busy }, 'Analyse'),
     state.an && el('button', { type: 'button', disabled: !!state.busy, onclick: () => analyse(true),
-      title: 'Read the directory and the rule packs again' }, 'Re-read')));
+      title: 'Read the attachments and the rule packs again' }, 'Re-read')));
 
   if (state.busy) {
     root.append(el('div', { class: 'note' }, el('span', { class: 'spinner' }),
@@ -272,8 +273,10 @@ function viewAnalyse(r) {
   if (!an) {
     if (!state.busy) {
       root.append(el('div', { class: 'empty' },
-        el('p', {}, 'Point ASH at a pt-stalk capture. It extracts the features, classifies them, places the ' +
-          'problem in cluster space and picks the stored tickets that could support a reply — or says that none can.'),
+        el('p', {}, 'Point ASH at a ticket\'s attachments: pt-stalk captures, pmm-dumps and MySQL error logs, ' +
+          'one per line, or a folder or archive holding them. They may come from different moments. ASH extracts the ' +
+          'features, classifies them, reads the attachments together, places the problem in cluster space and picks ' +
+          'the stored tickets that could support a reply — or says that none can.'),
         el('p', {}, 'Nothing is stored: a new problem is a question, not a record.')));
     }
     return root;
@@ -286,11 +289,16 @@ function viewAnalyse(r) {
     cell('Decision', decisionBadge(sel.decision)),
     cell('Host', fact('host')),
     cell('MySQL', fact('mysql version')),
-    cell('Capture', (an.captures || []).length > 1 ? `${an.captures.length} captures` : `${col.iterations.length} iteration(s), ${col.files} files`),
+    cell('Capture', (an.attachments || []).length > 1 ? `${an.attachments.length} attachments`
+      : (an.attachments || [])[0]?.kind === 'error-log' ? 'an error log'
+        : `${col.iterations.length} iteration(s), ${col.files} files`),
     cell('Trigger', col.trigger),
     cell('History', `${sel.corpus.tickets} ticket(s), ${sel.corpus.annotated} resolved`),
     cell('Obvious actions', actionCount(an.obvious_actions || [])),
     cell('Analysed', `${(an.took_ms / 1000).toFixed(1)} s${an.cached ? ' (cached)' : ''}`)));
+  if ((an.attachments || []).length > 1 || (an.attachments || [])[0]?.kind !== 'pt-stalk') {
+    root.append(attachmentsView(an.attachments || []));
+  }
   for (const w of an.warnings || []) root.append(el('div', { class: 'note err' }, w));
   if (an.db_note) root.append(el('div', { class: 'note err' }, 'History: ' + an.db_note));
 
@@ -505,12 +513,58 @@ function memberLine(m) {
   const deg = m.degree == null ? 'not decided for this capture'
     : m.role === 'required' ? `μ ${m.degree.toFixed(2)} — must reach ${fmt(m.min)}`
       : m.role === 'against' ? `μ ${m.degree.toFixed(2)}, w ${fmt(m.weight)} — scales the score by ${m.term.toFixed(2)}`
-        : `μ ${m.degree.toFixed(2)}, w ${fmt(m.weight)} — caps the score at ${m.term.toFixed(2)}`;
+        : m.caps ? `μ ${m.degree.toFixed(2)}, w ${fmt(m.weight)} — caps the score at ${m.term.toFixed(2)}`
+          : `μ ${m.degree.toFixed(2)}, w ${fmt(m.weight)}`;
   return el('h4', {}, el('span', { class: 'tag' }, m.role),
     el('a', { class: 'mono', href: '#/catalogue/classifiers/' + encodeURIComponent(m.classifier) }, m.classifier),
     el('span', {}, (m.role === 'against' ? 'is not ' : 'is ') + mods),
     el('span', { class: 'dim' }, deg),
+    m.from && el('span', { class: 'tag', title: m.from_kind || '' }, 'from ' + m.from),
     m.binding && el('span', { class: 'tag binding' }, 'set the score'));
+}
+
+// ---------------------------------------------------------------------------
+// A ticket's attachments, on one time axis
+// ---------------------------------------------------------------------------
+
+const KIND_LABEL = { 'pt-stalk': 'pt-stalk', 'pmm-dump': 'pmm-dump', 'error-log': 'error log' };
+
+function spanText(a) {
+  if (!a.from) return 'time span unknown';
+  const f = (t) => t.replace('T', ' ').replace(/(Z|[+-]\d\d:\d\d)$/, '');
+  const d = (Date.parse(a.to) - Date.parse(a.from)) / 1000;
+  const len = d < 120 ? `${Math.round(d)} s` : d < 7200 ? `${Math.round(d / 60)} min` : d < 172800 ? `${(d / 3600).toFixed(1)} h` : `${Math.round(d / 86400)} days`;
+  return `${f(a.from)} → ${f(a.to)} (${len})${a.zoned ? ' UTC' : ', zone not stated'}`;
+}
+
+// attachmentsView lists a ticket's attachments with their kinds and spans,
+// and draws the spans on one axis: they are often from different moments,
+// and which came first is part of the story.
+function attachmentsView(list) {
+  const box = el('div', { class: 'attachments' });
+  box.append(el('table', { class: 'attach-list' }, list.map((a) => el('tr', {},
+    el('td', {}, el('span', { class: 'tag' }, KIND_LABEL[a.kind] || a.kind)),
+    el('td', { class: 'mono' }, a.name),
+    el('td', { class: 'dim' }, spanText(a))))));
+  const timed = list.filter((a) => a.from && a.to);
+  if (timed.length < 2) return box;
+  const t0 = Math.min(...timed.map((a) => Date.parse(a.from))), t1 = Math.max(...timed.map((a) => Date.parse(a.to)));
+  const W = 720, L = 150, R = 10, row = 22, H = timed.length * row + 22;
+  const X = (t) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'timeline', role: 'img', 'aria-label': 'The attachments on one time axis' });
+  timed.forEach((a, i) => {
+    const y = i * row + 4, x = X(Date.parse(a.from)), w = Math.max(4, X(Date.parse(a.to)) - x);
+    svg.append(svgEl('text', { class: 'axis', x: L - 8, y: y + 12, 'text-anchor': 'end' }, a.name.length > 22 ? '…' + a.name.slice(-21) : a.name),
+      svgEl('rect', { class: 'span ' + a.kind, x, y, width: w, height: 14, rx: 3 }, svgEl('title', {}, `${a.name}: ${spanText(a)}`)));
+  });
+  const fmtT = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 16);
+  svg.append(svgEl('text', { class: 'axis', x: L, y: H - 4 }, fmtT(t0)),
+    svgEl('text', { class: 'axis', x: W - R, y: H - 4, 'text-anchor': 'end' }, fmtT(t1)));
+  box.append(svg);
+  if (timed.some((a) => !a.zoned)) {
+    box.append(el('p', { class: 'muted' }, 'Spans whose zone is not stated (pt-stalk, 5.6 and older error logs) are placed as if they were UTC.'));
+  }
+  return box;
 }
 
 function renderExplanation(x) {
@@ -546,6 +600,12 @@ function groupEvidence(ev, g, mods) {
   box.append(el('ul', { class: 'why-facts' }, facts.map((f) => el('li', {}, f))));
   if ((g.inputs || []).length) {
     box.append(el('p', { class: 'dim' }, 'Reads ', g.inputs.map((i, k) => [k ? ', ' : '', el('span', { class: 'mono' }, i.ref), ' = ', fmt(i.value)])));
+    const quoted = g.inputs.filter((i) => (i.lines || []).length);
+    if (quoted.length) {
+      box.append(el('div', { class: 'log-lines' }, quoted.map((i) => [
+        ...i.lines.map((l) => el('div', {}, el('span', { class: 'dim' }, `${l.file}:${l.line}${l.at ? ' · ' + l.at : ''}  `), el('code', {}, l.text))),
+        i.matches > i.lines.length ? el('div', { class: 'muted' }, `${i.ref}: ${i.matches} matching lines in all`) : null])));
+    }
   }
   if ((g.refs || []).length) {
     box.append(el('p', { class: 'dim' }, 'Built from ', g.refs.map((r) => catLink('classifiers', r))));
@@ -1086,6 +1146,12 @@ function chart(v) {
       el('tbody', {}, v.points.slice(0, 600).map((p) => el('tr', {}, el('td', {}, xLabel(p[0])), el('td', { class: 'num' }, p[1] == null ? '—' : fmt(p[1]))))))));
 }
 
+// lastDir is where the browser opens: the folder of the last input given.
+function lastDir(inputs) {
+  const last = inputs.split('\n').map((x) => x.trim()).filter(Boolean).pop() || '';
+  return /\.(err|log|gz|tgz|tar|zip|bz2|txt)$/i.test(last) ? last.replace(/\/[^/]*$/, '') || '/' : last;
+}
+
 async function browse(path) {
   let doc;
   try {
@@ -1095,24 +1161,34 @@ async function browse(path) {
     dialog('Browse', el('div', { class: 'note err' }, e.message));
     return;
   }
+  // Analyse replaces the inputs with this one and runs; Add appends it, so a
+  // ticket's attachments can be gathered from several places.
   const use = (p) => { state.dir = p; $('#dialog').close(); go('analyse'); analyse(false); };
+  const add = (p) => {
+    const lines = state.dir.split('\n').map((x) => x.trim()).filter(Boolean);
+    if (!lines.includes(p)) lines.push(p);
+    state.dir = lines.join('\n');
+    $('#dialog').close(); go('analyse'); render();
+  };
+  const actions = (full) => [
+    el('button', { onclick: (e) => { e.stopPropagation(); add(full); } }, 'Add'),
+    el('button', { onclick: (e) => { e.stopPropagation(); use(full); } }, 'Analyse')];
+  const join = (name) => doc.path.replace(/\/$/, '') + '/' + name;
   const body = el('div', { class: 'browse' },
     el('div', { class: 'row', style: 'margin-bottom:8px;align-items:center' },
-      el('button', { class: doc.collection ? 'primary' : '', onclick: () => use(doc.path) }, 'Analyse this directory'),
-      doc.collection ? el('span', { class: 'dim' }, 'pt-stalk files found here') : el('span', { class: 'muted' }, 'no pt-stalk files directly in here')),
+      el('button', { onclick: () => add(doc.path) }, 'Add this folder'),
+      el('button', { class: doc.collection ? 'primary' : '', onclick: () => use(doc.path) }, 'Analyse this folder'),
+      doc.collection ? el('span', { class: 'dim' }, 'an attachment itself')
+        : el('span', { class: 'muted' }, 'attachments below it are found too')),
     doc.parent !== doc.path && el('a', { onclick: () => browse(doc.parent) }, el('span', { class: 'mono' }, '..')),
-    doc.dirs.map((d) => {
-      const full = doc.path.replace(/\/$/, '') + '/' + d.name;
-      return el('a', { onclick: () => browse(full) }, el('span', { class: 'mono' }, d.name + '/'),
-        d.collection && el('span', { class: 'tag' }, 'collection'),
-        d.collection && el('button', { onclick: (e) => { e.stopPropagation(); use(full); } }, 'Analyse'));
-    }),
-    (doc.archives || []).map((name) => {
-      const full = doc.path.replace(/\/$/, '') + '/' + name;
-      return el('a', { onclick: () => use(full) }, el('span', { class: 'mono' }, name), el('span', { class: 'tag' }, 'archive'),
-        el('button', { onclick: (e) => { e.stopPropagation(); use(full); } }, 'Analyse'));
-    }),
-    !doc.dirs.length && !(doc.archives || []).length && el('p', { class: 'muted' }, 'No sub-directories or archives.'));
+    doc.dirs.map((d) => el('a', { onclick: () => browse(join(d.name)) }, el('span', { class: 'mono' }, d.name + '/'),
+      d.collection && el('span', { class: 'tag' }, KIND_LABEL[d.kind] || 'collection'),
+      d.collection && actions(join(d.name)))),
+    (doc.archives || []).map((name) => el('a', { onclick: () => add(join(name)) }, el('span', { class: 'mono' }, name),
+      el('span', { class: 'tag' }, 'archive'), actions(join(name)))),
+    (doc.logs || []).map((name) => el('a', { onclick: () => add(join(name)) }, el('span', { class: 'mono' }, name),
+      el('span', { class: 'tag' }, 'error log'), actions(join(name)))),
+    !doc.dirs.length && !(doc.archives || []).length && !(doc.logs || []).length && el('p', { class: 'muted' }, 'No folders, archives or error logs.'));
   dialog(doc.path, body);
 }
 
@@ -1323,7 +1399,7 @@ function ticketShape(name) {
     d.packs_stale && el('div', { class: 'note err' }, 'Stored with rule packs that are no longer the newest: its classifier verdicts may not be comparable. Re-store it to compare like with like.'),
     kvTable([['MySQL', run.MySQLVersion], ['Collected', run.CollectedAt], ['Imported', run.ImportedAt],
       ['Collection', (d.captures || []).length > 1
-        ? el('div', {}, d.captures.map((c) => el('div', {}, el('code', {}, c.dir), c.hostname ? el('span', { class: 'dim' }, '  ' + c.hostname) : null)))
+        ? attachmentsView(d.captures)
         : run.Dir && el('code', {}, run.Dir)], ['Trigger', run.Trigger],
       ['Classifiers', `${run.Decided} of ${run.Classifiers} decided`],
       ['Runs', runs > 1 ? `${runs} stored, the latest (run ${run.ID}) shown` : `run ${run.ID}`],

@@ -686,3 +686,32 @@ func PMMWhyNoMySQL(dir string) string {
 	}
 	return "the pmm-dump holds no MySQL service data, only " + strings.Join(ts, ", ")
 }
+
+var pmmRangeRe = regexp.MustCompile(`--(start|end)-ts[= ](\S+)`)
+
+// requested is the time range the dump was exported for, from the
+// pmm-dump invocation recorded in meta.json.
+func (p *pmmDump) requested() (from, to time.Time, ok bool) {
+	b, err := os.ReadFile(filepath.Join(p.dir, "meta.json"))
+	if err != nil {
+		return from, to, false
+	}
+	var meta struct {
+		Arguments string `json:"arguments"`
+	}
+	if json.Unmarshal(b, &meta) != nil {
+		return from, to, false
+	}
+	for _, m := range pmmRangeRe.FindAllStringSubmatch(meta.Arguments, -1) {
+		t, err := time.Parse(time.RFC3339, strings.Trim(m[2], `"'`))
+		if err != nil {
+			continue
+		}
+		if m[1] == "start" {
+			from = t.UTC()
+		} else {
+			to = t.UTC()
+		}
+	}
+	return from, to, !from.IsZero() && !to.IsZero()
+}
