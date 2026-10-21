@@ -1743,6 +1743,45 @@
           "weight": 0.4
         }
       ]
+    },
+    {
+      "name": "cluster.memory_committed_at_peak",
+      "title": "Configuration commits nearly all RAM at its observed peak",
+      "doc": "Global buffers plus per-connection buffers for the most connections the server has actually held come close to or exceed RAM. The OOM killer only needs a busier hour than the last one.",
+      "tags": [
+        "memory",
+        "sizing",
+        "risk"
+      ],
+      "kind": "context",
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "memory.configured_commitment",
+          "modifier": "overcommitted",
+          "or": [
+            "tight"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "memory.utilization",
+          "modifier": "tight",
+          "or": [
+            "critical"
+          ],
+          "weight": 0.5
+        },
+        {
+          "classifier": "memory.swap_activity",
+          "modifier": "moderate",
+          "or": [
+            "heavy"
+          ],
+          "weight": 0.4
+        }
+      ]
     }
   ]
 }

@@ -1565,6 +1565,49 @@
           ]
         }
       ]
+    },
+    {
+      "name": "mysql.connection_high_water",
+      "title": "Connection High-Water Mark",
+      "doc": "The most connections the server has held since start, against max_connections. Unlike connection_load it remembers a peak outside the capture: 'too many connections at 03:00' with a capture taken at 10:00.",
+      "tags": [
+        "mysql",
+        "connections",
+        "saturation"
+      ],
+      "metric": "{mysql.connection_high_water_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "never_close",
+              "down": [
+                50,
+                70
+              ]
+            },
+            {
+              "name": "approached",
+              "band": [
+                50,
+                70,
+                85,
+                97
+              ]
+            },
+            {
+              "name": "limit_hit",
+              "up": [
+                90,
+                99.5
+              ],
+              "doc": "The server has been at max_connections since it started; clients were refused then."
+            }
+          ]
+        }
+      ]
     }
   ]
 }

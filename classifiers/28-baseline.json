@@ -1,0 +1,71 @@
+{
+  "pack": "baseline",
+  "description": "The server against its own history: what the capture shows that the server's lifetime counters do not. It separates an incident from a chronic condition, which neither a fixed threshold nor an instance-relative one can.",
+  "classifiers": [
+    {
+      "name": "mysql.baseline_shift",
+      "title": "Shift From the Server's Own Baseline",
+      "doc": "Which efficiency ratios are worse during the capture than over the server's whole uptime. Status counters are cumulative, so a capture carries both: the lifetime figure in its first sample and the incident's in its slope. A ratio several times its lifetime value is new for this server -- an incident -- while one at its lifetime value is how the server always runs, a chronic matter of configuration or schema. Needs counters at least a hundred times older than the capture, so the incident is under 1% of the lifetime it is compared with and a server still warming up after a restart is not compared with its own warm-up.",
+      "tags": [
+        "mysql",
+        "baseline",
+        "workload",
+        "anomaly"
+      ],
+      "applies_when": "{mysql.lifetime.span_s} > 100 * max(60, {mysql.status.Uptime.span_s})",
+      "groups": [
+        {
+          "name": "shifted",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "tmp_disk",
+              "doc": "Temporary tables spill to disk several times as often as usual.",
+              "when": "min(ramp({mysql.baseline.tmp_disk_shift}, 2, 5), ramp({mysql.status.Created_tmp_disk_tables.delta}, 3, 10))"
+            },
+            {
+              "name": "full_join",
+              "doc": "Joins without an index several times as often as usual: a new query, or a lost index.",
+              "when": "min(ramp({mysql.baseline.full_join_shift}, 2, 5), ramp({mysql.status.Select_full_join.delta}, 3, 10))"
+            },
+            {
+              "name": "bp_miss",
+              "doc": "The buffer pool misses several times as often as usual: the working set moved or grew.",
+              "when": "min(ramp({mysql.baseline.bp_miss_shift}, 2, 5), ramp({mysql.status.Innodb_buffer_pool_reads.delta}, 10, 100))"
+            },
+            {
+              "name": "slow",
+              "doc": "Statements over long_query_time several times as often as usual.",
+              "when": "min(ramp({mysql.baseline.slow_shift}, 2, 5), ramp({mysql.status.Slow_queries.delta}, 3, 10))"
+            },
+            {
+              "name": "aborted_connects",
+              "doc": "Connection attempts fail several times as often as usual.",
+              "when": "min(ramp({mysql.baseline.aborted_connect_shift}, 2, 5), ramp({mysql.status.Aborted_connects.delta}, 3, 10))"
+            },
+            {
+              "name": "thread_creation",
+              "doc": "Connections need a new thread several times as often as usual: the thread cache stopped covering the churn.",
+              "when": "min(ramp({mysql.baseline.thread_create_shift}, 2, 5), ramp({mysql.status.Threads_created.delta}, 3, 10))"
+            },
+            {
+              "name": "scans",
+              "doc": "Full-scan rows per statement several times the usual.",
+              "when": "ramp({mysql.baseline.scan_rows_shift}, 2, 5)"
+            },
+            {
+              "name": "load",
+              "doc": "Statements per second well above the server's lifetime average.",
+              "when": "ramp({mysql.baseline.qps_shift}, 1.5, 3)"
+            },
+            {
+              "name": "at_baseline",
+              "complement": true,
+              "doc": "The capture looks like the server's usual self: whatever is wrong is chronic."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

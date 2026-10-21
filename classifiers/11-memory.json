@@ -570,7 +570,7 @@
             },
             {
               "name": "elevated",
-              "when": "min(probor({@memory.utilization.tight}, {@memory.per_thread_exposure.exceeds_ram}), fnot({@memory.swap_activity.heavy}))"
+              "when": "min(probor({@memory.utilization.tight}, {@memory.per_thread_exposure.exceeds_ram}, nz({@memory.configured_commitment.overcommitted})), fnot({@memory.swap_activity.heavy}))"
             },
             {
               "name": "low",
@@ -1265,6 +1265,50 @@
             },
             {
               "name": "step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "memory.configured_commitment",
+      "title": "Memory Committed at the Observed Peak",
+      "doc": "What the configuration lets mysqld allocate, at the most connections it has actually held: global buffers, per-connection buffers times Max_used_connections, and in-memory temporary tables, as a share of RAM. Less theoretical than per_thread_exposure, which multiplies by max_connections and leaves the buffer pool out: this is a ceiling the server has already come close to.",
+      "tags": [
+        "memory",
+        "sizing",
+        "risk"
+      ],
+      "metric": "{mysql.mem.peak_commitment_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "level",
+          "modifiers": [
+            {
+              "name": "comfortable",
+              "down": [
+                60,
+                75
+              ]
+            },
+            {
+              "name": "tight",
+              "band": [
+                60,
+                75,
+                85,
+                95
+              ],
+              "doc": "Little left for the OS, the page cache and anything else on the host."
+            },
+            {
+              "name": "overcommitted",
+              "up": [
+                85,
+                105
+              ],
+              "doc": "At its observed peak the configuration can claim nearly all RAM or more: the next busy hour is an OOM kill."
             }
           ]
         }

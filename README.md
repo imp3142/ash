@@ -1,6 +1,7 @@
 # ASH — stages #1 to #4
 
-Turns a `pt-stalk` collection directory into named, typed **features**
+Turns a support ticket's attachments -- `pt-stalk` captures, pmm-dumps and
+MySQL error logs, several per ticket -- into named, typed **features**
 (stage #1), then into graded **classifiers** over them (stage #2), stores both
 against a **ticket** in SQLite, places an unseen collection in **cluster**
 space (stage #3), and decides which past tickets — if any — are the evidence
@@ -251,6 +252,43 @@ Each one's documentation says why it stays absolute. A test
 (`TestSizeDependentCountsAreNormalised`) fails when a classifier bands a raw
 count (threads, processes, operations, waits, connections, IO/s, read views)
 without normalising it or listing the reason.
+
+### The server against its own history
+
+Status counters are cumulative. The first sample of a capture therefore holds
+the server's lifetime figure, and the slope holds the incident's.
+`features/92-baselines.json` builds each efficiency ratio both ways, and
+`mysql.baseline_shift` compares them:
+- temporary tables spilled to disk;
+- joins without an index;
+- buffer pool misses;
+- slow statements;
+- failed connections;
+- new threads per connection;
+- full-scan rows per statement;
+- load.
+
+A ratio several times its lifetime value is new for this server: an incident.
+`cluster.departed_from_baseline` asks what changed, and when. A ratio at its
+lifetime value is how the server always runs: chronic, a matter of
+configuration or schema.
+
+The comparison needs counters at least a hundred times older than the capture.
+That keeps the incident under 1% of the lifetime it is compared with, and a
+server still warming up after a restart is not compared with its own warm-up.
+Each modifier also needs enough events in the window for its share to mean
+anything.
+
+The server also keeps high-water marks:
+- **`Max_used_connections`** gives `mysql.connection_high_water` and
+  `cluster.connection_limit_hit_before_capture`, for an outage that ended
+  before the capture began. The lifetime `Connection_errors_max_connections`
+  counter supports it.
+- **`memory.configured_commitment`** multiplies per-connection buffers by the
+  most connections the server has held, not by `max_connections`. It adds the
+  global buffers and in-memory temporary tables, as a share of RAM. Ideas for
+  these came from a review of MySQLTuner's checks, re-expressed relative to
+  the instance.
 
 ### Three outcomes, not two
 
@@ -743,26 +781,66 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
 ./ashx annotate -db cases.db -ticket CS0036004 -resolution "..."
 
 # a new ticket: analyse, select precedents, draft a reply, and record it
-./ashx solve -db cases.db -tools CS0048820_db01.tar.gz CS0048820_db02.tar.gz
+./ashx solve -db cases.db -tools CS0048820_db01.tar.gz CS0048820_pmm.tar.gz CS0048820_mysqld.err
 ```
 
-1. **Inputs.** A capture is a pt-stalk directory or an archive (`.tar.gz`, `.tgz`,
-   `.tar.bz2`, `.tar`, `.zip`), and a pt-summary / pt-mysql-summary capture counts
-   too. One archive may hold several captures. Archives are unpacked once per
+1. **Inputs.** A ticket's attachments are of three kinds:
+   - **pt-stalk captures:** a directory, or an archive (`.tar.gz`, `.tgz`,
+     `.tar.bz2`, `.tar`, `.zip`); a pt-summary / pt-mysql-summary capture counts
+     too;
+   - **pmm-dumps,** one attachment per MySQL service in the dump;
+   - **MySQL error logs,** plain or gzipped, from any server version.
+
+   An input can be any of these, or a folder or archive holding several of
+   them. Archives found in a folder are unpacked and searched in turn, as are
+   archives inside archives, up to three levels deep. A ticket folder is
+   usually the pile of files the customer uploaded. An archive in it that
+   cannot be read (truncated, unsafe, or holding nothing ASH knows) is skipped.
+   It is reported only when nothing at all was found. An error log is recognised by its content, so a log given on its own
+   can have any name. Inside a folder or archive, only files named like a log
+   are checked (`*.err`, `*.log`, `*error*`, `mysqld*`). The log pt-stalk
+   tailed into its own capture stays part of that capture. Archives are unpacked once per
    content hash into the user cache (`-unpack-dir` moves it). Unpacking is
    defensive: no member may land outside the destination, links and devices
    are skipped, and size limits stop a decompression bomb.
 2. **Ticket identifiers** come from `-ticket`, else from the name:
    `CS0036004_for-percona-collection-1.tar.gz` is `CS0036004`. They have to be
    the real ticket numbers, because the model reads precedents by them.
-3. **Several captures per ticket.** Each capture is analysed and stored on its
-   own. A ticket's position in cluster space is their fuzzy union: each cluster
-   at its strongest in any capture. The union is taken over clusters, not
-   classifier degrees, so one node's CPU saturation and another's storage
-   latency never combine into a shape no capture showed. Classifier-level
-   similarity uses the best-matching pair of captures. Every shared cluster
-   names the capture it came from, on both sides.
-4. **The model's access is bounded.** With `-tools` the model gets the
+3. **Several attachments per ticket.** Each attachment is analysed and stored
+   on its own, with its kind and the time span it observed. The attachments are
+   about the same problem, but each sees a different part of it:
+   - a pt-stalk capture sees the incident minutes;
+   - a dump sees the hours around them;
+   - an error log sees what the server said, sometimes months back.
+
+   They are read together by kind (`cluster.Combine`):
+   - Each attachment in turn is the base.
+   - The classifiers the base could not decide are filled in from exactly one
+     attachment of each *other* kind. Each classifier comes whole from one
+     supplier.
+   - A cluster takes its best such combination.
+
+   So an error log's crash can complete a capture that measured the uptime
+   after it. Two attachments of the *same* kind (two nodes, before and during)
+   measured the same things, so they are never mixed: one node's CPU
+   saturation and another's storage latency never combine into a shape no
+   node showed. Stored tickets are read the same way.
+
+   Classifier-level similarity uses the best-matching pair of attachments.
+   Every shared cluster names the attachment it is based on, and every
+   explained member names the attachment it came from.
+4. **A verdict needs data under it.** A classifier that read nothing the
+   attachment holds is *unknown* for that attachment, not "none". This covers
+   reads made directly or through the classifiers it composes. Without this
+   rule, an error log would report "no CPU saturation" for a CPU it never
+   measured, and spread that into every composite. For the same reason, a
+   file absent from an error-log attachment is missing rather than "absent":
+   there was no collection to have it.
+5. **Time spans** are shown on the analysis and ticket pages, on one axis, and
+   given to the model with each attachment. Some times are a wall clock whose
+   zone is not stated: pt-stalk's prefixes, and 5.6-and-older error logs.
+   These are kept as read and marked as such.
+6. **The model's access is bounded.** With `-tools` the model gets the
    configured ticket tool (`ticket.tool` in ash.json) and nothing else
    (`-all-tools` adds the rest). That tool is wrapped so that it serves only
    the new ticket and the precedents stage #4 selected, and refuses any other
@@ -770,11 +848,38 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
    tickets, tells the model to read each precedent before using it, and the
    instructions require every step drawn from a precedent to cite it. A
    ticket is never its own precedent.
-5. **The ticket becomes history.** After the reply (or the decline) is
+7. **The ticket becomes history.** After the reply (or the decline) is
    printed, `solve` stores the ticket's captures and records the brief, the
    decision, the precedents and the reply (`-no-store` skips this). The Tickets
    page shows them. Once `ashx annotate` records how the ticket was resolved,
    it is a precedent with a resolution for the next one.
+
+### Error logs, by version
+
+The parser (`internal/parse/errorlog.go`) reads every format the server has
+written:
+
+```
+8.0+     2026-07-17T09:49:46.581439Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+5.7      2019-01-01T12:00:00.123456Z 0 [Note] InnoDB: Buffer pool(s) load completed
+5.6      2014-03-04 12:10:31 12345 [Note] InnoDB: Completed initialization
+         2014-03-04 12:10:31 7f7d0e1bd700 InnoDB: Error: ...
+5.5      140304 12:10:31 [Note] Plugin 'FEDERATED' is disabled.
+         140304  2:10:31  InnoDB: Initializing buffer pool
+MariaDB  2019-01-01 12:00:00 0 [Note] ...
+```
+
+- 8.0 puts an error code and a subsystem in brackets. 5.x has neither, and
+  prefixes the message instead (`InnoDB:`, `WSREP:`). The
+  `mysql.errorlog.subsystems` rule reads both.
+- Lines without a timestamp belong to the entry above them: stack traces,
+  monitor dumps.
+- An explanation quotes the lines a log feature matched, each with the time
+  of its entry:
+
+```
+mysql.errorlog.has_crash matched mysqld.err:10 (2026-09-11 13:52:00Z): 13:52:00 UTC - mysqld got signal 6 ;
+```
 
 ## Why a cluster was selected
 
@@ -926,8 +1031,13 @@ The same five stages behind a browser, for one engineer on their own machine.
 It calls the functions the CLI calls and adds no logic of its own, so a figure
 on the page is the figure `ashx select` prints.
 
-**Analyse** takes a pt-stalk directory by path (typed, or picked with
-*Browse…*, which marks the directories that hold iteration files) and shows:
+**Analyse** takes a ticket's attachments, one path per line: pt-stalk
+directories or archives, pmm-dumps, MySQL error logs, or a folder or archive
+holding several. Type them, or pick them with *Browse…*. The browser marks
+the folders that are an attachment and lists archives and error logs. *Add*
+appends a path to the list, and *Analyse* replaces the list with it. With
+several attachments, or one that is not pt-stalk, the page lists them with
+their time spans on one axis. It then shows:
 
 | tab | stage | what it is |
 |---|---|---|
@@ -937,8 +1047,8 @@ on the page is the figure `ashx select` prints.
 | Reply | #5 | the ticket text and question, *Preview the brief* (`solve -show-prompt`), and *Draft reply* |
 
 Stages #1 to #3 take seconds per collection, so their result is kept in memory
-(the last six directories). Moving a cut-off or changing a t-norm re-runs only
-stage #4 and is immediate; *Re-read* reads the directory and the rule packs
+(the last six inputs). Moving a cut-off or changing a t-norm re-runs only
+stage #4 and is immediate; *Re-read* reads the attachments and the rule packs
 again, which is what to press after editing a rule. Nothing is written to the
 history database: a new problem is a question, not a record.
 
@@ -1010,11 +1120,11 @@ The server offers six read-only tools and one prompt:
 
 | | |
 |---|---|
-| `analyse_collection` | stages #1–#4 for a directory; returns the brief `ashx solve -show-prompt` would send, headed by the stage #4 decision |
+| `analyse_collection` | stages #1–#4 for a ticket's attachments (`dir`, or several in `inputs`); returns the brief `ashx solve -show-prompt` would send, headed by the stage #4 decision |
 | `classifier_verdicts` | stage #2 labels and degrees, filtered by name |
 | `feature_series` | a feature selector's values, statistics and thinned series |
 | `search_rules`, `describe_rule` | the rule catalogue |
-| `find_collections` | which directories under a path look like pt-stalk captures |
+| `find_collections` | what under a path is an attachment: pt-stalk captures and pmm-dumps, archives, MySQL error logs |
 | prompt `diagnose` | ASH's stage #5 instructions, pointed at a directory (`/mcp__ash__diagnose` in Claude Code) |
 
 The decline still applies when the call comes from the other direction. When

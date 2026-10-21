@@ -376,6 +376,11 @@
               "when": "ramp({mysql.status.Connection_errors_max_connections.delta}, 0, 1)"
             },
             {
+              "name": "limit_reached_earlier",
+              "doc": "max_connections was reached since the server started, but not during the capture: refused connections in the lifetime counter, or a high-water mark at the limit.",
+              "when": "min(probor(ramp({mysql.status.Connection_errors_max_connections.first}, 0, 1), {@mysql.connection_high_water.limit_hit}), fnot(ramp({mysql.status.Connection_errors_max_connections.delta}, 0, 1)))"
+            },
+            {
               "name": "logged_too_many_connections",
               "when": "{mysql.errorlog.has_too_many_connections}"
             },

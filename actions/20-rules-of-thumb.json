@@ -571,6 +571,26 @@
       "evidence": [
         "mysql.var.innodb_flush_sync"
       ]
+    },
+    {
+      "name": "action.buffer_pool_chunk_misaligned",
+      "title": "Buffer pool size is not a multiple of chunk size times instances",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "memory"
+      ],
+      "source": "https://dev.mysql.com/doc/refman/8.0/en/innodb-buffer-pool-resize.html",
+      "when": "min(ramp({mysql.var.innodb_buffer_pool_chunk_size}, 0, 1), ({mysql.var.innodb_buffer_pool_size} % ({mysql.var.innodb_buffer_pool_chunk_size} * {mysql.var.innodb_buffer_pool_instances})) > 0)",
+      "do": "Set innodb_buffer_pool_size to a multiple of innodb_buffer_pool_chunk_size x innodb_buffer_pool_instances.",
+      "why": "InnoDB rounds the pool up to that multiple, so the memory it takes is not the memory configured, and every memory plan made from the setting is off by up to one chunk per instance.",
+      "cost": "online resize, or at restart",
+      "evidence": [
+        "mysql.var.innodb_buffer_pool_size",
+        "mysql.var.innodb_buffer_pool_chunk_size",
+        "mysql.var.innodb_buffer_pool_instances"
+      ]
     }
   ]
 }

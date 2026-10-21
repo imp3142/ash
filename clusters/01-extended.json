@@ -1775,6 +1775,69 @@
           "weight": 0.3
         }
       ]
+    },
+    {
+      "name": "cluster.departed_from_baseline",
+      "title": "Workload departed from this server's own history",
+      "doc": "During the capture the server spills, misses, scans or queues several times as much as it has over its uptime. Whatever else matches, this is an incident -- something changed: a query, a deploy, the data -- not a chronic setting, and the question for the customer is what changed and when.",
+      "tags": [
+        "workload",
+        "anomaly",
+        "baseline"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "mysql.baseline_shift",
+          "modifier": "full_join",
+          "or": [
+            "tmp_disk",
+            "bp_miss",
+            "slow",
+            "scans",
+            "aborted_connects",
+            "thread_creation"
+          ],
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.baseline_shift",
+          "modifier": "load",
+          "weight": 0.3,
+          "doc": "More statements than usual: the change may be the traffic, not the queries."
+        }
+      ]
+    },
+    {
+      "name": "cluster.connection_limit_hit_before_capture",
+      "title": "Connection limit reached before the capture",
+      "doc": "max_connections was reached since the server started -- refused connections in the lifetime counter, or a high-water mark at the limit -- but not while the capture ran. The outage the customer reports is in the past; the capture shows its aftermath, and the evidence is the counters, not the load.",
+      "tags": [
+        "incident",
+        "connections",
+        "availability"
+      ],
+      "decisive": true,
+      "members": [
+        {
+          "classifier": "incident.connection_rejection",
+          "modifier": "limit_reached_earlier",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.connection_high_water",
+          "modifier": "limit_hit",
+          "weight": 0.6
+        },
+        {
+          "classifier": "mysql.idle_connections",
+          "modifier": "mostly_idle",
+          "weight": 0.3,
+          "doc": "A ceiling reached by idle connections is a pooling problem, not a load one."
+        }
+      ]
     }
   ]
 }

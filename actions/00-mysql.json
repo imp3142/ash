@@ -601,6 +601,112 @@
         "mysql.var.innodb_buffer_pool_dump_at_shutdown",
         "mysql.var.innodb_buffer_pool_load_at_startup"
       ]
+    },
+    {
+      "name": "action.file_per_table_off",
+      "title": "innodb_file_per_table is off",
+      "kind": "violation",
+      "severity": "medium",
+      "labels": [
+        "innodb",
+        "storage"
+      ],
+      "when": "fnot({mysql.var.innodb_file_per_table})",
+      "do": "Turn innodb_file_per_table on (the default since 5.6). Existing tables stay in the system tablespace until they are rebuilt (ALTER TABLE ... ENGINE=InnoDB).",
+      "why": "Tables in the system tablespace share ibdata1, which never shrinks: DROP and TRUNCATE do not give space back to the filesystem, and one table cannot be moved, imported or reclaimed on its own.",
+      "cost": "online for new tables; a rebuild per existing table",
+      "evidence": [
+        "mysql.var.innodb_file_per_table"
+      ]
+    },
+    {
+      "name": "action.deadlocks_not_logged",
+      "title": "Deadlocks happen and only the last one is kept",
+      "kind": "remedy",
+      "severity": "low",
+      "labels": [
+        "locking",
+        "observability"
+      ],
+      "when": "min({@innodb.deadlocks.counted}, fnot({mysql.var.innodb_print_all_deadlocks}))",
+      "do": "Set innodb_print_all_deadlocks = ON (dynamic) so every deadlock is written to the error log, then let the workload run through the period they occur in.",
+      "why": "SHOW ENGINE INNODB STATUS keeps only the latest deadlock. With several happening, the ones that matter are overwritten before anyone reads them, and the transactions involved cannot be identified.",
+      "cost": "online",
+      "evidence": [
+        "mysql.status.Innodb_deadlocks",
+        "mysql.var.innodb_print_all_deadlocks"
+      ]
+    },
+    {
+      "name": "action.error_log_too_quiet",
+      "title": "The error log omits warnings",
+      "kind": "violation",
+      "severity": "low",
+      "labels": [
+        "observability"
+      ],
+      "when": "probor(nz({mysql.var.log_error_verbosity} < 2), nz({mysql.var.log_warnings} < 2))",
+      "do": "Set log_error_verbosity = 2 or 3 (8.0), or log_warnings = 2 (5.7 and earlier, MariaDB). Both are dynamic.",
+      "why": "Below that level the server does not log warnings: aborted connections, access denied, long semaphore waits and similar early signs never reach the log a ticket is diagnosed from.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.log_error_verbosity",
+        "mysql.var.log_warnings"
+      ]
+    },
+    {
+      "name": "action.semi_sync_after_commit",
+      "title": "Semi-synchronous replication waits after commit",
+      "kind": "violation",
+      "severity": "medium",
+      "labels": [
+        "replication",
+        "consistency"
+      ],
+      "when": "min({@replication.semisync.active}, {mysql.var.semi_sync_wait_after_commit})",
+      "do": "Set rpl_semi_sync_source_wait_point (rpl_semi_sync_master_wait_point) = AFTER_SYNC, the default since 5.7.",
+      "why": "With AFTER_COMMIT the transaction is committed and visible to other sessions before any replica has received it. A failover then loses data clients have already read.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.semi_sync_wait_after_commit",
+        "mysql.status.Rpl_semi_sync_master_status"
+      ]
+    },
+    {
+      "name": "action.galera_not_row",
+      "title": "Galera node not using ROW binary log format",
+      "kind": "violation",
+      "severity": "high",
+      "labels": [
+        "galera",
+        "consistency"
+      ],
+      "when": "min({@mysql.instance_role.galera_node}, fnot({@replication.binlog_format.row}))",
+      "do": "Set binlog_format = ROW on every node (PXC refuses anything else in strict mode).",
+      "why": "Galera replicates row images. Statement or mixed format is unsupported, and writes that go through it can diverge between nodes without an error.",
+      "cost": "online, every node",
+      "evidence": [
+        "mysql.var.binlog_format",
+        "mysql.var.wsrep_provider_loaded"
+      ]
+    },
+    {
+      "name": "action.replication_checksums_off",
+      "title": "Replication events are not checksummed",
+      "kind": "violation",
+      "severity": "medium",
+      "labels": [
+        "replication",
+        "consistency"
+      ],
+      "when": "probor(min({@mysql.instance_role.binlog_enabled}, nz({mysql.var.binlog_checksum_none})), min({@mysql.instance_role.replica}, fnot(coalesce({mysql.var.replica_sql_verify_checksum}, 1))))",
+      "do": "Keep binlog_checksum = CRC32 (the default) on sources, and replica_sql_verify_checksum = ON on replicas.",
+      "why": "Without checksums a corrupted event -- a bad disk, a bad NIC, a truncated relay log -- is applied as if it were valid, and the replica silently diverges instead of stopping.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.binlog_checksum_none",
+        "mysql.var.replica_sql_verify_checksum"
+      ]
     }
   ]
 }

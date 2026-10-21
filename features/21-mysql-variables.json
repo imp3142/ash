@@ -3580,6 +3580,146 @@
           "metric": "mysql_global_variables_relay_log_recovery"
         }
       ]
+    },
+    {
+      "name": "mysql.var.query_cache_size",
+      "type": "numeric",
+      "doc": "Memory reserved for the query cache. Gone in 8.0, where it is missing rather than zero.",
+      "tags": [
+        "mysql",
+        "variable",
+        "memory",
+        "qcache"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "query_cache_size"
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_query_cache_size"
+        }
+      ]
+    },
+    {
+      "name": "mysql.var.aria_pagecache_buffer_size",
+      "type": "numeric",
+      "doc": "MariaDB's Aria page cache, allocated at start whether Aria is used or not.",
+      "tags": [
+        "mysql",
+        "variable",
+        "memory",
+        "mariadb"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "aria_pagecache_buffer_size"
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_aria_pagecache_buffer_size"
+        }
+      ]
+    },
+    {
+      "name": "mysql.var.log_warnings",
+      "type": "numeric",
+      "doc": "5.x and MariaDB's error-log verbosity: below 2, aborted connections and access-denied errors are not logged. 8.0 replaced it with log_error_verbosity.",
+      "tags": [
+        "mysql",
+        "variable",
+        "observability",
+        "errorlog"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "log_warnings"
+      },
+      "sources": [
+        {
+          "kind": "vm",
+          "metric": "mysql_global_variables_log_warnings"
+        }
+      ]
+    },
+    {
+      "name": "mysql.var.binlog_checksum_none",
+      "type": "bool",
+      "doc": "binlog_checksum is NONE: events in the binary log carry no checksum, so corruption on disk or in transit is replayed rather than detected.",
+      "tags": [
+        "mysql",
+        "variable",
+        "binlog",
+        "replication",
+        "consistency"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "binlog_checksum",
+        "true_match": "(?i)^NONE$"
+      }
+    },
+    {
+      "name": "mysql.var.replica_sql_verify_checksum",
+      "type": "bool",
+      "doc": "The replica's SQL thread checks event checksums when it reads the relay log (slave_sql_verify_checksum before 8.0.26).",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication",
+        "consistency"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "replica_sql_verify_checksum"
+      },
+      "sources": [
+        {
+          "kind": "kv",
+          "file": "*-variables",
+          "sep": "tab",
+          "key": "slave_sql_verify_checksum"
+        }
+      ]
+    },
+    {
+      "name": "mysql.var.semi_sync_wait_after_commit",
+      "type": "bool",
+      "doc": "Semi-synchronous replication waits AFTER_COMMIT: the commit is visible to other sessions before a replica has the transaction, so a failover can lose what clients have already read.",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication",
+        "consistency"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "rpl_semi_sync_source_wait_point",
+        "true_match": "(?i)^AFTER_COMMIT$"
+      },
+      "sources": [
+        {
+          "kind": "kv",
+          "file": "*-variables",
+          "sep": "tab",
+          "key": "rpl_semi_sync_master_wait_point",
+          "true_match": "(?i)^AFTER_COMMIT$"
+        }
+      ]
     }
   ]
 }

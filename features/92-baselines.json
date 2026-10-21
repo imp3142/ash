@@ -1,0 +1,330 @@
+{
+  "pack": "baselines",
+  "description": "The server against its own history. Status counters are cumulative, so the first sample of a capture holds the lifetime figure and the slope holds the incident's: each ratio here exists in both forms, and their quotient says whether the capture shows something new for this server or its usual behaviour. Also the high-water marks the server keeps -- Max_used_connections -- which remember peaks the capture did not see.",
+  "features": [
+    {
+      "name": "mysql.lifetime.span_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "How long the server's status counters have been counting: since the last FLUSH STATUS, else since start. The lifetime ratios below average over this.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "coalesce({mysql.status.Uptime_since_flush_status.first}, {mysql.status.Uptime.first})"
+      }
+    },
+    {
+      "name": "mysql.lifetime.tmp_disk_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of implicit temporary tables that went to disk since the counters started: this instance's own normal.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline",
+        "tmp"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Created_tmp_disk_tables.first} / max(1, {mysql.status.Created_tmp_tables.first})"
+      }
+    },
+    {
+      "name": "mysql.baseline.tmp_disk_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "The capture's disk-spill share divided by the lifetime share. 1 is normal for this server; above it the incident spills more than the server usually does.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline",
+        "tmp"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.tmp_disk_table_ratio} / max(0.005, {mysql.lifetime.tmp_disk_ratio})"
+      }
+    },
+    {
+      "name": "mysql.lifetime.full_join_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of SELECTs that joined without an index since the counters started: this instance's own normal.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Select_full_join.first} / max(1, {mysql.status.Com_select.first})"
+      }
+    },
+    {
+      "name": "mysql.baseline.full_join_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "The capture's SELECTs that joined without an index against the lifetime figure. 1 is normal for this server.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Select_full_join.slope} / max(0.001, {mysql.status.Com_select.slope})) / max(0.001, {mysql.lifetime.full_join_ratio})"
+      }
+    },
+    {
+      "name": "mysql.lifetime.bp_miss_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of buffer pool reads that missed and went to disk since the counters started: this instance's own normal.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_buffer_pool_reads.first} / max(1, {mysql.status.Innodb_buffer_pool_read_requests.first})"
+      }
+    },
+    {
+      "name": "mysql.baseline.bp_miss_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "The capture's buffer pool reads that missed and went to disk against the lifetime figure. 1 is normal for this server.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Innodb_buffer_pool_reads.slope} / max(0.001, {mysql.status.Innodb_buffer_pool_read_requests.slope})) / max(0.0001, {mysql.lifetime.bp_miss_ratio})"
+      }
+    },
+    {
+      "name": "mysql.lifetime.slow_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of statements over long_query_time since the counters started: this instance's own normal.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Slow_queries.first} / max(1, {mysql.status.Questions.first})"
+      }
+    },
+    {
+      "name": "mysql.baseline.slow_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "The capture's statements over long_query_time against the lifetime figure. 1 is normal for this server.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Slow_queries.slope} / max(0.001, {mysql.status.Questions.slope})) / max(0.0001, {mysql.lifetime.slow_ratio})"
+      }
+    },
+    {
+      "name": "mysql.lifetime.aborted_connect_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of connection attempts that failed since the counters started: this instance's own normal.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Aborted_connects.first} / max(1, {mysql.status.Connections.first})"
+      }
+    },
+    {
+      "name": "mysql.baseline.aborted_connect_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "The capture's connection attempts that failed against the lifetime figure. 1 is normal for this server.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Aborted_connects.slope} / max(0.001, {mysql.status.Connections.slope})) / max(0.001, {mysql.lifetime.aborted_connect_ratio})"
+      }
+    },
+    {
+      "name": "mysql.lifetime.thread_create_ratio",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of connections that needed a new thread since the counters started: this instance's own normal.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Threads_created.first} / max(1, {mysql.status.Connections.first})"
+      }
+    },
+    {
+      "name": "mysql.baseline.thread_create_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "The capture's connections that needed a new thread against the lifetime figure. 1 is normal for this server.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Threads_created.slope} / max(0.001, {mysql.status.Connections.slope})) / max(0.001, {mysql.lifetime.thread_create_ratio})"
+      }
+    },
+    {
+      "name": "mysql.lifetime.scan_rows_ratio",
+      "type": "numeric",
+      "unit": "rows/statement",
+      "doc": "R since the counters started: this instance's own normal.ows read by full scans per statement",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Handler_read_rnd_next.first} / max(1, {mysql.status.Questions.first})"
+      }
+    },
+    {
+      "name": "mysql.baseline.scan_rows_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "The capture's rows read by full scans per statement against the lifetime figure. 1 is normal for this server.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Handler_read_rnd_next.slope} / max(0.001, {mysql.status.Questions.slope})) / max(1, {mysql.lifetime.scan_rows_ratio})"
+      }
+    },
+    {
+      "name": "mysql.lifetime.qps",
+      "type": "numeric",
+      "unit": "statements/s",
+      "doc": "Statements per second averaged since the counters started: the server's usual load.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Questions.first} / max(1, {mysql.lifetime.span_s})"
+      }
+    },
+    {
+      "name": "mysql.baseline.qps_shift",
+      "type": "numeric",
+      "unit": "x",
+      "doc": "Statements per second in the capture against the lifetime average. 1 is the server's usual load.",
+      "tags": [
+        "mysql",
+        "derived",
+        "baseline",
+        "throughput"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Questions.slope} / max(0.001, {mysql.lifetime.qps})"
+      }
+    },
+    {
+      "name": "mysql.mem.global_buffers_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "Memory the server allocates once, whatever the connection count: the buffer pool, the key buffer, the log buffer, the query cache and Aria's page cache where they exist.",
+      "tags": [
+        "mysql",
+        "derived",
+        "memory",
+        "sizing"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.var.innodb_buffer_pool_size} + nz({mysql.var.key_buffer_size}) + nz({mysql.var.innodb_log_buffer_size}) + nz({mysql.var.query_cache_size}) + nz({mysql.var.aria_pagecache_buffer_size})"
+      }
+    },
+    {
+      "name": "mysql.mem.per_thread_bytes",
+      "type": "numeric",
+      "unit": "bytes",
+      "doc": "What one connection may allocate in session buffers and its stack.",
+      "tags": [
+        "mysql",
+        "derived",
+        "memory",
+        "sizing"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.var.sort_buffer_size} + {mysql.var.join_buffer_size} + {mysql.var.read_buffer_size} + {mysql.var.read_rnd_buffer_size} + {mysql.var.thread_stack} + nz({mysql.var.binlog_cache_size})"
+      }
+    },
+    {
+      "name": "mysql.mem.peak_commitment_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "Global buffers, plus per-connection buffers for the most connections this server has actually held (Max_used_connections, not max_connections), plus in-memory temporary tables, as a share of RAM. A ceiling the server has already been close to, not a theoretical one.",
+      "tags": [
+        "mysql",
+        "derived",
+        "memory",
+        "sizing",
+        "risk"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * ({mysql.mem.global_buffers_bytes} + {mysql.mem.per_thread_bytes} * {mysql.status.Max_used_connections.max} + coalesce({mysql.var.temptable_max_ram}, min({mysql.var.tmp_table_size}, {mysql.var.max_heap_table_size}) * {mysql.status.Max_used_connections.max})) / max(1, {os.mem.total_bytes.last})"
+      }
+    },
+    {
+      "name": "mysql.connection_high_water_pct",
+      "type": "numeric",
+      "unit": "percent",
+      "doc": "The most connections the server has held since start (Max_used_connections) against max_connections. Unlike the open connections, it remembers a peak outside the capture.",
+      "tags": [
+        "mysql",
+        "derived",
+        "connections",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "100 * {mysql.status.Max_used_connections.max} / max(1, {mysql.var.max_connections})"
+      }
+    }
+  ]
+}
