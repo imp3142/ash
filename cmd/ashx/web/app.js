@@ -301,6 +301,7 @@ function viewAnalyse(r) {
   }
   for (const w of an.warnings || []) root.append(el('div', { class: 'note err' }, w));
   if (an.db_note) root.append(el('div', { class: 'note err' }, 'History: ' + an.db_note));
+  if (an.summary) root.append(inShort(an.summary));
 
   const tab = r.a || 'clusters';
   const cutoff = sel.options.cluster_cutoff;
@@ -315,6 +316,36 @@ function viewAnalyse(r) {
     tabLink('reply', 'Reply')));
   root.append({ actions: tabActions, tickets: tabTickets, classifiers: tabClassifiers, reply: tabReply }[tab]?.(an) || tabClusters(an));
   return root;
+}
+
+// inShort is the analysis in a few lines: the areas the data points at, the
+// figures behind each, what to do first and what the collection cannot
+// support. It is built from the data alone, so it is there before any
+// history or model is involved.
+function inShort(s) {
+  const open = (name) => () => { state.open.add('clu:' + name); go('analyse', 'clusters'); };
+  const link = (r) => el('a', { href: 'javascript:void 0', onclick: open(r.cluster) }, r.title);
+  const list = (rs) => rs.map((r, i) => [i ? '; ' : '', link(r), el('span', { class: 'muted' }, ' ' + pct(r.degree))]);
+  const box = el('div', { class: 'in-short' }, el('h3', {}, 'In short', el('span', { class: 'muted' }, ' — from the data alone')));
+  if (!s.problems.length) {
+    box.append(el('p', { class: 'dim' }, 'No problem stands out: no symptom cluster reached the cut-off.'));
+  } else {
+    box.append(el('ol', {}, s.problems.map((p) => el('li', {},
+      el('span', { class: 'tag area' }, p.area), ' ', el('strong', {}, link(p)), el('span', { class: 'muted' }, ' ' + pct(p.degree)),
+      p.from && el('span', { class: 'tag', title: 'The attachment it was read from' }, 'in ' + p.from),
+      (p.figures || []).length ? el('div', { class: 'figures mono' }, p.figures.join(' · ')) : null,
+      (p.also || []).length ? el('div', { class: 'also' }, 'with ', list(p.also)) : null))));
+    if (s.more) box.append(el('div', { class: 'muted' }, `and ${s.more} more area(s) — `, el('a', { href: '#/analyse/clusters' }, 'see the clusters')));
+  }
+  const line = (label, ...kids) => el('div', { class: 'line' }, el('span', { class: 'k' }, label), ' ', ...kids);
+  if ((s.notes || []).length) box.append(line('Note', list(s.notes)));
+  if ((s.risks || []).length) box.append(line('Risks', list(s.risks)));
+  if ((s.urgent || []).length) {
+    box.append(line('Do first', s.urgent.map((u, i) => [i ? '; ' : '', severityBadge(u.severity), ' ',
+      el('a', { href: '#/analyse/actions' }, u.title)])));
+  }
+  for (const c of s.caveats || []) box.append(line('Limit', el('span', { class: 'dim' }, c)));
+  return box;
 }
 
 function decisionBadge(decision) {

@@ -626,7 +626,7 @@
             {
               "name": "insufficient_evidence",
               "doc": "The collection has limits that any conclusion has to be qualified by. Stage #4 should be willing to decline on the strength of this alone.",
-              "when": "probor({@incident.collection_quality.forced_collection}, {@incident.collection_quality.collector_errors}, {@incident.collection_quality.instrumentation_missing}, {@incident.collection_quality.server_just_restarted})"
+              "when": "probor({@incident.collection_quality.collector_errors}, {@incident.collection_quality.instrumentation_missing}, {@incident.collection_quality.server_just_restarted})"
             },
             {
               "name": "healthy",

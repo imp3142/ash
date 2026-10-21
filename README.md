@@ -396,8 +396,7 @@ saturation.headline.insufficient_evidence   1.000
 ```
 
 That last line is the hook for stage #4's ability to decline: the collection
-was forced by hand, on a server that had been up four minutes, with the slow
-log off — and the classifier layer says so rather than reporting a healthy
+was taken on a server that had been up four minutes, with the slow log off — and the classifier layer says so rather than reporting a healthy
 server.
 
 ## Stage #2½: storage
@@ -548,6 +547,29 @@ precedents (2):
                 an index on (customer_id, created_at) ...
 ```
 
+`match` begins with **the short version**, from the data alone (no history,
+no model): the matched symptom clusters grouped by area (Replication,
+Storage, Memory, CPU, Locking and so on), at most five areas, each led by its
+strongest cluster with the figures its match rests on and the related
+clusters beside it; then the standing risks, the urgent obvious actions
+(critical and high) and what the collection cannot support:
+
+```
+in short (from the data alone):
+
+  1. Replication: Replica lag that does not drain (76%) -- pace 1 ratio; mysql.replica.drain_eta_s = 604800; ...
+     with: Replica lag: commit order serialises the parallel applier (73%)
+  2. Memory: Page cache thrashing (60%) -- page cache thrash 2.96 percent of page cache per hour; ...
+     with: Swapped earlier, not now (60%); Continuous background reclaim (50%)
+  Risks: Unsafe durability settings (70%); Replica accepting writes (70%)
+  Do first: A replica that accepts writes [high]
+```
+
+A cluster is reported under its first tag that names a resource; a layer
+(innodb, workload, config) is used only when none does. The web page shows
+the same summary above its tabs, as "In short", and `-format json` carries it
+as `summary`. It is a list of leads, not a diagnosis.
+
 Membership is fuzzy and many-to-many on purpose: the answer is the whole
 profile — 87% of one cluster, 60% of another — not its argmax.
 
@@ -590,7 +612,7 @@ match a known shape well enough to propose precedents
 A first-class outcome. Two curated clusters exist so it can be reached
 explicitly instead of by failing to match anything: `cluster.healthy` (nothing
 is wrong here; if the customer is unhappy the cause is somewhere this
-collection cannot see) and `cluster.insufficient_evidence` (forced collect,
+collection cannot see) and `cluster.insufficient_evidence` (a
 truncated window, just-restarted server, missing instrumentation — ask for a
 better capture). The reference collection scores 60% on the latter.
 
@@ -651,7 +673,7 @@ coverage of the new problem by the selected tickets: 100%
   cluster.insufficient_evidence  60%  60%       100%       CASE-1001
 
 DECISION: ANSWERABLE WITH CAVEATS
-  ! collection quality: forced collection
+  ! the server had been up only minutes: every rate is unrepresentative and the buffer pool is cold
   ! only 1 precedent(s) selected, fewer than the 2 a well-supported reply wants
 
 The Selected Tickets (1):
@@ -720,7 +742,7 @@ considered and why each was passed over.
 
 `answerable` / `answerable_with_caveats` / `declined`. Caveats are inherited
 from the collection itself as well as from the selection: if
-`incident.collection_quality` says the capture was forced by hand on a
+`incident.collection_quality` says the capture was taken on a
 just-restarted server with the slow log off, that travels with the reply.
 
 ```
@@ -1208,7 +1230,9 @@ holding several. Type them, or pick them with *Browse…*. The browser marks
 the folders that are an attachment and lists archives and error logs. *Add*
 appends a path to the list, and *Analyse* replaces the list with it. With
 several attachments, or one that is not pt-stalk, the page lists them with
-their time spans on one axis. It then shows:
+their time spans on one axis. It then shows "In short" -- the matched
+clusters grouped by area with the figures behind each, the risks, what to do
+first and the collection's limits (see stage #3) -- and:
 
 | tab | stage | what it is |
 |---|---|---|

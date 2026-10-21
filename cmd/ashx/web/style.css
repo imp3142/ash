@@ -280,3 +280,14 @@ svg.timeline .span.pmm-dump { fill: var(--muted); }
 .tl-call .ok { color: var(--series); font-weight: 700; }
 .tl-call .bad { color: var(--warning); font-weight: 700; }
 .tl-call pre { max-height: 260px; overflow: auto; font-size: 12px; }
+
+/* In short: the analysis in a few lines, above the tabs. */
+.in-short { border: 1px solid var(--line); border-left: 3px solid var(--series); border-radius: 8px; padding: 10px 14px; margin: 12px 0; background: var(--surface-2); }
+.in-short h3 { margin: 0 0 6px; font-size: 14px; }
+.in-short ol { margin: 0 0 6px; padding-left: 22px; }
+.in-short li { margin: 0 0 6px; }
+.in-short .tag.area { font-weight: 600; color: var(--text); }
+.in-short .figures { color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
+.in-short .also { color: var(--text-2); font-size: 12px; }
+.in-short .line { margin-top: 4px; }
+.in-short .line > .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }

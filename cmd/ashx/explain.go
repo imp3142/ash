@@ -9,7 +9,24 @@ import (
 	"ash/internal/classify"
 	"ash/internal/cluster"
 	"ash/internal/explain"
+	"ash/internal/summary"
 )
+
+// summary is the short version of the analysis: the areas the data points
+// at, with the figures behind each, ahead of the full cluster list.
+func (p *problem) summary(cutoff float64) *summary.Summary {
+	return summary.Build(summary.Input{
+		Memberships: p.memberships, Cutoff: cutoff, Actions: p.actions,
+		Caveats: p.caveats, From: p.clusterFrom,
+		Explain: func(name string) *explain.Explanation {
+			x, err := p.explainCluster(name)
+			if err != nil {
+				return nil
+			}
+			return x
+		},
+	})
+}
 
 // explainCluster explains one cluster of an analysed problem. With several
 // attachments, each member's evidence comes from the attachment that

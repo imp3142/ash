@@ -33,6 +33,7 @@ import (
 	"ash/internal/feature"
 	"ash/internal/selection"
 	"ash/internal/store"
+	"ash/internal/summary"
 )
 
 func main() {
@@ -1853,18 +1854,30 @@ func cmdMatch(o *options, args []string) error {
 	}
 	sel := selection.Select(p.clusters, p.selectionInput(), corpus, o.selectionOptions())
 	dir := p.describe()
+	sum := p.summary(sel.Options.ClusterCutoff)
 
 	if o.format == "json" {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(struct {
 			Dir      string               `json:"dir"`
+			Summary  *summary.Summary     `json:"summary"`
 			Clusters []cluster.Membership `json:"clusters"`
 			Actions  []*action.Result     `json:"obvious_actions"`
 			*selection.Selection
-		}{dir, p.memberships, action.Fired(p.actions), sel})
+		}{dir, sum, p.memberships, action.Fired(p.actions), sel})
 	}
+	fmt.Printf("in short (from the data alone):\n\n%s\n", indent(sum.Text(), "  "))
 	return printMatch(o, dir, p.memberships, action.Fired(p.actions), sel)
+}
+
+// indent prefixes every line of s.
+func indent(s, prefix string) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = prefix + l
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // printContext prints the standing facts that held, after the symptoms. They
@@ -2235,18 +2248,10 @@ func analyse(o *options, dir, service string) (*problem, error) {
 }
 
 // qualityCaveat words a collection-quality flag as something actionable.
-//
-// "Forced collection" needs care: running pt-stalk with --no-stalk is the
-// normal way to capture a problem you are already watching, so on a workflow
-// that always uses it the flag is true for every collection ever taken. It is
-// only a real limitation when nobody knows whether the capture coincided with
-// the problem -- which is a question for the engineer, not a defect in the
-// data, and it is phrased that way.
+// How pt-stalk was started is not among them: --no-stalk is the normal way to
+// capture a problem someone is already watching.
 func qualityCaveat(modifier string) string {
 	switch modifier {
-	case "forced_collection":
-		return "the collection was forced (--no-stalk) rather than fired by a threshold: " +
-			"confirm it was taken while the problem was happening"
 	case "server_just_restarted":
 		return "the server had been up only minutes: every rate is unrepresentative and the " +
 			"buffer pool is cold"

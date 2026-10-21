@@ -127,7 +127,7 @@ explicit rather than a failure to match anything:
 - `cluster.healthy` — nothing is saturated, no contention, no incident
   evidence, and the collection is good enough to trust that. If the customer is
   nevertheless unhappy, the problem is somewhere this collection cannot see.
-- `cluster.insufficient_evidence` — a forced collect, a truncated window, a
+- `cluster.insufficient_evidence` — a truncated window, a
   just-restarted server, missing instrumentation. The right answer is to ask
   for a better capture.
 

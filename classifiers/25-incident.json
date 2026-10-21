@@ -448,7 +448,7 @@
     {
       "name": "incident.collection_quality",
       "title": "Collection Quality",
-      "doc": "How much this collection can be asked to support. A forced collect may not contain the incident at all; a truncated capture, a just-restarted server or missing instrumentation each limit what any later stage may legitimately conclude. Stage #4's ability to decline rests on classifications like this one.",
+      "doc": "How much this collection can be asked to support. A truncated capture, a just-restarted server or missing instrumentation each limit what any later stage may legitimately conclude. Stage #4's ability to decline rests on classifications like this one. How pt-stalk was started is not judged: --no-stalk is the normal way to capture a problem someone is already watching.",
       "tags": [
         "quality",
         "meta",
@@ -459,11 +459,6 @@
           "name": "state",
           "type": "fuzzy",
           "modifiers": [
-            {
-              "name": "forced_collection",
-              "doc": "pt-stalk was run by hand rather than fired by its threshold: the data may not contain the problem.",
-              "when": "{collection.triggered_immediately}"
-            },
             {
               "name": "collector_errors",
               "when": "{collection.collect_errors}"
@@ -491,7 +486,7 @@
             },
             {
               "name": "good",
-              "when": "min(fnot({collection.triggered_immediately}), fnot({collection.collect_errors}), fnot({@mysql.uptime.just_started+}))"
+              "when": "min(fnot({collection.collect_errors}), fnot({@mysql.uptime.just_started+}))"
             }
           ]
         }

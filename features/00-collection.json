@@ -74,7 +74,7 @@
     {
       "name": "collection.triggered_immediately",
       "type": "bool",
-      "doc": "True when the collect was forced (pt-stalk --no-stalk), i.e. the threshold did not actually fire.",
+      "doc": "True when the collect was started by hand (pt-stalk --no-stalk) rather than by its threshold. Recorded, not judged: --no-stalk is how most collections are taken.",
       "tags": [
         "meta"
       ],

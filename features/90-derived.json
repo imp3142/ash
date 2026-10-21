@@ -3,20 +3,6 @@
   "description": "Computed features: ratios, per-second derivatives and cross-layer correlations. This is where Percona Support's condensed knowledge about *reading* the data lives -- not about fixing anything. Every rule is one expression over other features, so adding knowledge means adding a line of JSON, not code.",
   "features": [
     {
-      "name": "ash.collection_covers_incident",
-      "type": "bool",
-      "doc": "The collection fired on its own threshold rather than being forced by hand. A forced collect may not contain the problem at all.",
-      "tags": [
-        "ash",
-        "indicator",
-        "quality"
-      ],
-      "source": {
-        "kind": "expr",
-        "expr": "{collection.triggered_immediately} == 0"
-      }
-    },
-    {
       "name": "ash.corr_cpu_busy_qps",
       "type": "numeric",
       "unit": "r",

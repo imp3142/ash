@@ -208,21 +208,19 @@ func TestCompositesComposeTheirParts(t *testing.T) {
 	}
 }
 
-// The collection was taken with pt-stalk --no-stalk on a server that had been
-// up for four minutes, with the slow log off. Every one of those limits the
-// conclusions any later stage may draw, and the headline has to say so.
+// The collection was taken on a server that had been up for four minutes,
+// with the slow log off. Both limit the conclusions any later stage may draw,
+// and the headline has to say so. How pt-stalk was started (--no-stalk) is
+// not one of the limits: most collections are taken that way.
 func TestQualityAndHeadline(t *testing.T) {
 	testfixture.RequireDefault(t, filepath.Join("..", ".."))
 	e, reg, _ := load(t)
 	q := result(t, e, reg, "incident.collection_quality")
-	if degree(t, q, "forced_collection") != 1 {
-		t.Error("this collection was forced with --no-stalk; want forced_collection = 1")
-	}
 	if degree(t, q, "server_just_restarted") != 1 {
 		t.Error("uptime was 233s; want server_just_restarted = 1")
 	}
 	if degree(t, q, "good") != 0 {
-		t.Error("a forced collection of a just-restarted server is not good quality")
+		t.Error("a collection of a just-restarted server is not good quality")
 	}
 	h := result(t, e, reg, "saturation.headline")
 	if degree(t, h, "insufficient_evidence") != 1 {

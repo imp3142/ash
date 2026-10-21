@@ -11,6 +11,7 @@ package explain
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -354,4 +355,64 @@ func num(f float64) string {
 		return fmt.Sprintf("%.2f", f)
 	}
 	return fmt.Sprintf("%.3g", f)
+}
+
+// Figures are the measured values a member's verdict rests on, each short
+// enough for a one-line summary: "service_time 31.47 ms".
+func (m Member) Figures() []string {
+	ev := m.Evidence
+	if ev == nil || !ev.Applicable || ev.Unknown {
+		return nil
+	}
+	var out []string
+	for _, g := range ev.Groups {
+		if g.Value != nil && (g.Type == "bands" || g.Type == "algo") {
+			label := g.Name
+			// "level" says nothing on its own; the classifier's title does.
+			if label == "level" && ev.Title != "" {
+				label = strings.ToLower(ev.Title)
+			}
+			unit := " " + g.Unit
+			if g.Unit == "percent" {
+				unit = "%"
+			}
+			out = append(out, strings.TrimSpace(fmt.Sprintf("%s %s%s", label, num(*g.Value), unit)))
+		}
+		for _, in := range g.Inputs {
+			out = append(out, fmt.Sprintf("%s = %s", in.Ref, num(in.Value)))
+		}
+	}
+	return out
+}
+
+// KeyFigures are up to n figures behind the score: the required members'
+// first, then the supporting members that held, strongest first. Members
+// that did not hold, and excludes, measured nothing that made the match.
+func (x *Explanation) KeyFigures(n int) []string {
+	var held []Member
+	for _, m := range x.Members {
+		if m.Role != "against" && m.Degree != nil && *m.Degree > 0 {
+			held = append(held, m)
+		}
+	}
+	sort.SliceStable(held, func(i, j int) bool {
+		if (held[i].Role == "required") != (held[j].Role == "required") {
+			return held[i].Role == "required"
+		}
+		return *held[i].Degree*held[i].Weight > *held[j].Degree*held[j].Weight
+	})
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range held {
+		for _, f := range m.Figures() {
+			if len(out) == n {
+				return out
+			}
+			if !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	return out
 }

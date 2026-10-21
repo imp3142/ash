@@ -31,6 +31,7 @@ import (
 	"ash/internal/llm"
 	"ash/internal/mcpx"
 	"ash/internal/selection"
+	"ash/internal/summary"
 )
 
 // ---------------------------------------------------------------------------
@@ -610,6 +611,7 @@ func (s *server) handleAnalyse(w http.ResponseWriter, r *http.Request) {
 			Trigger    string   `json:"trigger,omitempty"`
 			Kinds      []kind   `json:"kinds"`
 		} `json:"collection"`
+		Summary     *summary.Summary     `json:"summary"`
 		Facts       []brief.Fact         `json:"facts"`
 		Classifiers []classifierOut      `json:"classifiers"`
 		Clusters    []membershipOut      `json:"clusters"`
@@ -657,6 +659,7 @@ func (s *server) handleAnalyse(w http.ResponseWriter, r *http.Request) {
 
 	a.mu.Lock()
 	b := brief.Build(brief.Input{Dir: req.Dir, Resolver: p.res})
+	doc.Summary = p.summary(sel.Options.ClusterCutoff)
 	a.mu.Unlock()
 	doc.Facts = b.Facts
 

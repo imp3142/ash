@@ -145,7 +145,7 @@ func TestClusterKeysAreReachable(t *testing.T) {
 	}
 }
 
-// The reference collection is a forced capture of a just-restarted idle
+// The reference collection is a capture of a just-restarted idle
 // sandbox, so the honest answer is that it cannot support a conclusion.
 func TestReferenceCollectionMatchesQualityCluster(t *testing.T) {
 	testfixture.RequireDefault(t, filepath.Join("..", ".."))
@@ -162,7 +162,7 @@ func TestReferenceCollectionMatchesQualityCluster(t *testing.T) {
 		byName[m.Cluster] = m
 	}
 	if d := byName["cluster.insufficient_evidence"].Degree; d < 0.5 {
-		t.Errorf("insufficient_evidence = %v; a forced collect of a restarted server should score high", d)
+		t.Errorf("insufficient_evidence = %v; a capture of a restarted server should score high", d)
 	}
 	// And none of the resource-saturation clusters should fire on an idle host.
 	for _, name := range []string{
