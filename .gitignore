@@ -1,0 +1,37 @@
+# Built binary
+/ashx
+
+# History databases and SQLite's side files
+*.db
+*.db-shm
+*.db-wal
+*-shm
+*-wal
+
+# Captures arrive as archives and hold customer data
+*.tar.gz
+*.tgz
+*.tar.bz2
+*.tbz2
+*.tar
+*.zip
+
+# Unpacked captures, wherever they sit: pt-stalk's per-iteration files and
+# pt-summary / pt-mysql-summary output
+[0-9][0-9][0-9][0-9]_[0-9][0-9]_[0-9][0-9]_[0-9][0-9]_[0-9][0-9]_[0-9][0-9]-*
+pt-summary.out
+pt-mysql-summary.out
+samples/
+
+# Local configuration and scratch space
+ash.json
+.tmp/
+
+# Local capture directories, which also hold files with no common pattern
+# (dmesg, lsblk-all, multipath_ll ...). Keep new ones under captures/.
+/captures/
+/a/
+/abcd/
+/am-icnlnkt-d002/
+/notek/
+/for-percona-collection-*/
