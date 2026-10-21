@@ -169,6 +169,12 @@ func duration(t string) (float64, error) {
 // that the age of a row -- how long a transaction has been open -- can be
 // computed against the snapshot that captured it.
 func DateTime(s string) (time.Time, bool) {
+	return DateTimeIn(s, time.Local)
+}
+
+// DateTimeIn is DateTime read in loc. A layout that carries its own offset
+// keeps it.
+func DateTimeIn(s string, loc *time.Location) (time.Time, bool) {
 	t := strings.TrimSpace(s)
 	switch t {
 	case "", "NULL", "0000-00-00 00:00:00":
@@ -184,7 +190,7 @@ func DateTime(s string) (time.Time, bool) {
 		// Parsed in the local zone: pt-stalk's TS markers and MySQL's
 		// DATETIME columns are both wall-clock on the same host, so the two
 		// are comparable only if they are read the same way.
-		if v, err := time.ParseInLocation(layout, t, time.Local); err == nil {
+		if v, err := time.ParseInLocation(layout, t, loc); err == nil {
 			return v, true
 		}
 	}

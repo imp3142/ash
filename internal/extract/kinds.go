@@ -455,11 +455,24 @@ func recAge(rec parse.Record, field string) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	when, ok := parse.DateTime(v)
-	if !ok {
-		return 0, false
+	// Wall clock against wall clock where the TS marker carries it: both are
+	// the captured host's clock, so no zone enters the subtraction (see
+	// parse.TSWall). Only a marker without its wall-clock half falls back to
+	// the epoch, which needs the column read in some zone.
+	var age float64
+	if !rec.Wall.IsZero() {
+		when, ok := parse.DateTimeIn(v, time.UTC)
+		if !ok {
+			return 0, false
+		}
+		age = rec.Wall.Sub(when).Seconds()
+	} else {
+		when, ok := parse.DateTime(v)
+		if !ok {
+			return 0, false
+		}
+		age = rec.Time.Sub(when).Seconds()
 	}
-	age := rec.Time.Sub(when).Seconds()
 	if age < 0 {
 		// Clock skew between the capture and the server; an age cannot be
 		// negative, and pretending otherwise would produce nonsense maxima.

@@ -17,6 +17,27 @@ type Block struct {
 var tsLine = regexp.MustCompile(`^TS\s+(\d+)(?:\.(\d+))?\s`)
 var clockRe = regexp.MustCompile(`\b(\d{1,2}):(\d{2}):(\d{2})\b`)
 
+var tsWallRe = regexp.MustCompile(`^TS\s+\d+(?:\.\d+)?\s+(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})`)
+
+// TSWall reads the wall-clock half of a TS marker -- "2026-09-10 10:16:21" in
+// "TS 1789028181.003719328 2026-09-10 10:16:21" -- as a zone-less time,
+// stored in UTC.
+//
+// The epoch half is an absolute instant; the wall-clock half is what the
+// captured host's clock read, in that host's zone. MySQL's DATETIME columns
+// (trx_started, trx_wait_started) are that same host's wall clock, so the two
+// are compared directly. Comparing a DATETIME with the epoch instead needs the
+// host's zone, which a capture does not record -- and reading the DATETIME in
+// the zone of the machine running ASH makes every age wrong by the
+// difference between the two zones.
+func TSWall(line string) (time.Time, bool) {
+	m := tsWallRe.FindStringSubmatch(line)
+	if m == nil {
+		return time.Time{}, false
+	}
+	return DateTimeIn(m[1], time.UTC)
+}
+
 // IsTSLine reports whether a line is a pt-stalk snapshot marker, e.g.
 // "TS 1789028181.003719328 2026-09-10 10:16:21".
 func IsTSLine(line string) (time.Time, bool) {
@@ -216,6 +237,11 @@ func trimRowEnd(s string) (string, bool) {
 type Record struct {
 	Sample int
 	Time   time.Time
+	// Wall is the snapshot's wall-clock time on the captured host, from the
+	// TS marker's second half, as a zone-less reading (stored in UTC). MySQL's
+	// DATETIME columns are wall clock on the same host, so an age is Wall
+	// minus the column read the same way -- see TSWall.
+	Wall time.Time
 	Block  string // the query or statement the rows belong to
 	Fields map[string]string
 	Order  []string
@@ -252,7 +278,7 @@ func Records(lines []string) []Record {
 	sampleOf := map[string]int{}
 	sample := 0
 	haveTS := false
-	var ts time.Time
+	var ts, wall time.Time
 
 	push := func() {
 		if cur != nil {
@@ -272,6 +298,7 @@ func Records(lines []string) []Record {
 				sample++
 			}
 			haveTS, ts = true, t
+			wall, _ = TSWall(ln)
 			continue
 		}
 		if blank {
@@ -286,7 +313,7 @@ func Records(lines []string) []Record {
 					s = 0
 				}
 			}
-			cur = &Record{Sample: s, Time: ts, Block: block, Fields: map[string]string{}}
+			cur = &Record{Sample: s, Time: ts, Wall: wall, Block: block, Fields: map[string]string{}}
 			lastField = ""
 			continue
 		}
