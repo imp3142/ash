@@ -45,6 +45,13 @@ that whole profile is the answer — not its argmax.
 - **`required`** members must be present and clear `min` (default 0.05) or the
   whole cluster scores zero. This is how a cluster says "without this it is not
   this problem".
+- **The gate.** `-gate hard` (the default) vetoes below `min` and lets the
+  cluster score freely above it: a step, so a required member at 0.049 scores
+  0 and at 0.051 can let a `weighted_mean` cluster score 0.9. `-gate soft`
+  keeps the veto but scales the degree by `(µ - min) / (0.5 - min)` until the
+  member reaches 0.5, so a barely present required member makes a weak
+  cluster. The gate is set for every cluster at once, never per cluster, so
+  degrees stay comparable. `ashx eval -gate compare` is how to choose.
 - **`or`** lists alternative modifiers of the same classifier, combined with a
   t-conorm (max). Severity bands are *alternatives*: a cluster that accepts
   only `severe` would fail to recognise a `moderate` instance of the same
@@ -161,3 +168,9 @@ it would fail silently — the worst way for a rule layer to be wrong. It also
 flags weights outside `[0,1]`, duplicate members, unknown aggregates, a
 `weighted_mean` with nothing required, and clusters with more than eight
 members (probably two clusters).
+
+It then prints **notes**, which are not problems but are what to look at when
+curating: a cluster that repeats every member of another (whenever it matches,
+the general one probably does too), two clusters sharing three quarters of
+their classifiers, and a cluster that steps from 0 to a match as one required
+member crosses its floor under the hard gate.

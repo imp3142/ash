@@ -1,0 +1,17 @@
+{
+  "tickets": [
+    {
+      "ticket": "CS0051234",
+      "cause": "redo log too small for the write burst: checkpoint age pinned at the limit, threads stalled on IO",
+      "expect": ["cluster.io_bound_pileup", "cluster.flush_cannot_keep_up"],
+      "reject": ["cluster.healthy", "cluster.row_lock_contention"],
+      "precedents": ["CS0049876"]
+    },
+    {
+      "ticket": "CS0052001",
+      "cause": "customer complaint, but the capture shows an idle, healthy server",
+      "expect": ["cluster.healthy"],
+      "decline": true
+    }
+  ]
+}

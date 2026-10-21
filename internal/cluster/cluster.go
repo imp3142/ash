@@ -136,6 +136,51 @@ type Cluster struct {
 	Discovered *Provenance `json:"discovered,omitempty"`
 
 	Pack string `json:"-"`
+	// gate is how required members are enforced; see Gate. Set for the whole
+	// registry, never per cluster, so that two clusters' degrees stay
+	// comparable.
+	gate Gate
+}
+
+// Gate is how a required member's floor is enforced.
+type Gate string
+
+const (
+	// GateHard vetoes the cluster below the floor and lets it score fully
+	// above it. It is a step: a required member at 0.049 scores the cluster 0
+	// and at 0.051 can let it score 0.9, so noise in one classifier flips the
+	// whole cluster.
+	GateHard Gate = "hard"
+	// GateSoft keeps the veto below the floor but ramps the cluster in above
+	// it: the degree is scaled by (mu - floor) / (full - floor) until the
+	// member reaches full (SoftGateFull, or floor + 0.25 when the floor is
+	// higher). A required member that is barely present then makes a weak
+	// cluster rather than a strong one.
+	GateSoft Gate = "soft"
+)
+
+// SoftGateFull is the degree at which a required member stops holding its
+// cluster back under GateSoft.
+const SoftGateFull = 0.5
+
+// ParseGate reads a gate name; empty is GateHard.
+func ParseGate(s string) (Gate, error) {
+	switch Gate(strings.ToLower(s)) {
+	case "", GateHard:
+		return GateHard, nil
+	case GateSoft:
+		return GateSoft, nil
+	}
+	return "", fmt.Errorf("unknown gate %q: want hard or soft", s)
+}
+
+// ramp is the soft gate's factor for a required member at mu with floor f.
+func ramp(mu, f float64) float64 {
+	full := math.Min(1, math.Max(SoftGateFull, f+0.25))
+	if full <= f {
+		return 1
+	}
+	return clamp01((mu - f) / (full - f))
 }
 
 // Provenance records how a discovered cluster came about, so a human curating
@@ -180,6 +225,24 @@ type Registry struct {
 	byName map[string]*Cluster
 	order  []*Cluster
 	Packs  []string
+	gate   Gate
+}
+
+// SetGate sets how every cluster, loaded or still to be loaded, enforces its
+// required members.
+func (reg *Registry) SetGate(g Gate) {
+	reg.gate = g
+	for _, c := range reg.order {
+		c.gate = g
+	}
+}
+
+// Gate reports the registry's gate.
+func (reg *Registry) Gate() Gate {
+	if reg.gate == "" {
+		return GateHard
+	}
+	return reg.gate
 }
 
 func NewRegistry() *Registry { return &Registry{byName: map[string]*Cluster{}} }
@@ -194,6 +257,7 @@ func (reg *Registry) Add(c *Cluster) error {
 	if prev, dup := reg.byName[c.Name]; dup {
 		return fmt.Errorf("cluster %q declared twice (packs %q and %q)", c.Name, prev.Pack, c.Pack)
 	}
+	c.gate = reg.gate
 	reg.byName[c.Name] = c
 	reg.order = append(reg.order, c)
 	return nil
@@ -274,6 +338,7 @@ func (c *Cluster) Evaluate(v Vector) Membership {
 	var mus, weights []float64
 	var totalWeight, supportedWeight, confSum float64
 	confN := 0
+	gateFactor := 1.0
 
 	for i := range c.Members {
 		mem := &c.Members[i]
@@ -313,6 +378,9 @@ func (c *Cluster) Evaluate(v Vector) Membership {
 				m.Confidence = 0
 				return m
 			}
+			if c.gate == GateSoft {
+				gateFactor = math.Min(gateFactor, ramp(deg, floor))
+			}
 		}
 		mus = append(mus, deg)
 		weights = append(weights, w)
@@ -323,7 +391,7 @@ func (c *Cluster) Evaluate(v Vector) Membership {
 		return m
 	}
 
-	deg := aggregate(c.agg(), mus, weights)
+	deg := aggregate(c.agg(), mus, weights) * gateFactor
 
 	// Excludes argue against the cluster: each scales the result down.
 	for i := range c.Excludes {

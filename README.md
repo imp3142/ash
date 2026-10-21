@@ -55,6 +55,7 @@ ASH_TEST_COLLECTION=mycase go test ./...       # or point it at your own
 ./ashx clusters                               # the cluster definitions
 ./ashx cluster -db cases.db                   # coverage, and proposals from history
 ./ashx annotate -ticket T-1 -resolution "..."  # record how a ticket was solved
+./ashx eval -db cases.db -gate compare        # score clustering against labelled tickets
 
 ./ashx serve -db cases.db                     # the web interface, on localhost
 ./ashx mcp-server -db cases.db                # ASH as MCP tools for Claude
@@ -650,6 +651,25 @@ A matched precedent is only useful if you can see what it turned out to be:
 
 Stored per ticket rather than per run, because the resolution outlives any
 re-scan. `match` prints it with each proposal, or says `(none recorded)`.
+
+### Measuring clustering against labelled tickets
+
+Every knob in stages #3 and #4 is empirical, and without labels it is tuned by
+opinion. `labels.json` (see `labels.example.json`) says, per stored ticket,
+which clusters it should match (`expect`), which it clearly should not
+(`reject`), which stored tickets are its real `precedents`, and whether the
+right answer was to `decline`:
+
+```sh
+./ashx eval -db cases.db                       # per ticket, per cluster, totals
+./ashx eval -db cases.db -gate compare         # hard against soft gate, and what changed
+```
+
+Each labelled ticket is replayed as if new, with itself left out of the corpus.
+Labels are partial on purpose: a cluster nobody judged is listed as
+`unjudged`, not counted as wrong — that list is what to label next. Per
+cluster it reports precision, recall and, when they exist, the cut-offs that
+separate the tickets that should match from those that should not.
 
 ## Stage #4: The Selected Tickets
 

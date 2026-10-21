@@ -56,6 +56,8 @@ type options struct {
 	coverage     float64
 	tnorm        string
 	tconorm      string
+	gate         string
+	labels       string
 	showRejected bool
 	features     bool
 	top          int
@@ -142,6 +144,8 @@ func run(args []string) error {
 	fl.StringVar(&o.clusters, "clusters", "", "load cluster packs from this directory (default: ./clusters if present, else embedded)")
 	fl.StringVar(&o.actions, "actions", "", "load obvious-action packs from this directory (default: ./actions if present, else embedded)")
 	fl.Float64Var(&o.cutoff, "cutoff", 0.4, "match: membership below which a cluster is not acted on")
+	fl.StringVar(&o.gate, "gate", "", "clusters: how required members are enforced -- hard (veto below the floor, full above it) or soft (veto below, ramp in up to 0.5)")
+	fl.StringVar(&o.labels, "labels", "labels.json", "eval: the hand-labelled tickets to score clustering against")
 	fl.Float64Var(&o.minConf, "min-confidence", 0, "match: reject cluster matches resting on less evidence than this")
 	fl.IntVar(&o.top, "top", 10, "match: how many precedent tickets to propose")
 	fl.Float64Var(&o.ticketCutoff, "ticket-cutoff", 0, "select: relevance a stored ticket needs to be selected (default 0.5)")
@@ -230,6 +234,8 @@ func run(args []string) error {
 		return cmdClusters(&o)
 	case "cluster":
 		return cmdCluster(&o)
+	case "eval":
+		return cmdEval(&o)
 	case "explain":
 		return cmdExplain(&o, fl.Args())
 	case "match":
@@ -310,6 +316,10 @@ stage #3, clusters:
                  of the capture in which the condition held
   ashx cluster   -db cases.db [-k N] [-min-runs N] [-save clusters/discovered.json]
   ashx annotate  -ticket ID -summary "..." -resolution "..."
+  ashx eval      -db cases.db [-labels labels.json] [-gate hard|soft|compare] [-format json]
+                 replay hand-labelled tickets, each left out of the corpus, and
+                 score the clusters they matched and the precedents proposed
+                 against the labels (see labels.example.json)
 
 obvious actions (against good practice, or a remedy one step from the evidence;
 reported by match, select, solve, the web interface and the MCP tools whether
@@ -694,6 +704,15 @@ func cmdValidate(o *options) error {
 	}
 	fmt.Printf("%d clusters in %d packs from %s, %d problem(s)\n",
 		clusters.Len(), len(clusters.Packs), o.clusterFrom, len(klproblems))
+	// Overlaps are not problems: a general shape and a specific one can both
+	// be worth naming. They are what to look at when curating.
+	notes := cluster.Overlaps(clusters)
+	for _, n := range notes {
+		fmt.Println("cluster note: " + n)
+	}
+	if len(notes) > 0 {
+		fmt.Printf("%d cluster note(s): overlapping, nested or step-like clusters, worth a look when curating\n", len(notes))
+	}
 
 	actions, err := loadActions(o)
 	if err != nil {
@@ -1762,6 +1781,11 @@ func loadClusters(o *options) (*cluster.Registry, error) {
 			return nil, err
 		}
 	}
+	gate, err := cluster.ParseGate(o.gate)
+	if err != nil {
+		return nil, err
+	}
+	reg.SetGate(gate)
 	return reg, nil
 }
 
