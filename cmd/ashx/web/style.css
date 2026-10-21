@@ -41,7 +41,8 @@ p { margin: 6px 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .top { display: flex; align-items: center; gap: 20px; padding: 0 20px; height: 44px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); z-index: 5; }
-.brand { font-weight: 700; letter-spacing: .12em; text-decoration: none; }
+.brand { display: flex; align-items: center; text-decoration: none; }
+.brand img { height: 32px; width: auto; display: block; border-radius: 6px; }
 .top nav { display: flex; gap: 4px; }
 .top nav a { padding: 6px 10px; border-radius: 6px; text-decoration: none; color: var(--text-2); }
 .top nav a.on { background: var(--surface-2); color: var(--text); }
