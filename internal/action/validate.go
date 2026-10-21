@@ -26,8 +26,25 @@ func Validate(reg *Registry, cls *classify.Registry, feats *feature.Registry, is
 		if a.Title == "" {
 			bad(a, "no title")
 		}
-		if a.Kind != Violation && a.Kind != Remedy {
-			bad(a, "unknown kind %q: want %q or %q", a.Kind, Violation, Remedy)
+		switch a.Kind {
+		case Violation, Remedy:
+		case RuleOfThumb:
+			if a.Source == "" {
+				bad(a, "a rule of thumb needs a source: where the advice is published")
+			}
+		default:
+			bad(a, "unknown kind %q: want one of %s", a.Kind, strings.Join(Kinds, ", "))
+		}
+		if a.Source != "" && !strings.HasPrefix(a.Source, "https://") && !strings.HasPrefix(a.Source, "http://") {
+			bad(a, "source %q is not a URL", a.Source)
+		}
+		if len(a.Labels) == 0 {
+			bad(a, "no labels: give at least one of %s", strings.Join(Labels, ", "))
+		}
+		for _, l := range a.Labels {
+			if !IsLabel(l) {
+				bad(a, "label %q is not in the vocabulary (%s)", l, strings.Join(Labels, ", "))
+			}
 		}
 		if SeverityRank(a.Severity) == len(severities) {
 			bad(a, "unknown severity %q: want one of %s", a.Severity, strings.Join(severities, ", "))

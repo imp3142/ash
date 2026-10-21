@@ -695,16 +695,26 @@ func cmdValidate(o *options) error {
 			}
 		}
 	}
+	// A classifier an obvious action reads is not computed for nothing either.
+	for _, a := range actions.All() {
+		for _, src := range []string{a.When, a.AppliesWhen} {
+			for _, c := range cls.All() {
+				if strings.Contains(src, "{@"+c.Name+".") || strings.Contains(src, "{@"+c.Name+"}") {
+					inCluster[c.Name] = true
+				}
+			}
+		}
+	}
 	orphans := 0
 	for _, c := range cls.All() {
 		if !inCluster[c.Name] {
 			orphans++
 		}
 	}
-	fmt.Printf("coverage: %d/%d features read by a classifier, %d/%d classifiers named by a cluster\n",
+	fmt.Printf("coverage: %d/%d features read by a classifier, %d/%d classifiers named by a cluster or an action\n",
 		len(used), reg.Len(), cls.Len()-orphans, cls.Len())
 	if orphans > 0 {
-		fmt.Printf("  %d classifier(s) no cluster names: computed and stored for nothing\n", orphans)
+		fmt.Printf("  %d classifier(s) no cluster or action names: computed and stored for nothing\n", orphans)
 	}
 
 	if n := len(problems) + len(cproblems) + len(klproblems) + len(aproblems); n > 0 {

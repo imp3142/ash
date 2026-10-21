@@ -331,8 +331,18 @@ function actionCount(list) {
 // tabActions lists what is worth doing whatever stage #4 decided: settings
 // against good practice, and remedies one step from the evidence.
 function tabActions(an) {
-  const list = an.obvious_actions || [];
+  const all = an.obvious_actions || [];
+  const f = state.actFilter || (state.actFilter = { kind: '', label: '' });
+  const list = all.filter((a) => (!f.kind || a.kind === f.kind) && (!f.label || (a.labels || []).includes(f.label)));
   const root = el('div');
+  if (all.length) {
+    const kinds = [...new Set(all.map((a) => a.kind))].sort();
+    const labels = [...new Set(all.flatMap((a) => a.labels || []))].sort();
+    const pick = (k, label, values, show) => el('label', {}, label, el('select', { onchange: (e) => { f[k] = e.target.value; render(); } },
+      el('option', { value: '' }, 'all'), values.map((v) => el('option', { value: v, selected: f[k] === v }, show ? show(v) : v))));
+    root.append(el('div', { class: 'row', style: 'margin:10px 0' }, pick('kind', 'Kind', kinds, kindLabel), pick('label', 'Label', labels),
+      el('span', { class: 'muted' }, `${list.length} of ${all.length}`)));
+  }
   root.append(el('p', { class: 'dim' }, 'Each of these is either against a rule applied to every server (a violation) or the one clear ' +
     'remedy for something this collection shows (a remedy). None depends on a precedent, so they hold even when stage #4 declines.'));
   if (!list.length) {
@@ -343,12 +353,16 @@ function tabActions(an) {
   return root;
 }
 
+const kindLabel = (k) => (k === 'rule_of_thumb' ? 'rule of thumb' : k);
+
 function actionCard(a) {
-  return el('div', { class: 'card action' },
-    el('h4', {}, severityBadge(a.severity), el('span', {}, a.title), el('span', { class: 'tag' }, a.kind),
+  return el('div', { class: 'card action' + (a.kind === 'rule_of_thumb' ? ' thumb' : '') },
+    el('h4', {}, severityBadge(a.severity), el('span', {}, a.title), el('span', { class: 'tag kind' }, kindLabel(a.kind)),
       a.capture && el('span', { class: 'tag', title: 'The capture it fired in' }, 'in ' + a.capture),
       el('a', { class: 'mono muted', href: '#/catalogue/actions/' + encodeURIComponent(a.name) }, a.name)),
-    kvTable([['Do', a.do], ['Why', el('span', { class: 'dim' }, a.why)], ['Cost', a.cost]]),
+    (a.labels || []).length ? el('div', {}, tags(a.labels)) : null,
+    kvTable([['Do', a.do], ['Why', el('span', { class: 'dim' }, a.why)], ['Cost', a.cost],
+      ['Source', a.source && el('a', { href: a.source, target: '_blank', rel: 'noopener noreferrer' }, a.source)]]),
     (a.evidence || []).length ? el('table', { class: 'kv evidence' }, el('tbody', {}, a.evidence.map((e) =>
       el('tr', {}, el('th', {}, evidenceLink(e.ref)), el('td', { class: 'mono' }, e.value))))) : null);
 }
@@ -1229,11 +1243,11 @@ function viewCatalogue(r) {
     el('a', { href: '#/catalogue/' + k, class: k === kind ? 'on' : '' }, d.label, el('span', { class: 'count' }, cat[k].length)))));
 
   const packs = [...new Set(items.map((i) => i.pack))].sort();
-  const allTags = [...new Set(items.flatMap((i) => i.tags || []))].sort();
+  const allTags = [...new Set(items.flatMap((i) => i.tags || i.labels || []))].sort();
   const q = f.q.toLowerCase();
   const rows = items.filter((i) =>
     (!f.pack || !packs.includes(f.pack) || i.pack === f.pack) &&
-    (!f.tag || !allTags.includes(f.tag) || (i.tags || []).includes(f.tag)) &&
+    (!f.tag || !allTags.includes(f.tag) || (i.tags || i.labels || []).includes(f.tag)) &&
     (kind !== 'features' || !f.type || i.type === f.type) &&
     (!q || i.name.toLowerCase().includes(q) || (i.title || '').toLowerCase().includes(q) || (i.doc || i.why || '').toLowerCase().includes(q)));
   const set = (k) => (e) => { f[k] = e.target.value; refocus(e.target, render); };
@@ -1335,8 +1349,9 @@ function clusterDef(c) {
 
 function actionDef(a) {
   const now = state.an && (state.an.obvious_actions || []).find((x) => x.name === a.name);
-  return el('div', {}, el('h2', {}, a.name), el('p', {}, el('strong', {}, a.title)), el('div', {}, tags(a.tags)),
-    kvTable([['Kind', a.kind], ['Severity', severityBadge(a.severity)], ['Pack', a.pack],
+  return el('div', {}, el('h2', {}, a.name), el('p', {}, el('strong', {}, a.title)), el('div', {}, tags(a.labels)),
+    kvTable([['Kind', kindLabel(a.kind)], ['Severity', severityBadge(a.severity)], ['Pack', a.pack],
+      ['Source', a.source && el('a', { href: a.source, target: '_blank', rel: 'noopener noreferrer' }, a.source)],
       ['When', el('code', {}, a.when)], ['Applies when', a.applies_when && el('code', {}, a.applies_when)],
       ['Reported at', `${pct(a.min || 0.5)} or more`],
       ['Supersedes', (a.supersedes || []).length ? el('div', {}, a.supersedes.map((n) => catLink('actions', n))) : null],

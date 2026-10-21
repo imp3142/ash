@@ -14,13 +14,17 @@
 // stage #4 declines: "I can't tell you what went wrong, but these are wrong
 // regardless" is still an answer worth giving.
 //
-// Two kinds are kept apart because they are read differently:
+// Three kinds are kept apart because they are read differently:
 //
 //   - a violation is a configuration against good practice. It is true of the
 //     server, not of today's incident, and fixing it may not fix anything the
 //     customer reported.
 //   - a remedy is the dead-clear fix for something the collection shows
 //     happening: the evidence and the action are one step apart.
+//   - a rule of thumb is established advice that fits this server's
+//     circumstances -- innodb_flush_neighbors=0 on flash storage. It is a
+//     recommendation with a stated condition and a published source, not a
+//     defect, and a reply presents it that way.
 package action
 
 import (
@@ -37,9 +41,33 @@ import (
 
 // Kinds.
 const (
-	Violation = "violation"
-	Remedy    = "remedy"
+	Violation   = "violation"
+	Remedy      = "remedy"
+	RuleOfThumb = "rule_of_thumb"
 )
+
+// Kinds lists the kinds, in the order a reply groups them.
+var Kinds = []string{Remedy, Violation, RuleOfThumb}
+
+// Labels is the vocabulary an action's labels come from. It is closed on
+// purpose: labels are how a reader filters a list of fifty actions, and a
+// free-form list grows a synonym for every author.
+var Labels = []string{
+	"innodb", "replication", "galera", "connections", "locking", "optimizer",
+	"observability", "security", "durability", "consistency", "availability", "version",
+	"memory", "storage", "network", "cpu", "kernel", "capacity", "limits",
+	"performance", "application", "collection",
+}
+
+// IsLabel reports whether l is in the vocabulary.
+func IsLabel(l string) bool {
+	for _, x := range Labels {
+		if x == l {
+			return true
+		}
+	}
+	return false
+}
 
 // Severities, most urgent first.
 var severities = []string{"critical", "high", "medium", "low"}
@@ -56,11 +84,16 @@ func SeverityRank(s string) int {
 
 // Action is one declared obvious action.
 type Action struct {
-	Name     string   `json:"name"`
-	Title    string   `json:"title"`
-	Kind     string   `json:"kind"`
-	Severity string   `json:"severity"`
-	Tags     []string `json:"tags,omitempty"`
+	Name     string `json:"name"`
+	Title    string `json:"title"`
+	Kind     string `json:"kind"`
+	Severity string `json:"severity"`
+	// Labels say what the action is about, from the Labels vocabulary; at
+	// least one is required.
+	Labels []string `json:"labels"`
+	// Source is where the advice is published -- required for a rule of
+	// thumb, which rests on it, and welcome for any other kind.
+	Source string `json:"source,omitempty"`
 
 	// When is a fuzzy expression whose value is the degree to which the
 	// action holds, written exactly like a classifier's fuzzy modifier:
@@ -164,11 +197,13 @@ type Shown struct {
 
 // Result is one action evaluated against one collection.
 type Result struct {
-	Name     string  `json:"name"`
-	Title    string  `json:"title"`
-	Kind     string  `json:"kind"`
-	Severity string  `json:"severity"`
-	Degree   float64 `json:"degree"`
+	Name     string   `json:"name"`
+	Title    string   `json:"title"`
+	Kind     string   `json:"kind"`
+	Severity string   `json:"severity"`
+	Labels   []string `json:"labels,omitempty"`
+	Source   string   `json:"source,omitempty"`
+	Degree   float64  `json:"degree"`
 	// Fired means the degree reached the action's threshold and nothing
 	// superseded it.
 	Fired        bool    `json:"fired"`
@@ -247,7 +282,7 @@ func Fired(rs []*Result) []*Result {
 // evaluate returns nil for an action that does not apply.
 func evaluate(a *Action, ce *classify.Engine, vars map[string]derive.Val) *Result {
 	r := &Result{Name: a.Name, Title: a.Title, Kind: a.Kind, Severity: a.Severity,
-		Do: a.Do, Why: a.Why, Cost: a.Cost, Pack: a.Pack}
+		Labels: a.Labels, Source: a.Source, Do: a.Do, Why: a.Why, Cost: a.Cost, Pack: a.Pack}
 	res := ce.Res
 	if a.AppliesWhen != "" {
 		v, err := res.EvalWith(a.AppliesWhen, vars)

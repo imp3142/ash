@@ -83,7 +83,11 @@ func TestValidatorCatchesMistakes(t *testing.T) {
 		{"name": "a.single_band_negation", "title": "t", "kind": "violation", "severity": "low",
 		 "when": "fnot({@cpu.usage.high})", "do": "d", "why": "w"},
 		{"name": "a.no_why", "title": "t", "kind": "violation", "severity": "low",
-		 "when": "1", "do": "d", "supersedes": ["a.missing"], "evidence": ["os.not_a_feature"]}
+		 "when": "1", "do": "d", "supersedes": ["a.missing"], "evidence": ["os.not_a_feature"]},
+		{"name": "a.thumb_unsourced", "title": "t", "kind": "rule_of_thumb", "severity": "low", "labels": ["innodb"],
+		 "when": "1", "do": "d", "why": "w"},
+		{"name": "a.bad_label", "title": "t", "kind": "remedy", "severity": "low", "labels": ["io"],
+		 "source": "percona.com", "when": "1", "do": "d", "why": "w"}
 	]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +103,10 @@ func TestValidatorCatchesMistakes(t *testing.T) {
 		`a.no_why [bad]: an obvious action needs both what to do and why`,
 		`a.no_why [bad]: supersedes unknown action "a.missing"`,
 		`a.no_why [bad]: evidence references unknown feature "os.not_a_feature"`,
+		`a.no_why [bad]: no labels`,
+		`a.thumb_unsourced [bad]: a rule of thumb needs a source`,
+		`a.bad_label [bad]: label "io" is not in the vocabulary`,
+		`a.bad_label [bad]: source "percona.com" is not a URL`,
 	} {
 		if !strings.Contains(problems, want) {
 			t.Errorf("validator missed %q; it reported:\n%s", want, problems)
@@ -194,7 +202,13 @@ func TestActionsOnNetworkStorage(t *testing.T) {
 		[]string{"action.hugepage_squeeze", "action.nfs_single_connection", "action.general_log_on",
 			"action.network_filesystem_full", "action.collection_without_sysstat"},
 		[]string{"action.thp_enabled", "action.swappiness_default", "action.hugepages_unused",
-			"action.filesystem_full", "action.slow_log_off", "action.buffer_pool_oversubscribed"})
+			"action.filesystem_full", "action.slow_log_off", "action.buffer_pool_oversubscribed",
+			// NFS, so no claim about local flash; O_DIRECT, so no double buffering.
+			"action.flush_neighbors_on_flash", "action.change_buffering_on_flash", "action.flush_method_buffered"})
+	// innodb_thread_concurrency = 16 on this server: a rule of thumb, with its source.
+	if r := fired["action.thread_concurrency_set"]; r == nil || r.Kind != action.RuleOfThumb || r.Source == "" {
+		t.Errorf("thread_concurrency_set = %+v, want a fired rule of thumb with a source", r)
+	}
 	if r := fired["action.hugepage_squeeze"]; r != nil && len(r.Evidence) == 0 {
 		t.Error("hugepage_squeeze fired with no evidence shown")
 	}
@@ -206,5 +220,11 @@ func TestActionsOnLocalStorage(t *testing.T) {
 	expectFired(t, fired,
 		[]string{"action.thp_enabled", "action.swappiness_default"},
 		[]string{"action.hugepage_squeeze", "action.nfs_single_connection", "action.network_filesystem_full",
-			"action.collection_without_sysstat", "action.general_log_on"})
+			"action.collection_without_sysstat", "action.general_log_on",
+			// innodb_flush_neighbors is already 0 here.
+			"action.flush_neighbors_on_flash"})
+	// A 128 MiB pool missing reads on a 64 GiB host.
+	if fired["action.buffer_pool_small"] == nil {
+		t.Error("buffer_pool_small did not fire")
+	}
 }

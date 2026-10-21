@@ -239,6 +239,8 @@ const actionTableSQL = `CREATE TABLE IF NOT EXISTS action (
   cost          TEXT,
   evidence      TEXT,                -- JSON: [{"ref": ..., "value": ...}]
   pack          TEXT,
+  labels        TEXT,                -- JSON: the action's labels
+  source        TEXT,                -- where the advice is published
   PRIMARY KEY (run_id, name)
 ) WITHOUT ROWID;`
 

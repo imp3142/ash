@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
+	"ash/internal/action"
 	"ash/internal/classify"
 	"ash/internal/cluster"
 	"ash/internal/derive"
@@ -218,17 +220,28 @@ func TestValidateCatchesMistakes(t *testing.T) {
 	}
 }
 
-// A classifier no cluster names is dead weight: it is computed on every
-// collection, stored with every run, and then never consulted. Either it
-// belongs in a cluster or it should not exist, and the only way to keep that
-// true as the packs grow is to check it.
-func TestEveryClassifierIsUsedByACluster(t *testing.T) {
+// A classifier no cluster or obvious action reads is dead weight: it is
+// computed on every collection, stored with every run, and then never
+// consulted. Either something uses it or it should not exist, and the only way
+// to keep that true as the packs grow is to check it.
+func TestEveryClassifierIsUsed(t *testing.T) {
 	clusters, cls, _ := loadAll(t)
 	used := map[string]bool{}
 	for _, c := range clusters.All() {
 		for _, group := range [][]cluster.Member{c.Members, c.Excludes} {
 			for _, m := range group {
 				used[m.Classifier] = true
+			}
+		}
+	}
+	actions := action.NewRegistry()
+	loadDir(t, filepath.Join("..", "..", "actions"), actions.LoadPack)
+	for _, a := range actions.All() {
+		for _, c := range cls.All() {
+			for _, src := range []string{a.When, a.AppliesWhen} {
+				if strings.Contains(src, "{@"+c.Name+".") || strings.Contains(src, "{@"+c.Name+"}") {
+					used[c.Name] = true
+				}
 			}
 		}
 	}
@@ -240,7 +253,7 @@ func TestEveryClassifierIsUsedByACluster(t *testing.T) {
 	}
 	sort.Strings(orphans)
 	if len(orphans) > 0 {
-		t.Errorf("%d classifier(s) named by no cluster: %v", len(orphans), orphans)
+		t.Errorf("%d classifier(s) read by no cluster or action: %v", len(orphans), orphans)
 	}
 }
 

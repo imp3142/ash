@@ -842,6 +842,38 @@
       ]
     },
     {
+      "name": "io.media",
+      "title": "Storage Media",
+      "doc": "Whether the storage behaves like flash or like spinning disks. No capture records the rotational flag, so this is evidence, not inventory: NVMe devices are flash by construction, and a host whose slowest device still answers real random-read traffic in well under a millisecond cannot be seeking. Latency that looks like seek time under load is rotational-like -- or a saturated network volume, which is why it is named for its behaviour. Several rules of thumb (innodb_flush_neighbors, the I/O scheduler) depend on this. Caveat: an NVMe system disk next to rotational data disks reads as flash.",
+      "tags": [
+        "io",
+        "inventory"
+      ],
+      "groups": [
+        {
+          "name": "media",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "flash",
+              "doc": "NVMe present, or the slowest device serves real read traffic in under about a millisecond.",
+              "when": "probor({@io.storage_class.nvme}, min({@io.read_latency.excellent}, {@io.iops.light+}))"
+            },
+            {
+              "name": "rotational_like",
+              "doc": "No NVMe, and reads under real traffic take as long as a seek.",
+              "when": "min(fnot({@io.storage_class.nvme}), {@io.read_latency.acceptable+}, {@io.iops.light+})"
+            },
+            {
+              "name": "unknown",
+              "doc": "Too little read traffic, or latency in between: nothing to say.",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "io.scheduler",
       "title": "IO Scheduler",
       "doc": "Active I/O scheduler. 'none' is correct for NVMe and for any device with its own queueing; cfq or bfq on a database volume reorders requests the database already ordered.",

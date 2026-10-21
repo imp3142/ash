@@ -237,14 +237,48 @@ func (s *Store) SaveRun(info RunInfo, res *derive.Resolver, feats []*feature.Val
 	return out, tx.Commit()
 }
 
+// actionColumnsAdded are the action table's columns newer than the table
+// itself. A table created before them gets them on the next write.
+var actionColumnsAdded = []string{"labels", "source"}
+
+func columnsOf(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, table string) (map[string]bool, error) {
+	rows, err := q.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cols := map[string]bool{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		cols[n] = true
+	}
+	return cols, rows.Err()
+}
+
 func saveActions(tx *sql.Tx, runID int64, actions []*action.Result) error {
 	if _, err := tx.Exec(actionTableSQL); err != nil {
 		return fmt.Errorf("creating the action table: %w", err)
 	}
+	cols, err := columnsOf(tx, "action")
+	if err != nil {
+		return err
+	}
+	for _, c := range actionColumnsAdded {
+		if !cols[c] {
+			if _, err := tx.Exec(`ALTER TABLE action ADD COLUMN ` + c + ` TEXT`); err != nil {
+				return fmt.Errorf("adding action.%s: %w", c, err)
+			}
+		}
+	}
 	st, err := tx.Prepare(`INSERT INTO action
 		(run_id, name, title, kind, severity, degree, fired, unknown, reason, superseded_by,
-		 do, why, cost, evidence, pack)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		 do, why, cost, evidence, pack, labels, source)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -258,10 +292,18 @@ func saveActions(tx *sql.Tx, runID int64, actions []*action.Result) error {
 			}
 			evidence = string(b)
 		}
+		var labels any
+		if len(a.Labels) > 0 {
+			b, err := json.Marshal(a.Labels)
+			if err != nil {
+				return err
+			}
+			labels = string(b)
+		}
 		if _, err := st.Exec(runID, a.Name, nullStr(a.Title), nullStr(a.Kind), nullStr(a.Severity),
 			jsonSafe(a.Degree), boolInt(a.Fired), boolInt(a.Unknown), nullStr(a.Reason),
 			nullStr(a.SupersededBy), nullStr(a.Do), nullStr(a.Why), nullStr(a.Cost), evidence,
-			nullStr(a.Pack)); err != nil {
+			nullStr(a.Pack), labels, nullStr(a.Source)); err != nil {
 			return fmt.Errorf("storing action %s: %w", a.Name, err)
 		}
 	}
@@ -280,9 +322,23 @@ func (s *Store) Actions(runID int64) (out []*action.Result, recorded bool, err e
 	if n == 0 {
 		return nil, false, nil
 	}
+	// Columns added after the table first shipped read as empty where an
+	// older table lacks them; reading never alters a database.
+	cols, err := columnsOf(s.db, "action")
+	if err != nil {
+		return nil, false, err
+	}
+	newer := map[string]string{}
+	for _, c := range actionColumnsAdded {
+		newer[c] = "''"
+		if cols[c] {
+			newer[c] = "COALESCE(" + c + ",'')"
+		}
+	}
 	rows, err := s.db.Query(`SELECT name, COALESCE(title,''), COALESCE(kind,''), COALESCE(severity,''),
 		COALESCE(degree,0), fired, unknown, COALESCE(reason,''), COALESCE(superseded_by,''),
-		COALESCE(do,''), COALESCE(why,''), COALESCE(cost,''), COALESCE(evidence,''), COALESCE(pack,'')
+		COALESCE(do,''), COALESCE(why,''), COALESCE(cost,''), COALESCE(evidence,''), COALESCE(pack,''),
+		`+newer["labels"]+`, `+newer["source"]+`
 		FROM action WHERE run_id=?`, runID)
 	if err != nil {
 		return nil, false, err
@@ -291,10 +347,15 @@ func (s *Store) Actions(runID int64) (out []*action.Result, recorded bool, err e
 	for rows.Next() {
 		a := &action.Result{}
 		var fired, unknown int
-		var evidence string
+		var evidence, labels string
 		if err := rows.Scan(&a.Name, &a.Title, &a.Kind, &a.Severity, &a.Degree, &fired, &unknown,
-			&a.Reason, &a.SupersededBy, &a.Do, &a.Why, &a.Cost, &evidence, &a.Pack); err != nil {
+			&a.Reason, &a.SupersededBy, &a.Do, &a.Why, &a.Cost, &evidence, &a.Pack, &labels, &a.Source); err != nil {
 			return nil, false, err
+		}
+		if labels != "" {
+			if err := json.Unmarshal([]byte(labels), &a.Labels); err != nil {
+				return nil, false, fmt.Errorf("action %s: labels: %w", a.Name, err)
+			}
 		}
 		a.Fired, a.Unknown = fired != 0, unknown != 0
 		if evidence != "" {

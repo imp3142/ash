@@ -337,7 +337,7 @@ func (s *server) toolSearch(_ context.Context, _ *mcp.CallToolRequest, in search
 		add(ruleMatch{Kind: "cluster", Name: c.Name, Title: c.Title, Pack: c.Pack, Tags: c.Tags}, c.Doc)
 	}
 	for _, a := range cat.Actions {
-		add(ruleMatch{Kind: "action", Name: a.Name, Title: a.Title, Pack: a.Pack, Tags: a.Tags}, a.Why)
+		add(ruleMatch{Kind: "action", Name: a.Name, Title: a.Title, Pack: a.Pack, Tags: a.Labels}, a.Why)
 	}
 	return nil, out, nil
 }

@@ -7,243 +7,379 @@
       "title": "Transparent huge pages are on and the kernel is compacting for them",
       "kind": "remedy",
       "severity": "high",
-      "tags": ["memory", "kernel", "stalls"],
+      "labels": [
+        "memory",
+        "kernel",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/dont-start-using-your-mysql-server-until-youve-configured-your-os/",
       "when": "min({@memory.thp.enabled}, probor({@memory.thp_allocation.heavy}, {@memory.compaction_pressure.frequent}, {os.dmesg.thp_defrag_stall}))",
       "do": "echo never > /sys/kernel/mm/transparent_hugepage/enabled and the same for .../defrag, then make it permanent with transparent_hugepage=never on the kernel command line or a tuned profile.",
       "why": "Compaction for THP runs in the context of the thread that faulted the page, so a mysqld thread allocating memory can stall for seconds while the kernel defragments. The collection shows that work happening.",
       "cost": "online; persistence needs the next boot",
-      "evidence": ["os.thp", "@memory.thp_allocation", "@memory.compaction_pressure"],
-      "supersedes": ["action.thp_enabled"]
+      "evidence": [
+        "os.thp",
+        "@memory.thp_allocation",
+        "@memory.compaction_pressure"
+      ],
+      "supersedes": [
+        "action.thp_enabled"
+      ]
     },
     {
       "name": "action.thp_enabled",
       "title": "Transparent huge pages are enabled on a database host",
       "kind": "violation",
       "severity": "medium",
-      "tags": ["memory", "kernel"],
+      "labels": [
+        "memory",
+        "kernel"
+      ],
+      "source": "https://www.percona.com/blog/dont-start-using-your-mysql-server-until-youve-configured-your-os/",
       "when": "{@memory.thp.enabled}",
       "do": "Set transparent_hugepage to never (enabled and defrag), persistently via the kernel command line or a tuned profile.",
       "why": "THP compaction stalls the allocating thread, which on a database host is a query. It is the most common cause of unexplained multi-second stalls on MySQL hosts.",
       "cost": "online; persistence needs the next boot",
-      "evidence": ["os.thp"]
+      "evidence": [
+        "os.thp"
+      ]
     },
     {
       "name": "action.swapping_with_default_swappiness",
       "title": "The host is swapping with a desktop swappiness",
       "kind": "remedy",
       "severity": "high",
-      "tags": ["memory", "kernel", "swap"],
+      "labels": [
+        "memory",
+        "kernel"
+      ],
+      "source": "https://www.percona.com/blog/dont-start-using-your-mysql-server-until-youve-configured-your-os/",
       "when": "min({@memory.swappiness.kernel_default+}, {@memory.swap_activity.moderate+})",
       "do": "sysctl vm.swappiness=1 now and in /etc/sysctl.d/. Then find what is taking the memory, because swappiness only decides what gets evicted, not whether memory is short.",
       "why": "At the default of 60 the kernel prefers swapping out anonymous memory -- the buffer pool -- over dropping page cache, and every access to a swapped-out pool page is a disk read under a query.",
       "cost": "online",
-      "evidence": ["os.sysctl.vm.swappiness", "@memory.swap_activity"],
-      "supersedes": ["action.swappiness_default"]
+      "evidence": [
+        "os.sysctl.vm.swappiness",
+        "@memory.swap_activity"
+      ],
+      "supersedes": [
+        "action.swappiness_default"
+      ]
     },
     {
       "name": "action.swappiness_default",
       "title": "vm.swappiness is at the kernel default or above",
       "kind": "violation",
       "severity": "low",
-      "tags": ["memory", "kernel"],
+      "labels": [
+        "memory",
+        "kernel"
+      ],
+      "source": "https://www.percona.com/blog/dont-start-using-your-mysql-server-until-youve-configured-your-os/",
       "when": "{@memory.swappiness.kernel_default+}",
       "do": "sysctl vm.swappiness=1, persisted in /etc/sysctl.d/.",
       "why": "The default of 60 is tuned for desktops: under pressure it pushes the buffer pool to swap ahead of page cache. 1 keeps the pool resident while still allowing reclaim.",
       "cost": "online",
-      "evidence": ["os.sysctl.vm.swappiness"]
+      "evidence": [
+        "os.sysctl.vm.swappiness"
+      ]
     },
     {
       "name": "action.numa_zone_reclaim",
       "title": "NUMA zone reclaim is on",
       "kind": "violation",
       "severity": "high",
-      "tags": ["memory", "kernel", "numa"],
+      "labels": [
+        "memory",
+        "kernel"
+      ],
       "when": "{@config.kernel_tuning.numa_reclaim_risk}",
       "do": "sysctl vm.zone_reclaim_mode=0, persisted in /etc/sysctl.d/.",
       "why": "With zone reclaim on, a node that runs out of local memory reclaims -- and can swap -- rather than allocate from the other node, so the host swaps with gigabytes free.",
       "cost": "online",
-      "evidence": ["os.sysctl.vm.zone_reclaim_mode", "os.numa_nodes"]
+      "evidence": [
+        "os.sysctl.vm.zone_reclaim_mode",
+        "os.numa_nodes"
+      ]
     },
     {
       "name": "action.numa_not_interleaved",
       "title": "A multi-node NUMA host without an interleaved buffer pool",
       "kind": "violation",
       "severity": "low",
-      "tags": ["memory", "numa"],
+      "labels": [
+        "memory"
+      ],
+      "source": "https://www.percona.com/blog/linux-os-tuning-for-mysql-database-performance/",
       "when": "min({@memory.numa_topology.multi_node}, fnot({mysql.var.innodb_numa_interleave}), {@memory.numa_locality.some_remote+})",
       "do": "Set innodb_numa_interleave = ON (restart), or start mysqld under numactl --interleave=all.",
       "why": "Allocated from one node, a large buffer pool exhausts that node's memory and leaves it under pressure while the other node sits idle.",
       "cost": "restart",
-      "evidence": ["os.numa_nodes", "mysql.var.innodb_numa_interleave", "@memory.numa_locality"]
+      "evidence": [
+        "os.numa_nodes",
+        "mysql.var.innodb_numa_interleave",
+        "@memory.numa_locality"
+      ]
     },
     {
       "name": "action.fair_queueing_scheduler",
       "title": "A fair-queueing I/O scheduler on a database device",
       "kind": "violation",
       "severity": "medium",
-      "tags": ["io", "kernel"],
+      "labels": [
+        "storage",
+        "kernel"
+      ],
+      "source": "https://www.percona.com/blog/linux-os-tuning-for-mysql-database-performance/",
       "when": "{@io.scheduler.fair_queueing}",
       "do": "Use none for NVMe and for devices behind a RAID controller or SAN, mq-deadline otherwise; persist it with a udev rule.",
       "why": "cfq and bfq reorder and idle between requests to share a rotating disk fairly between processes; a database already orders its own I/O, and on fast devices the idling is pure latency.",
       "cost": "online",
-      "evidence": ["os.io_scheduler"]
+      "evidence": [
+        "os.io_scheduler"
+      ]
     },
     {
       "name": "action.filesystem_full",
       "title": "A filesystem is full or about to be",
       "kind": "remedy",
       "severity": "critical",
-      "tags": ["capacity", "io"],
+      "labels": [
+        "capacity",
+        "storage"
+      ],
       "when": "probor({@io.filesystem_capacity.critical}, {@incident.storage_failure.disk_full})",
       "do": "Free space now, on the filesystem named in the evidence: purge binary logs no replica or backup still needs (PURGE BINARY LOGS BEFORE ...), remove old backups and rotated logs, and check for space held by deleted files. Then set binlog_expire_logs_seconds and alerting so it does not recur.",
       "why": "A full datadir or binlog volume does not slow MySQL down, it stops writes -- and a full tmpdir fails queries. Nothing else in the diagnosis matters until there is space.",
       "cost": "online",
-      "evidence": ["os.fs.used_pct.last", "os.fs.max_used_pct.max"],
-      "supersedes": ["action.filesystem_tight"]
+      "evidence": [
+        "os.fs.used_pct.last",
+        "os.fs.max_used_pct.max"
+      ],
+      "supersedes": [
+        "action.filesystem_tight"
+      ]
     },
     {
       "name": "action.filesystem_tight",
       "title": "A filesystem is over 90% full",
       "kind": "remedy",
       "severity": "medium",
-      "tags": ["capacity", "io"],
+      "labels": [
+        "capacity",
+        "storage"
+      ],
       "when": "{@io.filesystem_capacity.tight}",
       "do": "Plan the space now -- grow the volume or move binary logs, backups or tmpdir elsewhere -- and check that binary log expiry is set.",
       "why": "Above about 90% filesystems fragment allocations, and the margin left is usually one large ALTER TABLE or one backup away from full.",
       "cost": "online",
-      "evidence": ["os.fs.used_pct.last", "os.fs.max_used_pct.max"]
+      "evidence": [
+        "os.fs.used_pct.last",
+        "os.fs.max_used_pct.max"
+      ]
     },
     {
       "name": "action.network_filesystem_full",
       "title": "A network filesystem is filling",
       "kind": "remedy",
       "severity": "high",
-      "tags": ["capacity", "nfs"],
+      "labels": [
+        "capacity",
+        "storage"
+      ],
       "when": "probor({@io.network_filesystem_capacity.critical}, min({@io.network_filesystem_capacity.tight}, {@io.datadir_location.network_storage}))",
       "do": "Ask the storage team to grow the export, or free space on it -- binary logs, backups, old dumps -- before it fills. Check the filer side too: snapshots consume the same space and are invisible from the client.",
       "why": "When an NFS export holding the datadir fills, writes fail exactly as on a local disk, but the space is managed by someone else and usually takes longer to get.",
       "cost": "online",
-      "evidence": ["os.fs.network_max_used_pct.max", "@io.datadir_location"]
+      "evidence": [
+        "os.fs.network_max_used_pct.max",
+        "@io.datadir_location"
+      ]
     },
     {
       "name": "action.deleted_files_held",
       "title": "mysqld holds gigabytes of deleted files open",
       "kind": "remedy",
       "severity": "medium",
-      "tags": ["capacity"],
+      "labels": [
+        "capacity"
+      ],
       "when": "{@io.deleted_files_held.large}",
       "do": "List them with lsof -p <mysqld pid> | grep deleted. Rotated logs are released by FLUSH LOGS (configure logrotate to run it); purged binary logs by ending the reader holding them (a dump thread or backup); temporary files by the query that owns them finishing or being killed.",
       "why": "Space in a deleted file is freed only when the last descriptor closes, so df shows the disk full while du cannot find the files.",
       "cost": "online",
-      "evidence": ["os.proc.mysqld_deleted_bytes", "os.proc.mysqld_deleted_files"]
+      "evidence": [
+        "os.proc.mysqld_deleted_bytes",
+        "os.proc.mysqld_deleted_files"
+      ]
     },
     {
       "name": "action.nfs_single_connection",
       "title": "The datadir's NFS mount is one TCP connection",
       "kind": "remedy",
       "severity": "medium",
-      "tags": ["nfs", "network", "io"],
+      "labels": [
+        "storage",
+        "network"
+      ],
       "when": "min({@io.datadir_location.network_storage}, {@io.nfs_client_config.single_connection}, probor({#cluster.single_flow_storage_network}, {@net.nic_queue_balance.severe+}, {@cpu.softirq_concentration.severe+}))",
       "do": "Remount the datadir (and binlog) exports with nconnect=4 to 8 (kernel 5.3 or later; RHEL 8.3 and later), with mysqld stopped. Confirm with the storage vendor that the filer supports it.",
       "why": "Without nconnect every byte of database I/O is one TCP flow: one NIC queue, one CPU's softirq and one TCP window bound it, whatever the filer and the network could deliver. The collection shows that concentration.",
       "cost": "mysqld stop and remount",
-      "evidence": ["os.nfs.nconnect", "os.nfs.version", "@net.nic_queue_balance", "@cpu.softirq_concentration"]
+      "evidence": [
+        "os.nfs.nconnect",
+        "os.nfs.version",
+        "@net.nic_queue_balance",
+        "@cpu.softirq_concentration"
+      ]
     },
     {
       "name": "action.hugepage_squeeze",
       "title": "Huge pages leave too little ordinary memory, and the host has swapped",
       "kind": "remedy",
       "severity": "high",
-      "tags": ["memory", "hugepages", "swap"],
+      "labels": [
+        "memory"
+      ],
       "when": "min({@memory.huge_page_fit.pool_in_huge_pages}, probor({@memory.non_huge_headroom.critical}, {@memory.non_huge_headroom.tight}), probor({@memory.swap_residue.some+}, {@memory.pressure_timeline.now}))",
       "do": "Shrink vm.nr_hugepages and innodb_buffer_pool_size together, so that at least 10-15% of RAM (and not less than 6-8 GiB on a large host) stays outside the reservation for the kernel, the page cache, mysqld's per-connection memory and every other process.",
       "why": "Huge pages cannot be swapped or reclaimed, so everything else competes for the remainder. When that remainder is a few gigabytes, the kernel swaps mysqld's ordinary memory and other processes to make room, which is what the swap left on this host shows.",
       "cost": "restart, and a sysctl change",
-      "evidence": ["os.mem.huge_reserved_bytes", "os.mem.non_huge_bytes", "os.mem.available_bytes.min", "os.mem.swap_used_bytes.last", "@memory.pressure_timeline"]
+      "evidence": [
+        "os.mem.huge_reserved_bytes",
+        "os.mem.non_huge_bytes",
+        "os.mem.available_bytes.min",
+        "os.mem.swap_used_bytes.last",
+        "@memory.pressure_timeline"
+      ]
     },
     {
       "name": "action.hugepages_unused",
       "title": "RAM reserved as huge pages that nothing uses",
       "kind": "violation",
       "severity": "high",
-      "tags": ["memory", "hugepages"],
+      "labels": [
+        "memory"
+      ],
       "when": "probor({@memory.huge_page_fit.reserved_but_not_used_by_mysql}, {@memory.huge_page_fit.unused_reservation})",
       "do": "Either set large_pages = ON so the buffer pool uses the reservation (restart), or release it: lower vm.nr_hugepages to what is actually used.",
       "why": "A huge page reservation is removed from the memory everything else can use, whether or not anything maps it. Unused, it is RAM the host simply does not have.",
       "cost": "restart, or online for the sysctl",
-      "evidence": ["os.mem.huge_reserved_bytes", "os.mem.huge_used_pct", "mysql.var.large_pages"]
+      "evidence": [
+        "os.mem.huge_reserved_bytes",
+        "os.mem.huge_used_pct",
+        "mysql.var.large_pages"
+      ]
     },
     {
       "name": "action.pool_exceeds_hugepages",
       "title": "The buffer pool is larger than the huge page reservation",
       "kind": "violation",
       "severity": "medium",
-      "tags": ["memory", "hugepages"],
+      "labels": [
+        "memory"
+      ],
       "when": "{@memory.huge_page_fit.pool_exceeds_reservation}",
       "do": "Make vm.nr_hugepages cover the buffer pool with a small margin, or shrink innodb_buffer_pool_size to fit the reservation.",
       "why": "The part of the pool that does not fit is allocated from ordinary memory while the reservation stays held, so the same RAM is budgeted twice.",
       "cost": "restart",
-      "evidence": ["os.mem.huge_reserved_bytes", "mysql.var.innodb_buffer_pool_size"]
+      "evidence": [
+        "os.mem.huge_reserved_bytes",
+        "mysql.var.innodb_buffer_pool_size"
+      ]
     },
     {
       "name": "action.cpu_steal",
       "title": "The hypervisor is taking CPU from this guest",
       "kind": "remedy",
       "severity": "high",
-      "tags": ["cpu", "virtualization"],
+      "labels": [
+        "cpu"
+      ],
       "when": "{@cpu.steal.significant+}",
       "do": "Take it to the platform owner: move the VM to a less loaded host, reserve its CPU, or move to dedicated capacity. Nothing inside the guest fixes it.",
       "why": "Steal is time the guest was ready to run and the hypervisor ran something else. Every latency measured inside the guest includes it.",
       "cost": "platform change",
-      "evidence": ["@cpu.steal"]
+      "evidence": [
+        "@cpu.steal"
+      ]
     },
     {
       "name": "action.host_agent_contention",
       "title": "Other processes use more CPU than mysqld",
       "kind": "remedy",
       "severity": "medium",
-      "tags": ["cpu", "host"],
+      "labels": [
+        "cpu"
+      ],
       "when": "min({@cpu.host_agents.significant+}, {@cpu.host_agents.exceeds_mysqld})",
       "do": "Identify the processes in the top snapshots. If it is an endpoint-security or monitoring agent, exclude mysqld and the datadir, binlog and tmpdir paths from scanning; if it is another service, it does not belong on the database host.",
       "why": "A security agent scanning every file the database writes doubles the I/O path and competes for the same cores; the database is blamed for host load it did not create.",
       "cost": "agent configuration",
-      "evidence": ["os.proc.other_cpu_share_of_host", "os.proc.other_cpu_pct.avg", "os.proc.mysqld_cpu_pct.avg"]
+      "evidence": [
+        "os.proc.other_cpu_share_of_host",
+        "os.proc.other_cpu_pct.avg",
+        "os.proc.mysqld_cpu_pct.avg"
+      ]
     },
     {
       "name": "action.aio_limit_tight",
       "title": "fs.aio-max-nr is too low for InnoDB's I/O threads",
       "kind": "violation",
       "severity": "medium",
-      "tags": ["io", "kernel", "limits"],
+      "labels": [
+        "storage",
+        "kernel",
+        "limits"
+      ],
       "when": "{@config.limits_headroom.aio_limit_tight}",
       "do": "sysctl fs.aio-max-nr=1048576, persisted in /etc/sysctl.d/.",
       "why": "InnoDB reserves 256 asynchronous I/O slots per I/O thread at startup. When the system-wide limit is exhausted, a second instance fails to start or InnoDB falls back to simulated AIO.",
       "cost": "online",
-      "evidence": ["os.sysctl.fs.aio-max-nr", "mysql.var.innodb_read_io_threads", "mysql.var.innodb_write_io_threads"]
+      "evidence": [
+        "os.sysctl.fs.aio-max-nr",
+        "mysql.var.innodb_read_io_threads",
+        "mysql.var.innodb_write_io_threads"
+      ]
     },
     {
       "name": "action.backlog_capped_by_kernel",
       "title": "back_log is silently capped by net.core.somaxconn",
       "kind": "violation",
       "severity": "low",
-      "tags": ["network", "connections", "kernel"],
+      "labels": [
+        "network",
+        "connections",
+        "kernel"
+      ],
+      "source": "https://www.percona.com/blog/2012/01/06/mysql-high-number-connections-per-secon/",
       "when": "{@config.limits_headroom.backlog_capped_by_kernel}",
       "do": "Raise net.core.somaxconn to at least back_log (and net.ipv4.tcp_max_syn_backlog with it), persisted in /etc/sysctl.d/.",
       "why": "The kernel truncates listen() backlogs to somaxconn, so a connection burst overflows the accept queue at the kernel's limit, not at the one MySQL was configured with.",
       "cost": "online; applies when mysqld next opens its listener",
-      "evidence": ["mysql.var.back_log", "os.sysctl.net.core.somaxconn"]
+      "evidence": [
+        "mysql.var.back_log",
+        "os.sysctl.net.core.somaxconn"
+      ]
     },
     {
       "name": "action.collection_without_sysstat",
       "title": "The collection has no sysstat or kernel log",
       "kind": "violation",
       "severity": "low",
-      "tags": ["collection"],
+      "labels": [
+        "collection"
+      ],
       "when": "probor({@incident.host_coverage.sysstat_missing}, {@incident.host_coverage.kernel_log_missing})",
       "do": "Install sysstat (iostat, mpstat) on the host and run pt-stalk as root for the next collection, so device latency, per-CPU load and dmesg are captured.",
       "why": "Without them device latency, per-CPU saturation and kernel events (OOM kills, I/O errors, hung tasks) are reconstructed from /proc at best and missing at worst; a quiet-looking host is then not evidence of a healthy one.",
       "cost": "none",
-      "evidence": ["@incident.host_coverage", "collection.has_iostat", "collection.has_mpstat", "collection.has_kernel_log"]
+      "evidence": [
+        "@incident.host_coverage",
+        "collection.has_iostat",
+        "collection.has_mpstat",
+        "collection.has_kernel_log"
+      ]
     }
   ]
 }

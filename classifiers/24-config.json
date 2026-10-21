@@ -412,6 +412,100 @@
           ]
         }
       ]
+    },
+    {
+      "name": "config.flush_method",
+      "title": "InnoDB Flush Method",
+      "doc": "How InnoDB writes its files: around the page cache (O_DIRECT, O_DIRECT_NO_FSYNC) or through it (fsync, fdatasync), which caches every page twice.",
+      "tags": [
+        "config",
+        "innodb",
+        "io"
+      ],
+      "groups": [
+        {
+          "name": "method",
+          "from": "mysql.var.innodb_flush_method",
+          "modifiers": [
+            {
+              "name": "direct",
+              "match": [
+                "(?i)^o_direct"
+              ]
+            },
+            {
+              "name": "buffered",
+              "match": [
+                "(?i)^(fsync|fdatasync|littlesync|nosync)$"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.binlog_row_image",
+      "title": "Binary Log Row Image",
+      "doc": "How much of each row a row-based binary log records: FULL before and after images, MINIMAL only what identifies and changes the row, NOBLOB everything but unchanged BLOBs.",
+      "tags": [
+        "config",
+        "replication"
+      ],
+      "groups": [
+        {
+          "name": "image",
+          "from": "mysql.var.binlog_row_image",
+          "modifiers": [
+            {
+              "name": "full",
+              "match": [
+                "(?i)^full$"
+              ]
+            },
+            {
+              "name": "minimal",
+              "match": [
+                "(?i)^minimal$"
+              ]
+            },
+            {
+              "name": "noblob",
+              "match": [
+                "(?i)^noblob$"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "config.change_buffering",
+      "title": "Change Buffering",
+      "doc": "Whether InnoDB defers secondary-index changes for pages not in the buffer pool. Its value is in saved random reads, which flash makes cheap.",
+      "tags": [
+        "config",
+        "innodb"
+      ],
+      "groups": [
+        {
+          "name": "mode",
+          "from": "mysql.var.innodb_change_buffering",
+          "modifiers": [
+            {
+              "name": "none",
+              "match": [
+                "(?i)^none$"
+              ]
+            },
+            {
+              "name": "buffering",
+              "match": [
+                "(?i)^(all|inserts|deletes|changes|purges)$"
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

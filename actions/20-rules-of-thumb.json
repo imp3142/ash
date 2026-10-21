@@ -1,0 +1,576 @@
+{
+  "pack": "rules-of-thumb",
+  "description": "Rules of thumb from Percona's published advice, each with its condition encoded and its source: recommendations that fit this server, not faults.",
+  "actions": [
+    {
+      "name": "action.flush_neighbors_on_flash",
+      "title": "innodb_flush_neighbors is on, on flash storage",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "storage"
+      ],
+      "source": "https://docs.percona.com/percona-monitoring-and-management/3/reference/dashboards/dashboard-mysql-innodb-details.html",
+      "when": "min({@io.media.flash}, {mysql.var.innodb_flush_neighbors} > 0)",
+      "do": "SET PERSIST innodb_flush_neighbors = 0.",
+      "why": "Flushing a page's neighbours together exists to save seeks on spinning disks. Flash has no seek, so it only writes pages that did not need writing yet. 0 is the default since 8.0, so a non-zero value is an old setting carried forward.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_flush_neighbors",
+        "@io.media",
+        "@io.storage_class"
+      ]
+    },
+    {
+      "name": "action.io_capacity_high_on_rotational",
+      "title": "innodb_io_capacity set for flash on storage that behaves like spinning disks",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "storage"
+      ],
+      "source": "https://www.percona.com/blog/whats-new-in-mysql-8-4-lts-key-enhancements-explained/",
+      "when": "min({@io.media.rotational_like}, ramp({mysql.var.innodb_io_capacity}, 2000, 10000))",
+      "do": "Lower innodb_io_capacity towards what the devices sustain (a few hundred for spinning disks) and measure checkpoint age after the change.",
+      "why": "MySQL 8.4 raised the default to 10000 to make use of SSD and NVMe. Spinning disks cannot sustain that background flushing, and foreground I/O queues behind it.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_io_capacity",
+        "@io.media",
+        "@io.read_latency"
+      ]
+    },
+    {
+      "name": "action.io_capacity_max_from_spec_sheet",
+      "title": "innodb_io_capacity_max far above the write rate the server needs",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "storage"
+      ],
+      "source": "https://www.percona.com/blog/give-love-to-your-ssds-reduce-innodb_io_capacity_max/",
+      "when": "min(ramp({mysql.var.innodb_io_capacity_max}, 20000, 50000), ramp({mysql.var.innodb_io_capacity_max} / max(1, emax({os.disk.writes_per_s})), 10, 30))",
+      "do": "Lower innodb_io_capacity_max step by step while checkpoint age stays healthy (below about 75% of the maximum).",
+      "why": "Set from a spec sheet, the cap makes flushing far more aggressive than needed. Pages that stay dirty longer absorb repeated changes, so a lower cap cuts write volume -- and flash wear -- without costing throughput.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_io_capacity_max",
+        "os.disk.writes_per_s.max",
+        "@innodb.checkpoint_pressure"
+      ]
+    },
+    {
+      "name": "action.log_buffer_waits",
+      "title": "Transactions wait for space in the redo log buffer",
+      "kind": "rule_of_thumb",
+      "severity": "medium",
+      "labels": [
+        "innodb",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/10-mysql-performance-tuning-settings-after-installation/",
+      "when": "{@innodb.log_buffer_pressure.some+}",
+      "do": "Raise innodb_log_buffer_size (dynamic since 8.0), to 64 MiB or more for large transactions or BLOBs.",
+      "why": "Innodb_log_waits counts commits that stalled because the log buffer was full. The healthy rate is zero.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_log_buffer_size",
+        "@innodb.log_buffer_pressure"
+      ]
+    },
+    {
+      "name": "action.buffer_pool_single_instance",
+      "title": "A large buffer pool in a single instance",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/mysql-101-parameters-to-tune-for-mysql-performance/",
+      "when": "min({mysql.var.innodb_buffer_pool_instances} == 1, ramp({mysql.var.innodb_buffer_pool_size}, 1073741824, 2147483648), {@mysql.concurrency.low+})",
+      "do": "Set innodb_buffer_pool_instances = 8 (restart).",
+      "why": "Each instance has its own mutexes; one instance for a large pool under concurrency is a contention point. 8 is the default from 1 GiB of pool.",
+      "cost": "restart",
+      "evidence": [
+        "mysql.var.innodb_buffer_pool_instances",
+        "mysql.var.innodb_buffer_pool_size"
+      ]
+    },
+    {
+      "name": "action.redo_under_an_hour",
+      "title": "The redo log holds less than an hour of writes",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/how-to-calculate-a-good-mysql-redo-log-size-in-mysql-8/",
+      "when": "{@innodb.redo_sizing.tight}",
+      "do": "Size the redo log to about an hour of writes at peak: innodb_redo_log_capacity on 8.0.30 and later (dynamic), innodb_log_file_size before.",
+      "why": "An hour of redo lets checkpointing run smoothly instead of in bursts; less forces extra flushing. A larger log only lengthens crash recovery.",
+      "cost": "online on 8.0.30+, restart before",
+      "evidence": [
+        "mysql.innodb.redo_capacity_seconds",
+        "mysql.var.innodb_redo_log_capacity"
+      ]
+    },
+    {
+      "name": "action.redo_capacity_default",
+      "title": "The redo log is the 100 MiB default under a real write load",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/how-to-calculate-a-good-mysql-redo-log-size-in-mysql-8/",
+      "when": "min({mysql.var.innodb_redo_log_capacity} <= 104857600, {@innodb.redo_rate.light+})",
+      "applies_when": "defined({mysql.var.innodb_redo_log_capacity})",
+      "do": "Set innodb_redo_log_capacity explicitly from the one-hour rule, and remove innodb_log_file_size and innodb_log_files_in_group from the option file.",
+      "why": "From 8.0.30, with nothing set the redo log is 100 MiB -- far too small for most production write loads.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_redo_log_capacity",
+        "mysql.innodb.redo_write_mb_per_s"
+      ]
+    },
+    {
+      "name": "action.buffer_pool_small",
+      "title": "A small buffer pool missing reads on a host with memory to spare",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "memory"
+      ],
+      "source": "https://www.percona.com/blog/mysql-101-parameters-to-tune-for-mysql-performance/",
+      "when": "min(probor({@memory.buffer_pool_sizing.tiny}, {@memory.buffer_pool_sizing.conservative}), probor({@innodb.buffer_pool_hit.poor}, {@innodb.buffer_pool_hit.marginal}), fnot({@memory.utilization.tight+}))",
+      "do": "Grow innodb_buffer_pool_size (resizable online) towards 50-70% of RAM on a dedicated host, more if the host runs nothing else, while watching that nothing starts to swap.",
+      "why": "The buffer pool is the first tuning parameter: a pool much smaller than the working set turns reads into I/O while RAM sits unused.",
+      "cost": "online",
+      "evidence": [
+        "os.mem.buffer_pool_pct_of_ram",
+        "@innodb.buffer_pool_hit",
+        "@memory.utilization"
+      ]
+    },
+    {
+      "name": "action.open_files_limit_low",
+      "title": "open_files_limit is below the usual 64000",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "limits"
+      ],
+      "source": "https://www.percona.com/blog/2018/01/05/innodb-performance-optimization-webinar-q-a/",
+      "when": "ramp(64000 - {mysql.var.open_files_limit}, 0, 1000)",
+      "do": "Raise open_files_limit to about 64000, with LimitNOFILE in the systemd unit to match (restart).",
+      "why": "File descriptors are cheap; a low limit is a failure waiting for a schema or connection count to grow.",
+      "cost": "restart",
+      "evidence": [
+        "mysql.var.open_files_limit"
+      ]
+    },
+    {
+      "name": "action.max_connections_very_high",
+      "title": "max_connections in the thousands with a thread per connection",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "connections",
+        "application"
+      ],
+      "source": "https://www.percona.com/blog/10-mysql-performance-tuning-settings-after-installation/",
+      "when": "min(ramp({mysql.var.max_connections}, 1000, 1500), {@config.thread_handling.one_thread_per_connection})",
+      "do": "Keep max_connections to what the application really needs and put a connection pool (ProxySQL, or the application's own) in front.",
+      "why": "A server asked to run a thousand active transactions at once stops responding long before it runs out of connections; the limit only decides how deep the pile-up gets.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.max_connections",
+        "mysql.status.Max_used_connections.max"
+      ]
+    },
+    {
+      "name": "action.thread_pool_with_long_queries",
+      "title": "The thread pool is serving long-running queries",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "connections",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/is-thread-pool-plugin-the-right-choice-for-your-workload/",
+      "when": "min({@config.thread_handling.thread_pool}, {@mysql.long_running_queries.long+})",
+      "do": "Prefer one-thread-per-connection with ProxySQL or application pooling, or limit concurrency with innodb_thread_concurrency instead.",
+      "why": "The thread pool suits many short CPU-bound statements. With long-running DML its dispatcher becomes the bottleneck, and in Percona's tests throughput fell by about a quarter.",
+      "cost": "restart",
+      "evidence": [
+        "mysql.var.thread_handling",
+        "mysql.processlist.max_time_s.max"
+      ]
+    },
+    {
+      "name": "action.thread_concurrency_set",
+      "title": "innodb_thread_concurrency is limiting threads",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/innodb-performance-optimization-basics-2/",
+      "when": "{mysql.var.innodb_thread_concurrency} > 0",
+      "do": "Set innodb_thread_concurrency = 0 unless a measured contention problem is what it was set for.",
+      "why": "It is an advanced throttle with no use on a server that is not showing internal contention, and a forgotten value queues threads for nothing.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_thread_concurrency",
+        "@innodb.internal_concurrency"
+      ]
+    },
+    {
+      "name": "action.join_buffer_large",
+      "title": "join_buffer_size is set large globally",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "memory",
+        "optimizer"
+      ],
+      "source": "https://www.percona.com/blog/how-is-join_buffer_size-allocated/",
+      "when": "ramp({mysql.var.join_buffer_size}, 4194304, 33554432)",
+      "do": "Return join_buffer_size to its default and index the joins that need it; raise it per session for a specific query if it must be raised at all.",
+      "why": "The buffer is allocated in full for each join, in each thread, so a large global value multiplies memory without fixing the un-indexed join behind it.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.join_buffer_size",
+        "mysql.full_join_per_s"
+      ]
+    },
+    {
+      "name": "action.tmp_table_size_above_heap",
+      "title": "tmp_table_size is larger than max_heap_table_size",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "memory",
+        "performance"
+      ],
+      "source": "https://docs.percona.com/percona-monitoring-and-management/3/advisors/checks/configuration-check-tmp-table-size-limit.html",
+      "when": "{mysql.var.tmp_table_size} > {mysql.var.max_heap_table_size}",
+      "do": "Set tmp_table_size and max_heap_table_size to the same value.",
+      "why": "The in-memory limit for a MEMORY temporary table is the smaller of the two, so the larger tmp_table_size has no effect.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.tmp_table_size",
+        "mysql.var.max_heap_table_size"
+      ]
+    },
+    {
+      "name": "action.temptable_spilling",
+      "title": "Temporary tables spill to disk under the TempTable engine",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "memory",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/adjusting-mysql-8-0-memory-parameters/",
+      "when": "{@mysql.temp_table_pressure.moderate+}",
+      "applies_when": "defined({mysql.var.temptable_max_ram})",
+      "do": "Raise temptable_max_ram if memory allows, and look at the queries creating the temporary tables.",
+      "why": "From 8.0, TempTable keeps all in-memory temporary tables within temptable_max_ram; past it they go to disk, whatever tmp_table_size says.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.temptable_max_ram",
+        "mysql.tmp_disk_table_ratio"
+      ]
+    },
+    {
+      "name": "action.sync_binlog_not_one",
+      "title": "Binary logs are not synced at every commit",
+      "kind": "rule_of_thumb",
+      "severity": "medium",
+      "labels": [
+        "durability",
+        "replication"
+      ],
+      "source": "https://docs.percona.com/percona-monitoring-and-management/3/advisors/checks/configuration-check-sync-binlog.html",
+      "when": "min({@mysql.instance_role.binlog_enabled}, {mysql.var.sync_binlog} != 1, fnot({@mysql.instance_role.replica}))",
+      "do": "SET PERSIST sync_binlog = 1.",
+      "why": "Without it an OS crash or power loss can drop committed transactions from the binary log, so replicas and point-in-time recovery lose them. A durable source also commits in groups, which parallel replicas need.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.sync_binlog",
+        "mysql.var.log_bin"
+      ]
+    },
+    {
+      "name": "action.flush_log_not_one_on_source",
+      "title": "innodb_flush_log_at_trx_commit is not 1 on a server taking writes",
+      "kind": "rule_of_thumb",
+      "severity": "medium",
+      "labels": [
+        "durability"
+      ],
+      "source": "https://www.percona.com/blog/10-mysql-performance-tuning-settings-after-installation/",
+      "when": "min({mysql.var.innodb_flush_log_at_trx_commit} != 1, fnot({@mysql.instance_role.replica}), fnot({@mysql.instance_role.galera_node}), fnot({@mysql.instance_role.read_only}))",
+      "do": "Use innodb_flush_log_at_trx_commit = 1 on the source; 2 is a reasonable choice on replicas that need the headroom.",
+      "why": "1 is the only setting under which a committed transaction survives a crash. 0 or 2 can lose about a second of commits, and disable the group commit parallel replicas depend on.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_flush_log_at_trx_commit",
+        "@mysql.instance_role"
+      ]
+    },
+    {
+      "name": "action.binlog_format_mixed",
+      "title": "Binary logging in MIXED format",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "replication",
+        "consistency"
+      ],
+      "source": "https://www.percona.com/blog/top-overlooked-mysql-performance-optimizations-q/",
+      "when": "min({@replication.binlog_format.mixed}, {@mysql.instance_role.binlog_enabled})",
+      "do": "Move to binlog_format = ROW, checking that replicas and binlog consumers read row events.",
+      "why": "MIXED can still log some non-deterministic statements as statements; ROW is deterministic and needs fewer row locks.",
+      "cost": "online, coordinate with replicas",
+      "evidence": [
+        "mysql.var.binlog_format"
+      ]
+    },
+    {
+      "name": "action.binlog_row_image_minimal",
+      "title": "binlog_row_image is MINIMAL",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "replication",
+        "durability"
+      ],
+      "source": "https://docs.percona.com/percona-monitoring-and-management/3/advisors/checks/binlog-row-image.html",
+      "when": "min({@config.binlog_row_image.minimal}, {@mysql.instance_role.binlog_enabled})",
+      "do": "Consider binlog_row_image = FULL, unless large rarely-changed BLOB columns make the binlogs too big.",
+      "why": "MINIMAL leaves out the before-images that recovery from corruption or human error relies on.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.binlog_row_image"
+      ]
+    },
+    {
+      "name": "action.replica_single_threaded",
+      "title": "A replica applying with one thread",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "replication"
+      ],
+      "source": "https://docs.percona.com/percona-monitoring-and-management/3/advisors/checks/sql-processing-not-multi-threaded.html",
+      "when": "{@replication.parallel_apply.single_threaded}",
+      "do": "Set replica_parallel_workers to 4 or more with replica_parallel_type = LOGICAL_CLOCK and restart the applier.",
+      "why": "A single applier replays a multi-threaded source's commits one at a time; 4 workers has been the default since 8.0.27.",
+      "cost": "brief applier stop",
+      "evidence": [
+        "mysql.var.replica_parallel_workers",
+        "mysql.var.slave_parallel_workers"
+      ]
+    },
+    {
+      "name": "action.log_replica_updates_off",
+      "title": "A replica with binary logging does not log what it applies",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "replication",
+        "availability"
+      ],
+      "source": "https://docs.percona.com/percona-monitoring-and-management/3/advisors/checks/mysql-log-replica-updates.html",
+      "when": "min({@mysql.instance_role.replica}, {mysql.var.log_bin}, fnot(coalesce({mysql.var.log_replica_updates}, {mysql.var.log_slave_updates})))",
+      "do": "Set log_replica_updates = ON (restart).",
+      "why": "Without it the replica's binary log misses replicated changes, so it cannot feed a chained replica or take over as a source.",
+      "cost": "restart",
+      "evidence": [
+        "mysql.var.log_replica_updates",
+        "mysql.var.log_slave_updates"
+      ]
+    },
+    {
+      "name": "action.relay_log_recovery_off",
+      "title": "A replica that is not crash-safe",
+      "kind": "rule_of_thumb",
+      "severity": "medium",
+      "labels": [
+        "replication",
+        "durability"
+      ],
+      "source": "https://www.percona.com/blog/enabling-crash-safe-slaves-with-mysql-5-6/",
+      "when": "min({@mysql.instance_role.replica}, fnot({mysql.var.relay_log_recovery}))",
+      "do": "Set relay_log_recovery = ON (restart), with the replica's tables on InnoDB.",
+      "why": "After a crash the replica discards its relay logs and refetches from the last applied position, instead of applying from a relay log that may be corrupt or incomplete.",
+      "cost": "restart",
+      "evidence": [
+        "mysql.var.relay_log_recovery"
+      ]
+    },
+    {
+      "name": "action.galera_flow_control",
+      "title": "Galera flow control is pausing the cluster",
+      "kind": "rule_of_thumb",
+      "severity": "medium",
+      "labels": [
+        "galera",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/galera-flow-control-in-percona-xtradb-cluster-for-mysql/",
+      "when": "{@galera.flow_control.occasional+}",
+      "do": "Find the node sending flow control (wsrep_flow_control_sent) and why it lags. With a single writer, raise gcs.fc_limit and set gcs.fc_master_slave = YES; avoid FLUSH TABLES WITH READ LOCK and LOCK TABLES on any node.",
+      "why": "Any flow control pause stops writes across the whole cluster; anything above zero is to be avoided.",
+      "cost": "online for the diagnosis; provider options need a rolling restart",
+      "evidence": [
+        "mysql.status.wsrep_flow_control_paused",
+        "@galera.apply_lag"
+      ]
+    },
+    {
+      "name": "action.long_query_time_zero_left_on",
+      "title": "Every statement is going to the slow log",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "observability",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/mysql-slow-query-log-tools-and-tips/",
+      "when": "min({mysql.var.slow_query_log}, {mysql.var.long_query_time} == 0)",
+      "do": "If this is a deliberate capture, end it after 30-60 minutes and set long_query_time back; analyse the log off the host with pt-query-digest.",
+      "why": "Logging every statement is the right way to capture a workload and the wrong way to run one: it costs I/O on every query and fills the disk.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.long_query_time",
+        "mysql.var.slow_query_log"
+      ]
+    },
+    {
+      "name": "action.filesystems_without_noatime",
+      "title": "No filesystem is mounted with noatime",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "storage",
+        "kernel"
+      ],
+      "source": "https://www.percona.com/blog/dont-start-using-your-mysql-server-until-youve-configured-your-os/",
+      "when": "fnot({os.fs.has_noatime})",
+      "do": "Mount the datadir's filesystem with noatime at the next maintenance window.",
+      "why": "Access-time updates turn reads into metadata writes. With relatime the cost is small, especially on XFS, so this is housekeeping rather than a fix.",
+      "cost": "remount",
+      "evidence": [
+        "os.fs.has_noatime",
+        "os.fs.types"
+      ]
+    },
+    {
+      "name": "action.dirty_ratio_on_large_host",
+      "title": "A large dirty page cache allowed on a large host",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "memory",
+        "kernel"
+      ],
+      "source": "https://www.percona.com/blog/swap-insanity-tome-iii-the-write-cache/",
+      "when": "min(ramp({os.sysctl.vm.dirty_ratio}, 10, 20), ramp({os.mem.total_bytes.last} / 1073741824, 32, 64), {os.sysctl.vm.dirty_bytes} == 0)",
+      "do": "Lower vm.dirty_ratio and vm.dirty_background_ratio (or set the *_bytes forms) so that backups and file copies cannot build up gigabytes of dirty page cache.",
+      "why": "Gigabytes of dirty page cache flushed at once can push the buffer pool into swap and stall the database during a backup.",
+      "cost": "online",
+      "evidence": [
+        "os.sysctl.vm.dirty_ratio",
+        "os.sysctl.vm.dirty_background_ratio",
+        "os.mem.total_bytes.last"
+      ]
+    },
+    {
+      "name": "action.autoinc_lock_mode_old",
+      "title": "AUTO_INCREMENT inserts take a table-level lock",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "locking"
+      ],
+      "source": "https://www.percona.com/blog/mysql-101-parameters-to-tune-for-mysql-performance/",
+      "when": "min({mysql.var.innodb_autoinc_lock_mode} < 2, probor({@replication.binlog_format.row}, {@mysql.instance_role.binlog_disabled}))",
+      "do": "Set innodb_autoinc_lock_mode = 2 (restart).",
+      "why": "Interleaved mode removes the table-level AUTO-INC lock that serialises concurrent inserts; it is safe with row-based binary logging and the default since 8.0.",
+      "cost": "restart",
+      "evidence": [
+        "mysql.var.innodb_autoinc_lock_mode",
+        "mysql.var.binlog_format"
+      ]
+    },
+    {
+      "name": "action.change_buffering_on_flash",
+      "title": "Change buffering is on, on flash storage",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "storage"
+      ],
+      "source": "https://www.percona.com/blog/whats-new-in-mysql-8-4-lts-key-enhancements-explained/",
+      "when": "min({@io.media.flash}, {@config.change_buffering.buffering})",
+      "do": "Benchmark innodb_change_buffering = none (the 8.4 default); keep it only if the workload measurably benefits.",
+      "why": "Deferring secondary-index changes saves random reads that flash does cheaply anyway, and a large change buffer delays shutdown and recovery.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_change_buffering",
+        "@io.media"
+      ]
+    },
+    {
+      "name": "action.flush_method_buffered",
+      "title": "InnoDB writes through the page cache",
+      "kind": "rule_of_thumb",
+      "severity": "medium",
+      "labels": [
+        "innodb",
+        "memory",
+        "storage"
+      ],
+      "source": "https://www.percona.com/blog/mysql-101-parameters-to-tune-for-mysql-performance/",
+      "when": "min({@config.flush_method.buffered}, fnot({@io.datadir_location.network_storage}))",
+      "do": "Set innodb_flush_method = O_DIRECT (restart) on local storage.",
+      "why": "Without O_DIRECT every page is cached twice, in the buffer pool and in the page cache, and the copy in the page cache competes with the pool for RAM.",
+      "cost": "restart",
+      "evidence": [
+        "mysql.var.innodb_flush_method",
+        "@io.datadir_location"
+      ]
+    },
+    {
+      "name": "action.flush_sync_off",
+      "title": "innodb_flush_sync is off",
+      "kind": "rule_of_thumb",
+      "severity": "low",
+      "labels": [
+        "innodb",
+        "performance"
+      ],
+      "source": "https://www.percona.com/blog/tuning-mysql-innodb-flushing-for-a-write-intensive-workload/",
+      "when": "fnot({mysql.var.innodb_flush_sync})",
+      "do": "SET PERSIST innodb_flush_sync = ON, unless strict read-latency targets are why it was turned off.",
+      "why": "With it on, flushing may exceed innodb_io_capacity_max when checkpoint age nears its limit, instead of stalling every writer at the limit.",
+      "cost": "online",
+      "evidence": [
+        "mysql.var.innodb_flush_sync"
+      ]
+    }
+  ]
+}

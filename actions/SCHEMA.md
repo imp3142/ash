@@ -13,12 +13,17 @@ memberships where they help. The fired ones are reported by `ashx match`,
 interface's *Obvious actions* tab and the MCP `analyse_collection` brief. The
 stage #5 instructions tell the model to carry every one into the reply.
 
-## Two kinds
+## Three kinds
 
 | kind | means | read as |
 |---|---|---|
 | `violation` | a configuration against good practice | true of the server, not of today's incident; fixing it may not fix what was reported |
 | `remedy` | the dead-clear fix for something the collection shows happening | the evidence and the action are one step apart |
+| `rule_of_thumb` | established advice that fits this server's circumstances (`innodb_flush_neighbors=0` on flash) | a recommendation with a stated condition and a published source, never a fault |
+
+A rule of thumb must cite its `source`, and its `when` must encode the
+condition the source states. A rule that holds "on SSD" fires only where the
+collection shows flash (`io.media`), not everywhere.
 
 Keep them honest. If the action needs a judgement the collection cannot
 support ("raise max_connections, unless it is a pile-up"), it is not obvious,
@@ -36,7 +41,7 @@ and it belongs to the diagnosis instead.
       "title": "Transparent huge pages are on and the kernel is compacting for them",
       "kind": "remedy",
       "severity": "high",
-      "tags": ["memory", "kernel"],
+      "labels": ["memory", "kernel"],
       "when": "min({@memory.thp.enabled}, probor({@memory.thp_allocation.heavy}, {@memory.compaction_pressure.frequent}))",
       "applies_when": "",
       "min": 0.5,
@@ -55,6 +60,8 @@ and it belongs to the diagnosis instead.
 | `name`, `title` | required. Names start with `action.` by convention |
 | `kind` | `violation` or `remedy` |
 | `severity` | `critical`, `high`, `medium` or `low`: how urgently, not how likely |
+| `labels` | required, one or more from a closed vocabulary: `innodb`, `replication`, `galera`, `connections`, `locking`, `optimizer`, `observability`, `security`, `durability`, `consistency`, `availability`, `version`, `memory`, `storage`, `network`, `cpu`, `kernel`, `capacity`, `limits`, `performance`, `application`, `collection`. Closed so that a reader filtering fifty actions finds them under one name, not three synonyms |
+| `source` | a URL where the advice is published; required for a rule of thumb |
 | `when` | a fuzzy expression whose value is the degree to which the action holds, written as in a classifier's fuzzy group. `{@classifier.modifier}`, `{@classifier.band+}` and `{feature}` work as they do there; `{#cluster.name}` reads a cluster membership and works only here |
 | `applies_when` | optional gate. An action that does not apply is not reported, which differs from one whose evidence is missing |
 | `min` | the degree at which it is reported; default 0.5. A half-true obvious action is not obvious |
@@ -74,7 +81,8 @@ and it belongs to the diagnosis instead.
 
 ## Validation
 
-`ashx validate` checks every action: kind and severity, that `when` exists,
+`ashx validate` checks every action: kind, severity, labels against the
+vocabulary, a source on every rule of thumb, that `when` exists,
 that `do` and `why` are both written, that every feature, classifier,
 modifier and cluster referenced exists, single-band negations (write
 `fnot({@x.band+})`), evidence references, and `supersedes` targets.

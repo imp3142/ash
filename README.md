@@ -604,15 +604,31 @@ analysis. What is missing is a precedent, not evidence.
 Some findings need no precedent. A writable replica, an account without a
 password, the general log left on, a datadir at 99%, huge pages leaving a few
 gigabytes for everything else. Each one breaks a rule applied to every server,
-or has one remedy nobody would argue with. `actions/*.json` declares 52 of
-them: fuzzy expressions over the classifiers and cluster memberships, each
-with what to do, why, what it costs (online, restart, remount) and which
-measurements to quote. See [`actions/SCHEMA.md`](actions/SCHEMA.md).
+or has one remedy nobody would argue with, or is established advice that fits
+this server. `actions/*.json` declares 82 of them: fuzzy expressions over the
+classifiers and cluster memberships, each with what to do, why, what it costs
+(online, restart, remount) and which measurements to quote. See
+[`actions/SCHEMA.md`](actions/SCHEMA.md).
 
-They are kept in two kinds. A **violation** is true of the configuration, not
-an explanation of today's problem. A **remedy** is one step from evidence in
-the collection. A stronger action can supersede a weaker one (THP stalling the
-host supersedes "THP is on"), so a reply doesn't say the same thing twice.
+They come in three kinds:
+
+- A **violation** is true of the configuration, not an explanation of today's
+  problem.
+- A **remedy** is one step from evidence in the collection.
+- A **rule of thumb** is published advice whose condition this server meets.
+  For example, `innodb_flush_neighbors=0` on flash storage, where flash is
+  established from the evidence (`io.media`), because no capture records the
+  rotational flag. Each one cites its source. The 30 in
+  `actions/20-rules-of-thumb.json` come from the Percona blog and Percona's
+  PMM advisor documentation. A reply presents them as recommendations, never
+  as faults.
+
+Every action carries **labels** from a closed vocabulary (`innodb`,
+`replication`, `storage`, `memory`, `security`, ...), so a list of them can
+be filtered by area. A stronger action can supersede a weaker one, so a reply
+doesn't say the same thing twice. For example, "THP is stalling the host"
+supersedes "THP is on", and "the redo log is undersized" supersedes "the redo
+log holds less than an hour".
 
 Because they don't depend on the precedents, they're reported whatever stage
 #4 decides. `match` and `select` print them, the web interface has a tab for

@@ -67,7 +67,7 @@ func cmdActions(o *options) error {
 				continue
 			}
 		}
-		if len(tags) > 0 && !matchAnyTag(tags, a.Tags) {
+		if len(tags) > 0 && !matchAnyTag(tags, append([]string{a.Kind}, a.Labels...)) {
 			continue
 		}
 		if len(sels) > 0 && !matchAny(sels, a.Name) {
@@ -81,15 +81,24 @@ func cmdActions(o *options) error {
 		return enc.Encode(chosen)
 	}
 	w := tabwriter.NewWriter(os.Stdout, 2, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ACTION\tKIND\tSEVERITY\tTITLE\tCOST")
+	fmt.Fprintln(w, "ACTION\tKIND\tSEVERITY\tLABELS\tTITLE")
 	for _, a := range chosen {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", a.Name, a.Kind, a.Severity, cell(a.Title), cell(a.Cost))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", a.Name, kindLabel(a.Kind), a.Severity,
+			strings.Join(a.Labels, ","), cell(a.Title))
 	}
 	if err := w.Flush(); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "\n%d of %d actions from %s\n", len(chosen), reg.Len(), o.actionFrom)
 	return nil
+}
+
+// kindLabel is how a kind is written for a person.
+func kindLabel(k string) string {
+	if k == action.RuleOfThumb {
+		return "rule of thumb"
+	}
+	return k
 }
 
 func matchAnyTag(want, have []string) bool {
@@ -112,7 +121,10 @@ func printActions(fired []*action.Result) {
 	}
 	fmt.Print("\nobvious actions (true whatever the diagnosis; no precedent needed):\n\n")
 	for i, r := range fired {
-		fmt.Printf("%2d. [%s %s] %s\n", i+1, r.Severity, r.Kind, r.Title)
+		fmt.Printf("%2d. [%s %s] %s\n", i+1, r.Severity, kindLabel(r.Kind), r.Title)
+		if len(r.Labels) > 0 {
+			fmt.Printf("    labels: %s\n", strings.Join(r.Labels, ", "))
+		}
 		fmt.Printf("    do:   %s\n", wrapIndent(r.Do, 70, "          "))
 		fmt.Printf("    why:  %s\n", wrapIndent(r.Why, 70, "          "))
 		if r.Cost != "" {
@@ -120,6 +132,9 @@ func printActions(fired []*action.Result) {
 		}
 		for _, e := range r.Evidence {
 			fmt.Printf("    seen: %s = %s\n", e.Ref, e.Value)
+		}
+		if r.Source != "" {
+			fmt.Printf("    source: %s\n", r.Source)
 		}
 		fmt.Println()
 	}

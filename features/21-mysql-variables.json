@@ -2888,6 +2888,22 @@
         "sep": "tab",
         "key": "wsrep_sync_wait"
       }
+    },
+    {
+      "name": "mysql.var.relay_log_recovery",
+      "type": "bool",
+      "doc": "Whether a replica discards its relay logs after a crash and refetches from the last applied position: what makes a replica crash-safe.",
+      "tags": [
+        "mysql",
+        "variable",
+        "replication"
+      ],
+      "source": {
+        "kind": "kv",
+        "file": "*-variables",
+        "sep": "tab",
+        "key": "relay_log_recovery"
+      }
     }
   ]
 }

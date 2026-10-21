@@ -90,6 +90,7 @@ label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13p
 .badge.sev-low .dot { background: var(--muted); }
 .card.action table.kv th { width: 70px; }
 .note.actions-banner { border-color: var(--serious); }
+.card.action.thumb { border-style: dashed; }
 .hm td.acts { white-space: nowrap; padding: 0 10px; font-size: 12.5px; }
 .note.actions-banner .badge { font-weight: 600; }
 .card.action table.evidence th { width: 260px; font-weight: normal; }

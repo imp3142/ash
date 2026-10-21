@@ -66,11 +66,12 @@ func (b *Brief) Markdown() string {
 
 	if len(b.Actions) > 0 {
 		p("\n## Obvious actions\n\n")
-		p("Each of these is either against a rule applied to every server or the one clear " +
-			"remedy for something the collection shows. They do not depend on the precedents " +
-			"and belong in the reply whatever the diagnosis. A violation is true of the " +
-			"configuration, not an explanation of today's problem; a remedy is tied to evidence " +
-			"in this collection.\n\n")
+		p("Each of these is against a rule applied to every server, the one clear remedy for " +
+			"something the collection shows, or a rule of thumb that fits this server. They do " +
+			"not depend on the precedents and belong in the reply whatever the diagnosis. A " +
+			"violation is true of the configuration, not an explanation of today's problem; a " +
+			"remedy is tied to evidence in this collection; a rule of thumb is a recommendation " +
+			"with a condition and a published source.\n\n")
 		for _, a := range b.Actions {
 			writeAction(&w, a)
 		}
@@ -189,7 +190,14 @@ func writeFinding(w *strings.Builder, f Finding) {
 }
 
 func writeAction(w *strings.Builder, a *action.Result) {
-	fmt.Fprintf(w, "### %s -- %s (%s %s)\n\n", a.Name, a.Title, a.Severity, a.Kind)
+	kind := a.Kind
+	if kind == action.RuleOfThumb {
+		kind = "rule of thumb"
+	}
+	fmt.Fprintf(w, "### %s -- %s (%s %s)\n\n", a.Name, a.Title, a.Severity, kind)
+	if len(a.Labels) > 0 {
+		fmt.Fprintf(w, "- labels: %s\n", strings.Join(a.Labels, ", "))
+	}
 	fmt.Fprintf(w, "- do: %s\n", a.Do)
 	fmt.Fprintf(w, "- why: %s\n", a.Why)
 	if a.Cost != "" {
@@ -197,6 +205,9 @@ func writeAction(w *strings.Builder, a *action.Result) {
 	}
 	for _, e := range a.Evidence {
 		fmt.Fprintf(w, "- measured: %s = %s\n", e.Ref, e.Value)
+	}
+	if a.Source != "" {
+		fmt.Fprintf(w, "- source: %s\n", a.Source)
 	}
 	fmt.Fprintf(w, "\n")
 }
@@ -261,7 +272,9 @@ Ground rules:
    heading, whatever the stage #4 decision -- including when you are declining
    to diagnose. Keep its severity and its cost (a restart, a remount). Do not
    present a violation as the cause of the reported problem unless the
-   evidence links them; do not soften a critical one into a suggestion.
+   evidence links them; do not soften a critical one into a suggestion. Present
+   a rule of thumb as a recommendation: say the condition it rests on and cite
+   its source, and do not call it a fault.
 
 Write the reply in this order, omitting any section you have nothing to put in:
 
