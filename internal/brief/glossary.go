@@ -101,6 +101,11 @@ func glossary(b *Brief, clusters *cluster.Registry, cls *classify.Registry) []Te
 			add(k, true)
 		}
 	}
+	for _, v := range b.Unexpected {
+		for _, k := range append(append([]string{}, v.Rule.If...), v.Rule.Then) {
+			add(k, true)
+		}
+	}
 
 	var out []Term
 	if clusters != nil {

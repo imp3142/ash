@@ -489,3 +489,27 @@ func TestAllScoresInRange(t *testing.T) {
 		inRange(cc.Cluster+" union", cc.Union)
 	}
 }
+
+// Stage #4 reports the history's association rules the new problem breaks,
+// whatever it decides -- and only once the history is large enough for
+// "usually" to mean something.
+func TestUnexpectedTravelsWithTheSelection(t *testing.T) {
+	reg := registry(t, newCluster("c.io", "saturation.storage.severe"))
+	var corpus []*store.RunVector
+	for i := range 24 {
+		d := map[string]float64{"saturation.storage.severe": 0, "cpu.iowait.high": 0}
+		if i%2 == 0 {
+			d["saturation.storage.severe"], d["cpu.iowait.high"] = 0.9, 0.8
+		}
+		corpus = append(corpus, runVec("T"+string(rune('A'+i)), d, ""))
+	}
+	in := input(reg, map[string]float64{"saturation.storage.severe": 0.95, "cpu.iowait.high": 0.02})
+
+	s := selection.Select(reg, in, corpus, selection.Options{})
+	if len(s.Unexpected) != 1 || s.Unexpected[0].Rule.Then != "cpu.iowait.high" {
+		t.Fatalf("storage saturation without its iowait should be reported, got %+v", s.Unexpected)
+	}
+	if s := selection.Select(reg, in, corpus[:10], selection.Options{}); len(s.Unexpected) != 0 {
+		t.Errorf("ten runs are too few to mine rules from, got %+v", s.Unexpected)
+	}
+}

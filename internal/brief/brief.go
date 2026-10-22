@@ -19,6 +19,7 @@ import (
 	"ash/internal/classify"
 	"ash/internal/cluster"
 	"ash/internal/derive"
+	"ash/internal/expect"
 	"ash/internal/explain"
 	"ash/internal/feature"
 	"ash/internal/selection"
@@ -26,15 +27,18 @@ import (
 
 // Brief is the assembled context for one question.
 type Brief struct {
-	Ticket     string    `json:"ticket,omitempty"`
-	Dir        string    `json:"dir"`
-	Question   string    `json:"question,omitempty"`
-	TicketText string    `json:"ticket_text,omitempty"`
-	Facts      []Fact    `json:"facts,omitempty"`
-	Caveats    []string  `json:"caveats,omitempty"`
-	Symptoms   []Finding `json:"symptoms,omitempty"`
-	Standing   []Finding `json:"standing_facts,omitempty"`
-	NearMiss   []Finding `json:"near_misses,omitempty"`
+	Ticket     string   `json:"ticket,omitempty"`
+	Dir        string   `json:"dir"`
+	Question   string   `json:"question,omitempty"`
+	TicketText string   `json:"ticket_text,omitempty"`
+	Facts      []Fact   `json:"facts,omitempty"`
+	Caveats    []string `json:"caveats,omitempty"`
+	// Unexpected are association rules from the history that this problem
+	// breaks: what usually accompanies what it shows, and is missing.
+	Unexpected []expect.Violation `json:"unexpected,omitempty"`
+	Symptoms   []Finding          `json:"symptoms,omitempty"`
+	Standing   []Finding          `json:"standing_facts,omitempty"`
+	NearMiss   []Finding          `json:"near_misses,omitempty"`
 	// Actions are the obvious actions that fired. They do not depend on the
 	// precedents, so they are in the brief whatever stage #4 decided.
 	Actions    []*action.Result   `json:"obvious_actions,omitempty"`
@@ -157,6 +161,7 @@ func Build(in Input) *Brief {
 		// Stage #4 carries the collection-quality caveats forward, so both
 		// sources say the same things and the brief would repeat each one.
 		b.Caveats = dedupe(append(b.Caveats, in.Selection.Caveats...))
+		b.Unexpected = in.Selection.Unexpected
 	}
 	if b.Cutoff == 0 {
 		b.Cutoff = 0.4

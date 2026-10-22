@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"ash/internal/cluster"
+	"ash/internal/expect"
 	"ash/internal/store"
 )
 
@@ -288,6 +289,10 @@ type Selection struct {
 	Decision Decision `json:"decision"`
 	Reasons  []string `json:"reasons,omitempty"`
 	Caveats  []string `json:"caveats,omitempty"`
+	// Unexpected are the history's association rules this problem breaks:
+	// what usually comes with what it shows, and is missing here. They do
+	// not bear on the decision; they travel with it, like the caveats.
+	Unexpected []expect.Violation `json:"unexpected,omitempty"`
 
 	Corpus  Corpus  `json:"corpus"`
 	Options Options `json:"options"`
@@ -421,6 +426,7 @@ func Select(reg *cluster.Registry, in Input, corpus []*store.RunVector, opts Opt
 	}
 	s.Corpus.Tickets = len(groups)
 	s.Caveats = append(s.Caveats, in.QualityCaveats...)
+	s.Unexpected = unexpected(in, groups)
 
 	// Cut-off cascade. Each step that stops the process says why.
 	if len(s.Profile) == 0 {
@@ -802,4 +808,31 @@ func clamp01(f float64) float64 {
 		return 0
 	}
 	return math.Min(1, math.Max(0, f))
+}
+
+// unexpected mines the history's association rules and checks the new
+// problem against them, each capture on its own: a rule is about what holds
+// together within one observation. Too thin a history yields nothing rather
+// than rules that "usually" hold over five runs.
+func unexpected(in Input, groups []*ticketGroup) []expect.Violation {
+	var corpus []*store.RunVector
+	for _, g := range groups {
+		corpus = append(corpus, g.runs...)
+	}
+	rules, err := expect.Mine(corpus, expect.Options{})
+	if err != nil || len(rules) == 0 {
+		return nil
+	}
+	if len(in.Captures) == 0 {
+		return expect.Check(rules, in.Degrees, "", expect.Options{})
+	}
+	var out []expect.Violation
+	for _, c := range in.Captures {
+		out = append(out, expect.Check(rules, c.Degrees, c.Name, expect.Options{})...)
+	}
+	expect.Sort(out)
+	if len(out) > 10 {
+		out = out[:10]
+	}
+	return out
 }

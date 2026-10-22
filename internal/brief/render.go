@@ -64,6 +64,17 @@ func (b *Brief) Markdown() string {
 		writeFinding(&w, f)
 	}
 
+	if len(b.Unexpected) > 0 {
+		p("\n## Expected but missing\n\n")
+		p("In the stored history, what this instance shows almost always came with " +
+			"something it does not show. Either the collection missed it -- instrumentation " +
+			"off, a window too short -- or this problem is not the one those signs usually " +
+			"mean. Not a diagnosis; something the reply should not skate over.\n\n")
+		for _, v := range b.Unexpected {
+			p("- %s\n", v)
+		}
+	}
+
 	if len(b.Actions) > 0 {
 		p("\n## Obvious actions\n\n")
 		p("Each of these is against a rule applied to every server, the one clear remedy for " +

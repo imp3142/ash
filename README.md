@@ -674,6 +674,30 @@ that is not an artefact of the sample. Import more tickets, or write the
 clusters by hand in clusters/*.json
 ```
 
+### Expected but missing
+
+```sh
+./ashx rules -db cases.db            # what the history says usually goes together
+./ashx select -dir /new/capture -db cases.db
+```
+
+Stage #4 also mines association rules from the stored history -- "storage
+saturation comes with high iowait in 95% of 40 runs" -- and reports the ones
+the new problem breaks: it shows the left side, and the consequent is clearly
+absent (degree 0.2 or less; undecided does not count). Either the capture
+missed it, or this is not the problem those signs usually mean. It does not
+change the decision; it travels with it, under "expected but missing" in
+`select` and in the brief the model is given.
+
+Rules have one or two modifiers on the left, from different classifiers than
+the consequent. A pair is only tried from halves that each lean towards the
+consequent without predicting it alone. A confidence threshold alone would be
+noise: over hundreds of modifiers, 90% over five runs happens by coincidence
+thousands of times. So every rule is tested (one-sided binomial against the
+consequent's base rate) and the whole family is held to a 5% false discovery
+rate (Benjamini-Hochberg); on random data it finds nothing. Below 20 stored
+runs it mines nothing at all.
+
 ### Recording how a ticket was solved
 
 A matched precedent is only useful if you can see what it turned out to be:
@@ -1683,6 +1707,7 @@ internal/derive/     series statistics, the accessors, the expression language
 internal/classify/   the classifier model, the ten algorithms, the evaluator
 internal/store/      the SQLite schema and the run/feature/classifier writer
 internal/cluster/    cluster membership; k-medoids and itemset discovery
+internal/expect/     association rules from history; expected-but-missing checks
 internal/selection/  stage #4: fuzzy set selection, coverage, the decision
 internal/action/     obvious actions: evaluation, supersession, validation
 notek/               reference pt-stalk collection used by the tests

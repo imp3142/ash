@@ -29,6 +29,7 @@ import (
 	"ash/internal/classify"
 	"ash/internal/cluster"
 	"ash/internal/derive"
+	"ash/internal/expect"
 	"ash/internal/extract"
 	"ash/internal/feature"
 	"ash/internal/selection"
@@ -246,6 +247,8 @@ func run(args []string) error {
 		return cmdClusters(&o)
 	case "cluster":
 		return cmdCluster(&o)
+	case "rules":
+		return cmdRules(&o)
 	case "eval":
 		return cmdEval(&o)
 	case "explain":
@@ -326,6 +329,7 @@ stage #3, clusters:
                  why each matched cluster was selected: every member, how much
                  it counted, the value its classifier judged and the stretches
                  of the capture in which the condition held
+  ashx rules     -db cases.db [-limit N] [-format json]
   ashx cluster   -db cases.db [-method kmedoids|itemsets|both] [-k N] [-min-runs N] [-min-support F] [-min-members N] [-present F] [-tolerance F] [-save clusters/discovered.json]
   ashx annotate  -ticket ID -summary "..." -resolution "..."
   ashx eval      -db cases.db [-labels labels.json] [-gate hard|soft|compare] [-format json]
@@ -2058,6 +2062,38 @@ func wrapIndent(s string, width int, indent string) string {
 	return strings.Join(lines, "\n"+indent)
 }
 
+// cmdRules lists the association rules the stored history supports: the
+// rules stage #4 checks a new problem against for what is expected but
+// missing.
+func cmdRules(o *options) error {
+	corpus, err := corpusFor(o)
+	if err != nil {
+		return err
+	}
+	rules, err := expect.Mine(corpus, expect.Options{})
+	if err != nil {
+		return err
+	}
+	if o.limit > 0 && len(rules) > o.limit {
+		rules = rules[:o.limit]
+	}
+	if o.format == "json" {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(rules)
+	}
+	w := tabwriter.NewWriter(os.Stdout, 2, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "IF\tTHEN\tCONFIDENCE\tSUPPORT\tLIFT")
+	for _, r := range rules {
+		fmt.Fprintf(w, "%s\t%s\t%.0f%%\t%d\t%.1f\n", strings.Join(r.If, " & "), r.Then, r.Confidence*100, r.Support, r.Lift)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "\n%d rule(s) over %d stored run(s)\n", len(rules), len(corpus))
+	return nil
+}
+
 // cmdCluster proposes clusters from the stored history.
 func cmdCluster(o *options) error {
 	clusters, err := loadClusters(o)
@@ -2429,6 +2465,12 @@ func printSelection(o *options, dir string, s *selection.Selection) error {
 	}
 	for _, c := range s.Caveats {
 		fmt.Printf("  ! %s\n", wrapIndent(c, 72, "    "))
+	}
+	if len(s.Unexpected) > 0 {
+		fmt.Printf("\nexpected but missing (rules the stored history supports, broken here):\n")
+		for _, v := range s.Unexpected {
+			fmt.Printf("  ? %s\n", wrapIndent(v.String(), 72, "    "))
+		}
 	}
 	if s.Decision == selection.Declined {
 		fmt.Println("\nThe analysis above is complete and worth attaching: what is missing is a\n" +
