@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 
 	"ash/internal/action"
@@ -43,7 +44,21 @@ type ticketShape struct {
 	Actions map[string]int `json:"actions,omitempty"`
 	// Captures is how many captures the ticket's profile is the union of.
 	Captures int `json:"captures"`
+	// Traits are the plain facts the list is scanned by (see traits.go),
+	// and Problems its strongest symptom clusters, strongest first.
+	Traits   []string     `json:"traits"`
+	Problems []problemTop `json:"problems"`
 }
+
+// problemTop is one of a ticket's strongest symptom clusters.
+type problemTop struct {
+	Cluster string  `json:"cluster"`
+	Title   string  `json:"title"`
+	Degree  float64 `json:"degree"`
+}
+
+// maxProblems is how many clusters a ticket's row names.
+const maxProblems = 3
 
 type clusterDegree struct {
 	Cluster    string  `json:"cluster"`
@@ -133,9 +148,10 @@ func (s *server) handleTickets(w http.ResponseWriter, r *http.Request) {
 		Cutoff        float64       `json:"cutoff"`
 		MinConfidence float64       `json:"min_confidence"`
 		Clusters      []clusterHead `json:"clusters"`
+		Traits        []trait       `json:"traits"`
 		Tickets       []ticketShape `json:"tickets"`
 	}{DB: db, ClustersFrom: o.clusterFrom, Cutoff: cut, MinConfidence: minConf,
-		Clusters: []clusterHead{}, Tickets: []ticketShape{}}
+		Clusters: []clusterHead{}, Traits: traits, Tickets: []ticketShape{}}
 	for _, c := range clusters.All() {
 		doc.Clusters = append(doc.Clusters, clusterHead{c.Name, c.Title, c.Kind == "context"})
 	}
@@ -145,6 +161,16 @@ func (s *server) handleTickets(w http.ResponseWriter, r *http.Request) {
 			Summary: v.Summary, Resolution: v.Resolution, Runs: perTicket[v.Ticket], Clusters: []clusterDegree{}}
 		if run := byID[v.RunID]; run != nil {
 			t.CollectedAt, t.MySQLVersion, t.ImportedAt = run.CollectedAt, run.MySQLVersion, run.ImportedAt
+		}
+		// The latest run may be a log that knows neither the host nor the
+		// version; another attachment of the ticket usually does.
+		for _, c := range group {
+			if t.Hostname == "" && c.Hostname != "" {
+				t.Hostname = c.Hostname
+			}
+			if run := byID[c.RunID]; run != nil && t.MySQLVersion == "" && run.MySQLVersion != "" {
+				t.MySQLVersion = run.MySQLVersion
+			}
 		}
 		for _, c := range group {
 			if run := byID[c.RunID]; run != nil && current != "" && run.PackID != current {
@@ -169,6 +195,15 @@ func (s *server) handleTickets(w http.ResponseWriter, r *http.Request) {
 				t.Clusters = append(t.Clusters, clusterDegree{m.Cluster, m.Degree, m.Confidence})
 			}
 		}
+		var degrees []map[string]float64
+		for _, c := range group {
+			degrees = append(degrees, c.Degrees)
+		}
+		t.Traits = traitsOf(degrees)
+		if t.Traits == nil {
+			t.Traits = []string{}
+		}
+		t.Problems = topProblems(ms, cut, minConf)
 		doc.Tickets = append(doc.Tickets, t)
 	}
 	writeJSON(w, http.StatusOK, doc)
@@ -354,4 +389,22 @@ func ticketActions(st *store.Store, vecs []*store.RunVector) ([]*action.Result, 
 	}
 	action.Sort(out)
 	return out, recorded, nil
+}
+
+// topProblems are a ticket's strongest symptom clusters above the cut-off:
+// what went wrong, as opposed to the standing facts about the server.
+func topProblems(ms []cluster.Membership, cut, minConf float64) []problemTop {
+	out := []problemTop{}
+	sorted := append([]cluster.Membership(nil), ms...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Degree > sorted[j].Degree })
+	for _, m := range sorted {
+		if len(out) == maxProblems {
+			break
+		}
+		if m.Context || m.Degree < cut || m.Confidence < minConf {
+			continue
+		}
+		out = append(out, problemTop{Cluster: m.Cluster, Title: m.Title, Degree: m.Degree})
+	}
+	return out
 }

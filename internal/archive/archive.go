@@ -324,7 +324,7 @@ func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int,
 	for _, d := range dirs {
 		name := sub(d)
 		if !extract.IsPMMDump(d) {
-			out = append(out, Capture{Kind: "pt-stalk", Dir: d, Source: source, Name: name, Ticket: ticket})
+			out = append(out, Capture{Kind: "pt-stalk", Dir: d, Source: source, Name: name, Ticket: ticketOr(ticket, TicketFromName(d))})
 			continue
 		}
 		services, err := extract.PMMServices(d)
@@ -339,11 +339,13 @@ func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int,
 			if len(services) > 1 {
 				n = name + "/" + sv.Name
 			}
-			out = append(out, Capture{Kind: "pmm-dump", Dir: d, Source: source, Name: n, Ticket: ticket, Service: sv.Name})
+			out = append(out, Capture{Kind: "pmm-dump", Dir: d, Source: source, Name: n, Ticket: ticketOr(ticket, TicketFromName(d)), Service: sv.Name})
 		}
 	}
 	for _, l := range logs {
-		out = append(out, Capture{Kind: l.Kind, Dir: l.Path, Source: source, Name: sub(l.Path), Ticket: ticket})
+		// A loose log in a ticket folder names its ticket the way the
+		// archives beside it do: CS0061688_mysqld.log is CS0061688's.
+		out = append(out, Capture{Kind: l.Kind, Dir: l.Path, Source: source, Name: sub(l.Path), Ticket: ticketOr(ticket, TicketFromName(l.Path))})
 	}
 	// An archive in the pile that cannot be read -- truncated, unsafe, or
 	// holding nothing ASH knows -- does not sink the ones that can; it is

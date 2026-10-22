@@ -1278,19 +1278,22 @@ function lastDir(inputs) {
   return /\.(err|log|gz|tgz|tar|zip|bz2|txt)$/i.test(last) ? last.replace(/\/[^/]*$/, '') || '/' : last;
 }
 
-async function browse(path) {
+// browse lists a folder to pick attachments from. Without a target it feeds
+// the Analyse page; with one (the Tickets page's add form) it only adds the
+// picked path to that target's list.
+async function browse(path, target) {
   let doc;
   try {
     doc = await api('/api/browse?path=' + encodeURIComponent(path));
   } catch (e) {
-    if (path !== '.') return browse('.');
+    if (path !== '.') return browse('.', target);
     dialog('Browse', el('div', { class: 'note err' }, e.message));
     return;
   }
   // Analyse replaces the inputs with this one and runs; Add appends it, so a
   // ticket's attachments can be gathered from several places.
   const use = (p) => { state.dir = p; $('#dialog').close(); go('analyse'); analyse(false); };
-  const add = (p) => {
+  const add = target ? (p) => { target(p); $('#dialog').close(); render(); } : (p) => {
     const lines = state.dir.split('\n').map((x) => x.trim()).filter(Boolean);
     if (!lines.includes(p)) lines.push(p);
     state.dir = lines.join('\n');
@@ -1298,23 +1301,23 @@ async function browse(path) {
   };
   const actions = (full) => [
     el('button', { onclick: (e) => { e.stopPropagation(); add(full); } }, 'Add'),
-    el('button', { onclick: (e) => { e.stopPropagation(); use(full); } }, 'Analyse')];
+    !target && el('button', { onclick: (e) => { e.stopPropagation(); use(full); } }, 'Analyse')];
   const join = (name) => doc.path.replace(/\/$/, '') + '/' + name;
   const body = el('div', { class: 'browse' },
     el('div', { class: 'row', style: 'margin-bottom:8px;align-items:center' },
-      el('button', { onclick: () => add(doc.path) }, 'Add this folder'),
-      el('button', { class: doc.collection ? 'primary' : '', onclick: () => use(doc.path) }, 'Analyse this folder'),
+      el('button', { class: target ? 'primary' : '', onclick: () => add(doc.path) }, 'Add this folder'),
+      !target && el('button', { class: doc.collection ? 'primary' : '', onclick: () => use(doc.path) }, 'Analyse this folder'),
       doc.collection ? el('span', { class: 'dim' }, 'an attachment itself')
         : el('span', { class: 'muted' }, 'attachments below it are found too')),
-    doc.parent !== doc.path && el('a', { onclick: () => browse(doc.parent) }, el('span', { class: 'mono' }, '..')),
-    doc.dirs.map((d) => el('a', { onclick: () => browse(join(d.name)) }, el('span', { class: 'mono' }, d.name + '/'),
+    doc.parent !== doc.path && el('a', { onclick: () => browse(doc.parent, target) }, el('span', { class: 'mono' }, '..')),
+    doc.dirs.map((d) => el('a', { onclick: () => browse(join(d.name), target) }, el('span', { class: 'mono' }, d.name + '/'),
       d.collection && el('span', { class: 'tag' }, KIND_LABEL[d.kind] || 'collection'),
       d.collection && actions(join(d.name)))),
     (doc.archives || []).map((name) => el('a', { onclick: () => add(join(name)) }, el('span', { class: 'mono' }, name),
       el('span', { class: 'tag' }, 'archive'), actions(join(name)))),
     (doc.logs || []).map((name) => el('a', { onclick: () => add(join(name)) }, el('span', { class: 'mono' }, name),
-      el('span', { class: 'tag' }, 'error log'), actions(join(name)))),
-    !doc.dirs.length && !(doc.archives || []).length && !(doc.logs || []).length && el('p', { class: 'muted' }, 'No folders, archives or error logs.'));
+      el('span', { class: 'tag' }, 'log'), actions(join(name)))),
+    !doc.dirs.length && !(doc.archives || []).length && !(doc.logs || []).length && el('p', { class: 'muted' }, 'No folders, archives or logs.'));
   dialog(doc.path, body);
 }
 
@@ -1362,44 +1365,167 @@ const heat = (d, inProfile) => (d > 0
   ? `background:color-mix(in oklab, var(${inProfile ? '--series' : '--muted'}) ${Math.round(12 + d * 88)}%, var(--surface-2))`
   : '');
 
+// The Tickets page lists the history by what each ticket is -- its traits:
+// PXC, replica, IO-bound, slow storage... -- with counts that filter the
+// list, and its strongest problems. The cluster matrix (every ticket against
+// every cluster) is still there, behind a switch: with hundreds of tickets
+// and clusters it is for looking up one column, not for reading.
 function viewTickets(r) {
-  const root = el('div'), h = state.hist, o = state.shapes, meta = state.meta || { dbs: [] };
+  const root = el('div'), h = state.hist, meta = state.meta || { dbs: [] };
   const url = '/api/tickets?' + histQuery();
   if (h.key !== url) load('hist', url);
   const reload = () => { state.hist.key = ''; state.ticket.key = ''; render(); };
+  const tv = state.tv || (state.tv = { q: '', traits: new Set(), sort: 'collected', desc: true, matrix: false, add: false });
 
   root.append(el('form', { class: 'inputs', onsubmit: (e) => { e.preventDefault(); reload(); } },
     el('label', {}, 'History database',
       el('input', { value: state.db, list: 'dbs', spellcheck: 'false', onchange: (e) => { state.db = e.target.value; render(); } }),
       el('datalist', { id: 'dbs' }, meta.dbs.map((d) => el('option', { value: d })))),
-    el('label', { title: 'Membership a cluster needs to count towards a shape' }, 'Cut-off %',
-      el('input', { type: 'number', min: 5, max: 100, step: 5, value: Math.round(o.cutoff * 100), style: 'width:76px',
-        onchange: (e) => { o.cutoff = Math.min(1, Math.max(0.05, (+e.target.value || 40) / 100)); render(); } })),
-    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: o.all,
-      onchange: (e) => { o.all = e.target.checked; render(); } }), 'Clusters below the cut-off'),
-    state.an && el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: o.compare,
-      onchange: (e) => { o.compare = e.target.checked; render(); } }), 'Compare with ', el('span', { class: 'mono' }, state.an.dir)),
-    el('button', {}, 'Reload')));
+    el('button', {}, 'Reload'),
+    el('button', { type: 'button', class: tv.add ? '' : 'primary', onclick: () => { tv.add = !tv.add; render(); } },
+      tv.add ? 'Close' : '+ Add a ticket')));
+  if (tv.add) root.append(addTicketForm(reload));
 
-  if (h.error) { root.append(el('div', { class: 'note err' }, h.error)); return root; }
+  if (r.a) {
+    root.append(el('p', {}, el('a', { href: '#/tickets' }, '← all tickets')), ticketShape(r.a));
+    return root;
+  }
+  if (h.error) {
+    root.append(el('div', { class: 'note err' }, h.error,
+      /does not exist/.test(h.error) ? ' — add a ticket to create it.' : ''));
+    return root;
+  }
   if (!h.doc) { root.append(el('div', { class: 'note' }, el('span', { class: 'spinner' }), 'reading the stored tickets…')); return root; }
   const doc = h.doc;
   if (!doc.tickets.length) {
-    root.append(el('div', { class: 'empty' }, el('p', {}, `No tickets are stored in ${doc.db}.`),
-      el('p', {}, 'Add one with ', el('code', {}, 'ashx store -dir <capture> -ticket <id> -db ' + doc.db), '.')));
+    root.append(el('div', { class: 'empty' }, el('p', {}, `No tickets are stored in ${doc.db} yet.`),
+      el('p', {}, 'Add one with ', el('strong', {}, '+ Add a ticket'), ' above, or ', el('code', {}, 'ashx store -ticket <id> <attachments> -db ' + doc.db), '.')));
     return root;
   }
 
-  root.append(heatmap(doc, r.a));
-  if (r.a) {
-    root.append(ticketShape(r.a));
-  } else {
-    const resolved = doc.tickets.filter((t) => t.resolution).length;
-    root.append(el('p', { class: 'dim', style: 'margin-top:14px' },
-      `${doc.tickets.length} ticket(s), ${resolved} with a recorded resolution. Each row is a ticket’s position in cluster space — ` +
-      'what stage #4 compares a new problem against. Pick a ticket for the evidence behind its shape.'));
+  const traitOf = new Map(doc.traits.map((t) => [t.key, t]));
+  const q = tv.q.trim().toLowerCase();
+  const shown = doc.tickets.filter((t) => [...tv.traits].every((k) => t.traits.includes(k)) &&
+    (!q || [t.ticket, t.hostname, t.summary, t.resolution, t.mysql_version, ...t.problems.map((p) => p.title)]
+      .some((x) => (x || '').toLowerCase().includes(q))));
+
+  root.append(traitBar(doc, tv, traitOf));
+  root.append(el('div', { class: 'row', style: 'margin:12px 0 6px;align-items:center' },
+    el('input', { type: 'search', placeholder: 'Search ticket, host, problem, resolution…', value: tv.q, style: 'flex:1 1 320px',
+      oninput: (e) => { tv.q = e.target.value; refocus(e.target, render); } }),
+    el('span', { class: 'muted' }, `${shown.length} of ${doc.tickets.length} ticket(s), ` +
+      `${doc.tickets.filter((t) => t.resolution).length} with a resolution`),
+    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: tv.matrix,
+      onchange: (e) => { tv.matrix = e.target.checked; render(); } }), 'Cluster matrix')));
+  root.append(ticketTable(shown, tv, traitOf));
+  if (tv.matrix) {
+    root.append(el('h2', {}, 'Cluster matrix'), heatmap({ ...doc, tickets: shown }, null));
   }
   return root;
+}
+
+const TRAIT_GROUPS = [['product', 'Product'], ['topology', 'Topology'], ['bottleneck', 'Bottleneck'],
+  ['storage', 'Storage'], ['queries', 'Queries'], ['state', 'State']];
+
+// traitBar counts each trait over the history; a click filters the list to
+// the tickets that have it (several: all of them).
+function traitBar(doc, tv, traitOf) {
+  const count = new Map();
+  for (const t of doc.tickets) for (const k of t.traits) count.set(k, (count.get(k) || 0) + 1);
+  return el('div', { class: 'trait-bar' }, TRAIT_GROUPS.map(([g, label]) => {
+    const ts = doc.traits.filter((t) => t.group === g && count.get(t.key));
+    if (!ts.length) return null;
+    return el('div', { class: 'trait-group' }, el('span', { class: 'k' }, label),
+      ts.map((t) => el('button', { type: 'button', class: 'trait' + (tv.traits.has(t.key) ? ' on' : ''), title: t.doc,
+        onclick: () => { if (tv.traits.has(t.key)) tv.traits.delete(t.key); else tv.traits.add(t.key); render(); } },
+      t.label, el('span', { class: 'count' }, count.get(t.key)))));
+  }), tv.traits.size ? el('button', { type: 'button', class: 'link', onclick: () => { tv.traits.clear(); render(); } }, 'clear filter') : null);
+}
+
+// ticketTable is the history, one line per ticket, sortable by its headers.
+function ticketTable(list, tv, traitOf) {
+  const keyOf = {
+    ticket: (t) => t.ticket,
+    collected: (t) => t.collected_at || '',
+    version: (t) => t.mysql_version || '',
+    problem: (t) => (t.problems[0] || {}).degree || 0,
+    resolved: (t) => (t.resolution ? 1 : 0),
+  };
+  const rows = [...list].sort((a, b) => {
+    const x = keyOf[tv.sort](a), y = keyOf[tv.sort](b);
+    return (x < y ? -1 : x > y ? 1 : 0) * (tv.desc ? -1 : 1);
+  });
+  const head = (key, label) => el('th', { class: 'click', onclick: () => {
+    if (tv.sort === key) tv.desc = !tv.desc; else { tv.sort = key; tv.desc = key !== 'ticket'; }
+    render();
+  } }, label, tv.sort === key ? (tv.desc ? ' ↓' : ' ↑') : '');
+  const urgent = (t) => (t.actions ? (t.actions.critical || 0) + (t.actions.high || 0) : 0);
+  return el('table', { class: 'tickets' },
+    el('thead', {}, el('tr', {}, head('ticket', 'Ticket'), head('collected', 'Collected'), head('version', 'MySQL'),
+      el('th', {}, 'Traits'), head('problem', 'Strongest problems'), head('resolved', 'Resolved'))),
+    el('tbody', {}, rows.map((t) => el('tr', { class: 'click', onclick: () => go('tickets', t.ticket) },
+      el('td', { class: 'name' }, t.ticket, el('small', {}, [t.hostname, t.captures > 1 ? `${t.captures} attachments` : '']
+        .filter(Boolean).join(' · '))),
+      el('td', { class: 'num' }, (t.collected_at || '').slice(0, 10)),
+      el('td', { class: 'mono' }, (t.mysql_version || '').split('-')[0]),
+      el('td', {}, t.traits.map((k) => traitOf.get(k)).filter(Boolean).map((x) =>
+        el('span', { class: 'tag trait-' + x.group, title: x.doc }, x.label))),
+      el('td', {}, t.problems.length ? t.problems.map((p) => el('div', {}, p.title, el('span', { class: 'muted' }, ' ' + pct(p.degree))))
+        : el('span', { class: 'muted' }, 'nothing above the cut-off'),
+      urgent(t) ? el('div', { class: 'dim' }, `${urgent(t)} urgent obvious action(s)`) : null),
+      el('td', {}, t.resolution ? el('span', { title: t.resolution }, '✓') : el('span', { class: 'muted' }, '—'))))));
+}
+
+// addTicketForm stores a ticket's attachments in the history, as `ashx
+// store` does, with an optional summary and resolution.
+function addTicketForm(done) {
+  const f = state.addf || (state.addf = { ticket: '', inputs: '', summary: '', resolution: '', replace: false, busy: null, result: null, error: null });
+  const addPath = (p) => {
+    const lines = f.inputs.split('\n').map((x) => x.trim()).filter(Boolean);
+    if (!lines.includes(p)) lines.push(p);
+    f.inputs = lines.join('\n');
+  };
+  const submit = async (e) => {
+    e.preventDefault();
+    if (f.busy || !f.inputs.trim()) return;
+    f.busy = { since: Date.now() }; f.result = null; f.error = null; render();
+    const tick = setInterval(() => { const t = $('#store-elapsed'); if (t) t.textContent = Math.round((Date.now() - f.busy.since) / 1000) + ' s'; }, 500);
+    try {
+      f.result = await api('/api/store', { db: state.db, ticket: f.ticket, inputs: f.inputs, summary: f.summary,
+        resolution: f.resolution, replace: f.replace });
+      if (f.result.runs.some((r) => r.status === 'stored' || r.status === 'replaced')) { f.inputs = ''; f.summary = ''; f.resolution = ''; }
+    } catch (err) { f.error = err.message; }
+    clearInterval(tick); f.busy = null; done();
+  };
+  const res = f.result;
+  return el('form', { class: 'card add-ticket', onsubmit: submit },
+    el('h4', {}, 'Add a ticket to the history'),
+    el('p', { class: 'dim' }, 'Every attachment is analysed and stored as part of the ticket, the same as ',
+      el('code', {}, 'ashx store'), '. A ticket folder or archive is searched for its attachments; copies in an "all attachments" bundle are read once.'),
+    el('div', { class: 'inputs' },
+      el('label', {}, 'Ticket', el('input', { value: f.ticket, placeholder: 'from the file names, e.g. CS0042687', spellcheck: 'false',
+        style: 'width:260px', oninput: (e) => { f.ticket = e.target.value; } })),
+      el('label', { class: 'grow' }, 'Attachments — one per line',
+        el('textarea', { rows: Math.min(6, Math.max(2, f.inputs.split('\n').length)), spellcheck: 'false',
+          placeholder: '/path/to/ticket-folder\n/path/to/pt-stalk.tar.gz', oninput: (e) => { f.inputs = e.target.value; } }, f.inputs)),
+      el('button', { type: 'button', onclick: () => browse(lastDir(f.inputs) || '.', addPath) }, 'Browse…')),
+    el('div', { class: 'inputs', style: 'margin-top:8px' },
+      el('label', { class: 'grow' }, 'Summary (optional)', el('input', { value: f.summary, oninput: (e) => { f.summary = e.target.value; } })),
+      el('label', { class: 'grow' }, 'Resolution (optional) — what fixed it; makes the ticket a precedent with an answer',
+        el('input', { value: f.resolution, oninput: (e) => { f.resolution = e.target.value; } }))),
+    el('div', { class: 'row', style: 'margin-top:10px;align-items:center' },
+      el('button', { class: 'primary', disabled: !!f.busy }, 'Store in the history'),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: f.replace, onchange: (e) => { f.replace = e.target.checked; } }),
+        'Store again what is already there'),
+      f.busy ? [el('span', { class: 'spinner' }), 'analysing and storing… ', el('span', { id: 'store-elapsed', class: 'muted' })] : null),
+    f.error ? el('div', { class: 'note err' }, f.error) : null,
+    res ? el('div', { class: 'note' },
+      el('div', {}, `${res.runs.filter((r) => r.status === 'stored' || r.status === 'replaced').length} attachment(s) stored in `,
+        el('span', { class: 'mono' }, res.db), res.tickets.length ? [' under ', res.tickets.map((t, i) => [i ? ', ' : '', el('a', { href: '#/tickets/' + encodeURIComponent(t) }, t)])] : ''),
+      el('table', { class: 'kv' }, el('tbody', {}, res.runs.map((r) => el('tr', {},
+        el('th', {}, el('span', { class: 'mono' }, r.attachment)),
+        el('td', {}, r.ticket, ' · ', r.kind, ' · ', r.error ? el('span', { class: 'err-text' }, 'failed: ' + r.error) : r.status))))),
+      (res.notes || []).map((n) => el('div', { class: 'dim' }, n))) : null);
 }
 
 function heatmap(doc, selected) {

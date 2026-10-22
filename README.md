@@ -1428,19 +1428,38 @@ model's refusal, or an error. When stage #4 declined, no model is called unless
 only when the request needs them: pasting the ticket text and leaving tools off
 needs none.
 
-**Tickets** shows the shape of every stored ticket: its position in cluster
-space, which is what stage #4 compares a new problem against. A heat map has
-one row per ticket and one column per cluster that some ticket reaches,
-symptoms and standing facts apart. A cell is blue in proportion to the
-membership when it is at or above the cut-off, and grey below it. Each row
-ends with the shape (`single_cluster`, `multi_cluster`, `diffuse` or `none`,
-as in stage #4). When a collection has been analysed, *Compare with* adds it as
-the top row, with each ticket's stage #4 relevance to it. Picking a ticket
-shows its metadata, summary and resolution, and its cluster memberships with
-the member scores behind them, as `ashx show` does. As there, memberships are
-recomputed from the stored vector with the cluster packs loaded now, and a
-ticket stored with older packs is marked *stale*. Only the latest run of each
-ticket is shown.
+**Tickets** lists the history by what each ticket is. Every ticket gets
+plain *traits*, read off the classifier verdicts it stored (a degree of 0.5 or
+more; `cmd/ashx/traits.go`):
+
+| group | traits |
+|---|---|
+| product | PXC, Percona Server, MySQL, MariaDB |
+| topology | replica, replica behind, large / small instance |
+| bottleneck | CPU-, IO-, memory-, lock-, connection-bound, not saturated |
+| storage | slow storage, fast storage, network storage |
+| queries | slow queries, query pile-up |
+| state | healthy, incident, thin data |
+
+Above the list, each trait shows how many tickets have it; clicking one
+filters the list to those tickets, several to the tickets with all of them,
+and a search box matches the ticket, host, problems and resolution. A row
+gives the ticket and host, when it was collected, the MySQL version, its
+traits, its strongest problems (symptom clusters above the cut-off) and
+whether a resolution is recorded; the headers sort. The *Cluster matrix*
+switch adds the heat map of every listed ticket against every cluster.
+
+Picking a ticket shows its metadata, summary and resolution, and its cluster
+memberships with the member scores behind them, as `ashx show` does.
+Memberships are recomputed from the stored vector with the cluster packs
+loaded now, and a ticket stored with older packs is marked *stale*.
+
+**+ Add a ticket** stores a ticket from the page, as `ashx store` does: a
+ticket ID (or none, to take it from the file names), the attachments one per
+line or picked with *Browse…* -- a ticket folder or archive is searched --
+and optionally a summary and the resolution, which make the ticket a
+precedent with an answer. It is offered only when the interface is on
+loopback.
 
 **Rule catalogue** is `list`, `classifiers`, `clusters` and `describe` with the
 cross-references followed: which classifiers read a feature, which features and

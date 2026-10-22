@@ -295,3 +295,21 @@ svg.timeline .span.pmm-dump { fill: var(--muted); }
 .in-short .line { margin-top: 4px; }
 .in-short .line > .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
 .in-short .who { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+
+/* Tickets: traits to scan and filter by, one line per ticket. */
+.trait-bar { display: flex; flex-direction: column; gap: 6px; margin: 14px 0 4px; }
+.trait-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.trait-group > .k { width: 92px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+button.trait { border-radius: 14px; padding: 2px 10px; font-size: 13px; background: var(--surface); }
+button.trait .count { color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+button.trait.on { background: var(--series); border-color: var(--series); color: #fff; }
+button.trait.on .count { color: #fff; }
+table.tickets th.click { cursor: pointer; user-select: none; }
+table.tickets td { font-size: 14px; }
+table.tickets td .tag { margin-bottom: 2px; }
+.tag.trait-product { font-weight: 600; color: var(--text); }
+.tag.trait-bottleneck { border-color: var(--series); color: var(--text); }
+.tag.trait-state { border-style: dashed; }
+.card.add-ticket { margin: 12px 0; }
+.err-text { color: var(--critical); }
+.trait-bar > button.link { align-self: flex-start; font-size: 13px; }
