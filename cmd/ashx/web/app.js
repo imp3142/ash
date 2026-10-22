@@ -1409,6 +1409,8 @@ function viewTickets(r) {
     (!q || [t.ticket, t.hostname, t.summary, t.resolution, t.mysql_version, ...t.problems.map((p) => p.title)]
       .some((x) => (x || '').toLowerCase().includes(q))));
 
+  // Shown for a while: the list reloads after a removal and repaints.
+  if (tv.removed && Date.now() - tv.removed.at < 15000) root.append(el('div', { class: 'note' }, tv.removed.text));
   root.append(traitBar(doc, tv, traitOf));
   root.append(el('div', { class: 'row', style: 'margin:12px 0 6px;align-items:center' },
     el('input', { type: 'search', placeholder: 'Search ticket, host, problem, resolution…', value: tv.q, style: 'flex:1 1 320px',
@@ -1462,7 +1464,7 @@ function ticketTable(list, tv, traitOf) {
   const urgent = (t) => (t.actions ? (t.actions.critical || 0) + (t.actions.high || 0) : 0);
   return el('table', { class: 'tickets' },
     el('thead', {}, el('tr', {}, head('ticket', 'Ticket'), head('collected', 'Collected'), head('version', 'MySQL'),
-      el('th', {}, 'Traits'), head('problem', 'Strongest problems'), head('resolved', 'Resolved'))),
+      el('th', {}, 'Traits'), head('problem', 'Strongest problems'), head('resolved', 'Resolved'), el('th', {}, ''))),
     el('tbody', {}, rows.map((t) => el('tr', { class: 'click', onclick: () => go('tickets', t.ticket) },
       el('td', { class: 'name' }, t.ticket, el('small', {}, [t.hostname, t.captures > 1 ? `${t.captures} attachments` : '']
         .filter(Boolean).join(' · '))),
@@ -1473,7 +1475,30 @@ function ticketTable(list, tv, traitOf) {
       el('td', {}, t.problems.length ? t.problems.map((p) => el('div', {}, p.title, el('span', { class: 'muted' }, ' ' + pct(p.degree))))
         : el('span', { class: 'muted' }, 'nothing above the cut-off'),
       urgent(t) ? el('div', { class: 'dim' }, `${urgent(t)} urgent obvious action(s)`) : null),
-      el('td', {}, t.resolution ? el('span', { title: t.resolution }, '✓') : el('span', { class: 'muted' }, '—'))))));
+      el('td', {}, t.resolution ? el('span', { title: t.resolution }, '✓') : el('span', { class: 'muted' }, '—')),
+      el('td', {}, el('button', { type: 'button', class: 'link muted', title: 'Remove this ticket from the history',
+        onclick: (e) => { e.stopPropagation(); removeTicket(t.ticket, t.runs || t.captures); } }, 'Remove…'))))));
+}
+
+// removeTicket deletes a ticket from the history after asking: its stored
+// attachments and all they hold, its drafted replies, its summary and
+// resolution. Nothing can bring it back but storing it again.
+async function removeTicket(ticket, runs) {
+  const what = `Remove ${ticket} from the history?\n\n` +
+    `This deletes its ${runs || 'stored'} stored run(s) and everything they hold, the replies drafted for it, ` +
+    'and its summary and resolution. It cannot be undone: to get it back, store its attachments again.';
+  if (!window.confirm(what)) return;
+  try {
+    const r = await api('/api/ticket/delete', { db: state.db, ticket });
+    state.tv = state.tv || {};
+    state.tv.removed = { at: Date.now(), text: `${ticket} removed: ${r.removed.runs} run(s), ${r.removed.replies} reply(ies)` +
+      (r.removed.note ? ', its summary and resolution' : '') + '.' };
+  } catch (e) {
+    window.alert(`Removing ${ticket} failed: ${e.message}`);
+    return;
+  }
+  state.hist.key = ''; state.ticket.key = '';
+  if (route().page === 'tickets' && route().a) go('tickets'); else render();
 }
 
 // addTicketForm stores a ticket's attachments in the history, as `ashx
@@ -1646,7 +1671,10 @@ function ticketShape(name) {
   const runs = (state.hist.doc?.tickets.find((x) => x.ticket === run.Ticket) || {}).runs || 1;
 
   return el('div', { class: 'ticket-shape' },
-    el('h2', {}, el('span', { class: 'mono' }, run.Ticket), run.Hostname && el('span', { class: 'dim' }, '  ' + run.Hostname)),
+    el('h2', { class: 'row', style: 'align-items:baseline' }, el('span', { class: 'mono' }, run.Ticket),
+      run.Hostname && el('span', { class: 'dim' }, '  ' + run.Hostname),
+      el('button', { type: 'button', style: 'margin-left:auto', title: 'Remove this ticket from the history',
+        onclick: () => removeTicket(run.Ticket, runs) }, 'Remove from history…')),
     el('p', {}, el('strong', {}, d.shape.replace(/_/g, ' ')), el('span', { class: 'dim' }, ' — ' + SHAPES[d.shape])),
     d.packs_stale && el('div', { class: 'note err' }, 'Stored with rule packs that are no longer the newest: its classifier verdicts may not be comparable. Re-store it to compare like with like.'),
     kvTable([['MySQL', run.MySQLVersion], ['Collected', run.CollectedAt], ['Imported', run.ImportedAt],

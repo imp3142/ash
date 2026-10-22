@@ -1563,3 +1563,49 @@ func (s *Store) loadAttachments(byID map[int64]*RunVector) error {
 	}
 	return rows.Err()
 }
+
+// Forgotten is what DeleteTicket removed.
+type Forgotten struct {
+	Runs    int  `json:"runs"`
+	Replies int  `json:"replies"`
+	Note    bool `json:"note"`
+}
+
+// DeleteTicket removes a ticket from the history: its runs, with everything
+// stored for them (features, verdicts, evidence, actions, attachments), the
+// replies drafted for it, and its summary and resolution. It is one
+// transaction: a ticket is either there whole or gone.
+func (s *Store) DeleteTicket(ticket string) (Forgotten, error) {
+	var f Forgotten
+	if ticket == "" {
+		return f, errors.New("no ticket")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return f, err
+	}
+	defer tx.Rollback()
+	count := func(q string) (int, error) {
+		res, err := tx.Exec(q, ticket)
+		if err != nil {
+			return 0, err
+		}
+		n, err := res.RowsAffected()
+		return int(n), err
+	}
+	if f.Runs, err = count(`DELETE FROM run WHERE ticket=?`); err != nil {
+		return f, err
+	}
+	if f.Replies, err = count(`DELETE FROM reply WHERE ticket=?`); err != nil {
+		return f, err
+	}
+	n, err := count(`DELETE FROM ticket WHERE ticket=?`)
+	if err != nil {
+		return f, err
+	}
+	f.Note = n > 0
+	if f.Runs == 0 && f.Replies == 0 && !f.Note {
+		return f, fmt.Errorf("no ticket %q in the history", ticket)
+	}
+	return f, tx.Commit()
+}

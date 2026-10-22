@@ -135,3 +135,40 @@ func (s *server) handleStore(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+// handleDeleteTicket removes a ticket from the history: its runs and all
+// they stored, its replies, its summary and resolution. The page asks for
+// confirmation first; this is the one thing on it that cannot be undone
+// short of storing the ticket again.
+func (s *server) handleDeleteTicket(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		DB     string `json:"db"`
+		Ticket string `json:"ticket"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if s.public {
+		writeError(w, http.StatusForbidden, fmt.Errorf("removing tickets is offered only on loopback: it writes the history"))
+		return
+	}
+	if strings.TrimSpace(req.Ticket) == "" {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("name the ticket to remove"))
+		return
+	}
+	storing.Lock()
+	defer storing.Unlock()
+	st, db, err := s.openHistory(req.DB)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	defer st.Close()
+	f, err := st.DeleteTicket(req.Ticket)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"db": db, "ticket": req.Ticket, "removed": f})
+}

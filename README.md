@@ -1461,6 +1461,12 @@ and optionally a summary and the resolution, which make the ticket a
 precedent with an answer. It is offered only when the interface is on
 loopback.
 
+*Remove…* on a row, or *Remove from history…* on a ticket's page, deletes the
+ticket after asking: its stored runs and everything they hold, the replies
+drafted for it, and its summary and resolution, in one transaction. It
+cannot be undone short of storing the ticket again, and it too is offered
+only on loopback.
+
 **Rule catalogue** is `list`, `classifiers`, `clusters` and `describe` with the
 cross-references followed: which classifiers read a feature, which features and
 classifiers a classifier reads, which clusters name it.

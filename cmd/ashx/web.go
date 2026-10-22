@@ -115,6 +115,7 @@ func cmdServe(o *options) error {
 	mux.HandleFunc("GET /api/mcp/auth", s.handleMCPAuth)
 	mux.HandleFunc("POST /api/mcp/login", s.handleMCPLogin)
 	mux.HandleFunc("POST /api/store", s.handleStore)
+	mux.HandleFunc("POST /api/ticket/delete", s.handleDeleteTicket)
 	mux.Handle("/mcp", s.mcpHandler())
 	mux.Handle("/", http.FileServerFS(static))
 
