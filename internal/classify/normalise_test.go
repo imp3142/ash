@@ -28,6 +28,8 @@ var absoluteOnPurpose = map[string]string{
 	"locking.pileup_width":     "waiters behind one lock are stalled whatever the host size",
 	"innodb.log_buffer_pressure": "every log wait is a transaction stalled on a full log buffer; the healthy rate is " +
 		"zero on any host",
+	"residual.concurrency": "classified in robust sigmas of its own residual against throughput, which is " +
+		"scale-free; the raw count is only what is regressed",
 }
 
 func TestSizeDependentCountsAreNormalised(t *testing.T) {

@@ -1,0 +1,100 @@
+{
+  "pack": "residual",
+  "description": "Shapes read from what the workload does not explain. Each one requires a residual classifier -- a resource above, or drifting away from, the line its drivers predict within the capture -- and is supported by the symptom that makes it matter.",
+  "clusters": [
+    {
+      "name": "cluster.slower_not_busier",
+      "title": "Queries got slower, not more numerous",
+      "doc": "Running threads rose further than query throughput accounts for. By Little's law the excess is time per query: something made statements slower -- a lock, a stall, a saturated device -- rather than the application sending more of them. The question for the reply is what they waited on, not where the extra load came from.",
+      "tags": [
+        "residual",
+        "concurrency",
+        "saturation"
+      ],
+      "members": [
+        {
+          "classifier": "residual.concurrency",
+          "modifier": "excess",
+          "or": [
+            "drift_up"
+          ],
+          "weight": 1.0,
+          "required": true,
+          "doc": "Threads above what throughput explains, in bursts or as a drift."
+        },
+        {
+          "classifier": "mysql.query_pileup",
+          "modifier": "rising",
+          "or": [
+            "many",
+            "severe"
+          ],
+          "weight": 0.8,
+          "doc": "The threads actually piled up, rather than wobbling around a small count."
+        }
+      ]
+    },
+    {
+      "name": "cluster.cpu_unexplained_by_workload",
+      "title": "CPU the workload does not account for",
+      "doc": "CPU above, or drifting away from, what the statement and row rates predict. The same work costing more points at a plan change, a spinning mutex, or something other than MySQL on the host; it is not a capacity problem until the cause is known.",
+      "tags": [
+        "residual",
+        "cpu"
+      ],
+      "members": [
+        {
+          "classifier": "residual.cpu",
+          "modifier": "excess",
+          "or": [
+            "drift_up"
+          ],
+          "weight": 1.0,
+          "required": true,
+          "doc": "CPU above the line its workload predicts."
+        },
+        {
+          "classifier": "saturation.cpu",
+          "modifier": "moderate",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.8,
+          "doc": "Enough CPU in use for the unexplained part to matter."
+        }
+      ]
+    },
+    {
+      "name": "cluster.storage_slower_unasked",
+      "title": "Storage slower than its load explains",
+      "doc": "Device write latency above, or drifting away from, what the read and write volume predict: the device got slower without being asked for more. Points at the infrastructure -- a degrading or shared device, a full cache in the array -- rather than at the workload. The regression's counterpart to the correlation in cluster.io_latency_degradation.",
+      "tags": [
+        "residual",
+        "io",
+        "latency",
+        "infrastructure"
+      ],
+      "members": [
+        {
+          "classifier": "residual.io_latency",
+          "modifier": "excess",
+          "or": [
+            "drift_up"
+          ],
+          "weight": 1.0,
+          "required": true,
+          "doc": "Latency above the line the IO volume predicts."
+        },
+        {
+          "classifier": "io.write_latency",
+          "modifier": "poor",
+          "or": [
+            "severe"
+          ],
+          "weight": 0.8,
+          "doc": "The latency is bad in absolute terms, not just relative to the line."
+        }
+      ]
+    }
+  ]
+}

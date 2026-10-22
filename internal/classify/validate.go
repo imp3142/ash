@@ -22,6 +22,7 @@ var knownAlgos = map[string][]string{
 	"correlate":   nil, // modifiers are the candidate names plus "none"
 	"scalability": {"scaling", "plateau", "collapse"},
 	"periodicity": {"periodic", "aperiodic"},
+	"residual":    {"explained", "unexplained", "excess", "deficit", "drift_up", "drift_down"},
 }
 
 var refRe = regexp.MustCompile(`\{([^{}]*(?:\{[^{}]*\})?[^{}]*)\}`)
@@ -130,6 +131,13 @@ func Validate(reg *Registry, feats *feature.Registry, res *derive.Resolver) []st
 					}
 					if g.On != "" && g.On != "levels" && g.On != "changes" {
 						bad(c, "group %q: on must be levels or changes, not %q", g.Name, g.On)
+					}
+				case "residual":
+					if len(g.Candidates) == 0 {
+						bad(c, "group %q: residual needs candidates, the drivers that should explain the metric", g.Name)
+					}
+					for _, cand := range g.Candidates {
+						checkFeature(c, "group "+g.Name+" candidate "+cand.Name, cand.Feature)
 					}
 				case "scalability":
 					checkFeature(c, "group "+g.Name+" x", g.X)

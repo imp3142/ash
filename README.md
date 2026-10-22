@@ -175,9 +175,13 @@ flipping.
 combined so a trend and a fluctuation damp each other), `trend`,
 `variability`, `burstiness`, `duty_cycle`, `bimodality`, `changepoint`,
 `imbalance` (compares the *instances* of a feature against each other),
-`correlate` (ranks candidate causes by how well each tracks the metric), and
+`correlate` (ranks candidate causes by how well each tracks the metric),
 `scalability` (bins throughput by concurrency quartile — throughput falling as
-concurrency rises *is* saturation, whatever the utilisation says).
+concurrency rises *is* saturation, whatever the utilisation says), and
+`residual` (a robust regression of the metric on what should drive it, flagging
+where the workload does not explain it: latency up with no more IO, threads
+piling up without the throughput to account for them, the same work costing
+more as the capture goes on).
 
 **`match`** — regex over a string, enum or set feature.
 

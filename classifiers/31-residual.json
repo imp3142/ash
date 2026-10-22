@@ -1,0 +1,117 @@
+{
+  "pack": "residual",
+  "description": "Expected against actual. Each classifier regresses a resource on the workload that should drive it, robustly and within the capture, and reports where the resource did what the workload does not explain: a stretch above the line, a cost per unit of work drifting, or no relationship at all.",
+  "classifiers": [
+    {
+      "name": "residual.concurrency",
+      "title": "Concurrency Against Throughput",
+      "doc": "Running threads regressed on query throughput. By Little's law, threads running is throughput times time per query, so with the throughput explained what is left is time per query. Excess is threads piling up without the throughput to account for them: queries got slower -- a lock, a stall, a saturated device -- rather than more numerous. Drift up is the same workload holding more threads as the capture goes on. The line is learned from this capture, so a capture that is all incident has no calm samples to learn from and shows little excess.",
+      "tags": [
+        "residual",
+        "saturation",
+        "mysql",
+        "algorithm"
+      ],
+      "metric": "{mysql.status.Threads_running}",
+      "unit": "threads",
+      "groups": [
+        {
+          "name": "against_throughput",
+          "algo": "residual",
+          "candidates": [
+            {
+              "name": "queries",
+              "feature": "mysql.status.Questions.diff",
+              "doc": "Statements per second."
+            }
+          ],
+          "modifiers": [
+            {"name": "explained"},
+            {"name": "unexplained"},
+            {"name": "excess"},
+            {"name": "deficit"},
+            {"name": "drift_up"},
+            {"name": "drift_down"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "residual.cpu",
+      "title": "CPU Against Workload",
+      "doc": "User and system CPU regressed on statement and row rates. Excess is CPU the workload does not account for: a plan change, a spin-heavy mutex, another process on the host. Drift up is the same work costing more CPU as the capture goes on. Unexplained means CPU does not follow MySQL's workload at all, which points away from MySQL.",
+      "tags": [
+        "residual",
+        "cpu",
+        "algorithm"
+      ],
+      "metric": "{os.cpu.usr_pct} + {os.cpu.sys_pct}",
+      "unit": "percent",
+      "groups": [
+        {
+          "name": "against_workload",
+          "algo": "residual",
+          "candidates": [
+            {
+              "name": "queries",
+              "feature": "mysql.status.Questions.diff",
+              "doc": "Statements per second."
+            },
+            {
+              "name": "rows_read",
+              "feature": "mysql.status.Innodb_rows_read.diff",
+              "doc": "Rows read per second: the work the statements actually did."
+            }
+          ],
+          "modifiers": [
+            {"name": "explained"},
+            {"name": "unexplained"},
+            {"name": "excess"},
+            {"name": "deficit"},
+            {"name": "drift_up"},
+            {"name": "drift_down"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "residual.io_latency",
+      "title": "IO Latency Against Load",
+      "doc": "Worst device write latency regressed on the read and write volume. Excess is latency the database did not ask for: the device got slower without more work, which is the infrastructure side of the tuning-or-infrastructure question attribution.latency_driver asks. Drift up is the same volume getting slower over the capture -- a filling cache, a degrading device, a noisy neighbour.",
+      "tags": [
+        "residual",
+        "io",
+        "latency",
+        "algorithm"
+      ],
+      "metric": "emax({os.disk.write_await_ms})",
+      "unit": "ms",
+      "groups": [
+        {
+          "name": "against_load",
+          "algo": "residual",
+          "candidates": [
+            {
+              "name": "write_volume",
+              "feature": "os.disk.total_sectors_written.diff",
+              "doc": "Sectors written per second."
+            },
+            {
+              "name": "read_volume",
+              "feature": "os.disk.total_sectors_read.diff",
+              "doc": "Sectors read per second."
+            }
+          ],
+          "modifiers": [
+            {"name": "explained"},
+            {"name": "unexplained"},
+            {"name": "excess"},
+            {"name": "deficit"},
+            {"name": "drift_up"},
+            {"name": "drift_down"}
+          ]
+        }
+      ]
+    }
+  ]
+}

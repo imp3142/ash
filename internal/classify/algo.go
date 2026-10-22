@@ -46,6 +46,8 @@ func (e *Engine) algo(c *Classifier, g *Group, metric derive.Val, haveMetric boo
 		e.algoScalability(g, gr)
 	case "periodicity":
 		e.algoPeriodicity(g, metric, haveMetric, gr)
+	case "residual":
+		e.algoResidual(g, metric, haveMetric, gr)
 	default:
 		gr.Unknown, gr.Reason = true, "unknown algorithm "+g.Algo
 	}
@@ -589,6 +591,207 @@ func (e *Engine) algoScalability(g *Group, gr *GroupResult) {
 		"scaling":  scaling,
 		"plateau":  1 - math.Max(collapse, scaling),
 		"collapse": collapse,
+	})
+}
+
+// algoResidual asks whether the metric does what its drivers say it should.
+// The metric is regressed on the candidates -- latency on IOPS, CPU on query
+// rate -- with a robust fit, so the line describes how the metric normally
+// follows the workload in this capture and the samples of an incident are
+// left out of it. What is interesting is then what the workload does not
+// explain: a stretch where latency rose with no rise in IOPS, CPU per query
+// creeping up over the capture, or the metric simply not following its
+// drivers at all. Correlation says two series move together; this says by
+// how much one should move, and flags where it did not.
+func (e *Engine) algoResidual(g *Group, metric derive.Val, haveMetric bool, gr *GroupResult) {
+	pts, ok := seriesOf(metric, haveMetric, 12, gr)
+	if !ok {
+		return
+	}
+	if len(g.Candidates) == 0 {
+		gr.Unknown, gr.Reason = true, "a residual group needs candidates: the drivers that should explain the metric"
+		return
+	}
+	// Line every driver up against the metric's samples, and drop the ones
+	// that cannot take part -- absent, mostly unaligned, or constant.
+	type driver struct {
+		name string
+		vals []float64
+	}
+	var drivers []driver
+	for _, cand := range g.Candidates {
+		other, err := e.seriesFor(cand.Feature)
+		if err != nil {
+			gr.Evidence = append(gr.Evidence, cand.Name+": "+err.Error())
+			continue
+		}
+		vals := derive.AlignOn(pts, other)
+		have := 0
+		for _, v := range vals {
+			if !math.IsNaN(v) {
+				have++
+			}
+		}
+		if have < len(pts)/2 {
+			gr.Evidence = append(gr.Evidence, fmt.Sprintf("%s: only %d of %d samples line up with the metric", cand.Name, have, len(pts)))
+			continue
+		}
+		drivers = append(drivers, driver{cand.Name, vals})
+	}
+	var rows []int
+	for i := range pts {
+		ok := true
+		for _, d := range drivers {
+			if math.IsNaN(d.vals[i]) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			rows = append(rows, i)
+		}
+	}
+	// A driver that did not move in the rows used cannot explain anything.
+	kept := drivers[:0]
+	for _, d := range drivers {
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for _, i := range rows {
+			lo, hi = math.Min(lo, d.vals[i]), math.Max(hi, d.vals[i])
+		}
+		if hi > lo {
+			kept = append(kept, d)
+		} else {
+			gr.Evidence = append(gr.Evidence, d.name+": did not vary, so it cannot explain the metric")
+		}
+	}
+	drivers = kept
+	if len(drivers) == 0 {
+		gr.Unknown, gr.Reason = true, "no driver both lined up with the metric and varied"
+		return
+	}
+	if need := max(12, 4*(len(drivers)+1)); len(rows) < need {
+		gr.Unknown, gr.Reason = true, fmt.Sprintf("only %d samples have every driver; need %d", len(rows), need)
+		return
+	}
+	x := make([][]float64, len(rows))
+	y := make([]float64, len(rows))
+	for r, i := range rows {
+		x[r] = make([]float64, len(drivers))
+		for j, d := range drivers {
+			x[r][j] = d.vals[i]
+		}
+		y[r] = pts[i].V
+	}
+	if derive.MAD(y) == 0 && derive.Max(y) == derive.Min(y) {
+		gr.Unknown, gr.Reason = true, "the metric did not vary; there is nothing to explain"
+		return
+	}
+	fit, err := derive.RobustRegress(x, y)
+	if err != nil {
+		gr.Unknown, gr.Reason = true, err.Error()
+		return
+	}
+
+	// Residuals in robust standard deviations. The scale is floored at a
+	// small share of the metric's own spread: when the drivers explain the
+	// metric almost exactly, a residual scale near zero would turn rounding
+	// into a twenty-sigma excursion.
+	scale := math.Max(fit.Scale, 0.05*1.4826*derive.MAD(y))
+	scale = math.Max(scale, 0.01*derive.Stddev(y))
+	scale = math.Max(scale, tiny)
+	th := 3.0
+	if g.Threshold != nil && *g.Threshold > 0 {
+		th = *g.Threshold
+	}
+	var over, under int
+	peak, trough, peakAt := 0.0, 0.0, -1
+	res := make([]feature.Point, len(rows))
+	for r, i := range rows {
+		z := fit.Residuals[r] / scale
+		res[r] = feature.Point{T: pts[i].T, I: pts[i].I, V: z}
+		switch {
+		case z > th:
+			over++
+		case z < -th:
+			under++
+		}
+		if z > peak {
+			peak, peakAt = z, i
+		}
+		trough = math.Min(trough, z)
+	}
+	n := float64(len(rows))
+	overFrac, underFrac := float64(over)/n, float64(under)/n
+
+	// Drift: does the unexplained part trend? The same workload costing more
+	// as the capture goes on is a different problem from a burst.
+	mk := derive.MannKendall(res, e.Res.Interval)
+	span := derive.Span(res, e.Res.Interval)
+	if span <= 0 {
+		span = (n - 1) * math.Max(e.Res.Interval, tiny)
+	}
+	// Measured against the spread left once the trend is taken out: the
+	// residual scale includes the drift itself, and against it even a clean
+	// ramp could never reach more than about three sigma.
+	noise := 1.4826 * derive.MAD(derive.Detrend(res, e.Res.Interval))
+	noise = math.Max(noise, 0.05)                       // res is in sigmas already; floor at 1/20 of one
+	move := derive.TheilSen(res, e.Res.Interval) * span // in residual sigmas over the capture
+	drift := move / noise                               // in noise sigmas
+	// Clearly a trend (against the noise), and big enough to matter
+	// (against the residual spread): a smooth series can have a tiny,
+	// perfectly regular trend that is significant and irrelevant.
+	sig := derive.Ramp(1-mk.P, 0.90, 0.99)
+	driftUp := math.Min(sig, math.Min(derive.Ramp(drift, 1, 3), derive.Ramp(move, 0.5, 1.5)))
+	driftDown := math.Min(sig, math.Min(derive.Ramp(-drift, 1, 3), derive.Ramp(-move, 0.5, 1.5)))
+
+	stats := map[string]float64{
+		"r2": fit.R2, "n": n, "intercept": fit.Coef[0], "residual_scale": scale,
+		"excess_fraction": overFrac, "deficit_fraction": underFrac,
+		"peak_z": peak, "trough_z": trough, "drift_sigma": drift, "drift_residual_sigma": move, "drift_p": mk.P,
+		"threshold_z": th,
+	}
+	terms := fmt.Sprintf("%.4g", fit.Coef[0])
+	for j, d := range drivers {
+		stats["coef_"+d.name] = fit.Coef[j+1]
+		terms += fmt.Sprintf(" %+.4g*%s", fit.Coef[j+1], d.name)
+	}
+	gr.Statistics = stats
+	gr.Value = &peak
+	gr.Unit = "sigma"
+	gr.Evidence = append(gr.Evidence, fmt.Sprintf("robust fit over %d samples: metric ~ %s (R2=%.2f, residual sd %.4g)",
+		len(rows), terms, fit.R2, scale))
+	if over > 0 {
+		when := ""
+		if peakAt >= 0 {
+			if t := pts[peakAt].T; !t.IsZero() {
+				when = " at " + t.Format("15:04:05")
+			} else {
+				when = fmt.Sprintf(" at sample %d", pts[peakAt].I)
+			}
+		}
+		gr.Evidence = append(gr.Evidence, fmt.Sprintf(
+			"%d of %d samples above what the drivers explain by more than %.0f sigma; peak %+.1f sigma%s",
+			over, len(rows), th, peak, when))
+	}
+	if under > 0 {
+		gr.Evidence = append(gr.Evidence, fmt.Sprintf(
+			"%d of %d samples below what the drivers explain by more than %.0f sigma", under, len(rows), th))
+	}
+	if driftUp > 0 || driftDown > 0 {
+		gr.Evidence = append(gr.Evidence, fmt.Sprintf(
+			"the unexplained part drifts by %+.1f residual sd over the capture, %.1f times its own noise (Mann-Kendall p=%.3g)",
+			move, math.Abs(drift), mk.P))
+	}
+	explained := derive.Ramp(fit.R2, 0.4, 0.8)
+	emit(g, gr, map[string]float64{
+		"explained":   explained,
+		"unexplained": 1 - derive.Ramp(fit.R2, 0.2, 0.5),
+		// Under Gaussian noise 0.3% of samples pass 3 sigma; 2% is already
+		// several times that, and 10% is a sustained episode.
+		"excess":     derive.Ramp(overFrac, 0.02, 0.10),
+		"deficit":    derive.Ramp(underFrac, 0.02, 0.10),
+		"drift_up":   driftUp,
+		"drift_down": driftDown,
 	})
 }
 
