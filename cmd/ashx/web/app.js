@@ -310,11 +310,12 @@ function viewAnalyse(r) {
     label, count != null && el('span', { class: 'count' }, count));
   root.append(el('div', { class: 'tabs' },
     tabLink('clusters', 'Clusters', inProfile),
+    tabLink('map', 'Map'),
     tabLink('actions', 'Obvious actions', (an.obvious_actions || []).length),
     tabLink('tickets', 'Selected tickets', sel.selected.length),
     tabLink('classifiers', 'Classifiers', an.classifiers.length),
     tabLink('reply', 'Reply')));
-  root.append({ actions: tabActions, tickets: tabTickets, classifiers: tabClassifiers, reply: tabReply }[tab]?.(an) || tabClusters(an));
+  root.append({ map: tabMap, actions: tabActions, tickets: tabTickets, classifiers: tabClassifiers, reply: tabReply }[tab]?.(an) || tabClusters(an));
   return root;
 }
 
@@ -461,6 +462,234 @@ function tabClusters(an) {
     el('summary', {}, `${below.length} cluster(s) scored below the cut-off`), clusterTable(cutoff, below)));
   }
   return root;
+}
+
+// --- the membership map ----------------------------------------------------
+
+// tabMap draws the clusters this collection lands in beside the classifier
+// modifiers they are built from, and for the cluster picked, recomputes its
+// membership from those members alone: the score is not taken on trust, it
+// is shown to follow from the evidence.
+function tabMap(an) {
+  const root = el('div');
+  const cutoff = an.selection.options.cluster_cutoff;
+  const symptoms = an.clusters.filter((c) => !c.context && c.degree > 0).sort((a, b) => b.degree - a.degree);
+  const above = symptoms.filter((c) => c.degree >= cutoff);
+  const shown = above.concat(symptoms.slice(above.length, Math.max(above.length, 12)),
+    an.clusters.filter((c) => c.context && c.degree >= cutoff).sort((a, b) => b.degree - a.degree));
+  root.append(el('p', { class: 'dim' }, 'Each cluster on the right is built from the classifier modifiers on the left. A line is ' +
+    'thicker the more weight the member carries and stronger the more it held here; dashed lines argue against. ' +
+    'Pick a cluster to see its score recomputed from its members.'));
+  if (!shown.length) {
+    root.append(el('p', { class: 'empty' }, 'No cluster scored above zero, so there is nothing to draw.'));
+    return root;
+  }
+  if (!shown.some((c) => c.cluster === state.mapSel)) state.mapSel = shown[0].cluster;
+  const sel = shown.find((c) => c.cluster === state.mapSel);
+  const proof = proveMembership(sel, cutoff);
+  root.append(el('div', { class: 'diagram-wrap' }, membershipMap(shown, cutoff, proof)));
+  root.append(proofView(sel, proof, cutoff));
+  return root;
+}
+
+const mapRole = (m, against) => (against ? 'against' : m.required ? 'required' : 'supporting');
+
+function membershipMap(shown, cutoff, proof) {
+  // Left: one node per member key, ordered by the clusters it feeds so the
+  // lines cross as little as they can.
+  const nodes = new Map();
+  shown.forEach((c, ci) => {
+    for (const [list, against] of [[c.members || [], false], [c.excluded || [], true]]) {
+      for (const m of list) {
+        const n = nodes.get(m.key) || { key: m.key, degree: m.degree, supported: m.supported, at: [] };
+        n.at.push(ci);
+        nodes.set(m.key, n);
+      }
+    }
+  });
+  const left = [...nodes.values()].map((n) => ({ ...n, bary: n.at.reduce((s, x) => s + x, 0) / n.at.length }))
+    .sort((a, b) => a.bary - b.bary || a.key.localeCompare(b.key));
+  const W = 980, top = 24, LW = 300, RX = 640, RW = 330;
+  const H = top + Math.max(left.length * 26, shown.length * 46) + 8;
+  const yL = (i) => top + (i + 0.5) * (H - top - 8) / left.length;
+  const yR = (i) => top + (i + 0.5) * (H - top - 8) / shown.length;
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'diagram cmap', role: 'img',
+    'aria-label': 'Clusters and the classifier modifiers they are built from' });
+  svg.append(svgEl('text', { class: 'dg-head', x: 4, y: 14 }, 'CLASSIFIER MODIFIERS · μ'),
+    svgEl('text', { class: 'dg-head', x: RX, y: 14 }, 'CLUSTERS · MEMBERSHIP'));
+  const leftY = new Map(left.map((n, i) => [n.key, yL(i)]));
+
+  // Edges first, so the nodes sit on top of them.
+  const edges = svgEl('g');
+  shown.forEach((c, ci) => {
+    const on = c.cluster === proof.cluster;
+    for (const [list, against] of [[c.members || [], false], [c.excluded || [], true]]) {
+      for (const m of list) {
+        const y1 = leftY.get(m.key), y2 = yR(ci), x1 = LW + 4, x2 = RX - 4, mx = (x1 + x2) / 2;
+        const cls = ['dg-edge', against && 'against', !m.supported && 'unknown', !on && 'faint',
+          on && proof.binding === m.key && 'binding'].filter(Boolean).join(' ');
+        const term = against ? 1 - m.weight * m.degree : 1 - m.weight * (1 - m.degree);
+        edges.append(svgEl('path', { class: cls, d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`,
+          'stroke-width': (0.75 + 3 * m.weight).toFixed(2),
+          'stroke-opacity': on ? (m.supported ? 0.3 + 0.7 * m.degree : 0.5).toFixed(2) : 0.35 },
+        svgEl('title', {}, `${m.key} → ${c.cluster}\n${mapRole(m, against)}, w ${fmt(m.weight)}` +
+          (m.supported ? `, μ ${m.degree.toFixed(2)}, term ${term.toFixed(2)}` : ', not decided'))));
+      }
+    }
+  });
+  svg.append(edges);
+
+  const fed = new Set([...(proof.membership.members || []), ...(proof.membership.excluded || [])].map((m) => m.key));
+  left.forEach((n) => {
+    const y = leftY.get(n.key), g = svgEl('g', { class: 'dg-node' + (fed.has(n.key) ? '' : ' off') });
+    const alts = n.key.split('|'), cls = alts[0].slice(0, alts[0].lastIndexOf('.'));
+    const label = cls + ' · ' + alts.map((a) => a.slice(a.lastIndexOf('.') + 1)).join('|');
+    g.append(svgEl('rect', { x: 4, y: y - 10, width: LW, height: 20, rx: 4, class: n.supported ? '' : 'unknown' }),
+      n.supported && svgEl('rect', { class: 'mu', x: 4, y: y - 10, width: Math.max(0, LW * n.degree), height: 20, rx: 4 }),
+      svgEl('text', { class: 'mono' + (n.supported ? '' : ' muted'), x: 10, y: y + 4 }, fitText(label, LW - 52, 'mono')),
+      svgEl('text', { class: 'mono dim', x: LW - 2, y: y + 4, 'text-anchor': 'end' }, n.supported ? n.degree.toFixed(2) : '—'),
+      svgEl('title', {}, n.key + (n.supported ? ` = ${n.degree.toFixed(2)}` : ': not decided for this collection')));
+    svg.append(g);
+  });
+
+  shown.forEach((c, ci) => {
+    const y = yR(ci), on = c.cluster === proof.cluster, below = c.degree < cutoff;
+    const g = svgEl('g', { class: 'dg-cluster pick' + (on ? ' on' : '') + (below ? ' below' : ''), tabindex: 0, role: 'button' });
+    const bx = RX, bw = RW - 52, by = y + 5;
+    g.append(svgEl('rect', { x: RX - 4, y: y - 19, width: RW + 4, height: 38, rx: 5 }),
+      svgEl('text', { class: 'strong', x: RX + 2, y: y - 3 }, fitText(c.cluster.replace(/^cluster\./, '') + (c.context ? ' (fact)' : ''), RW - 60, 'strong')),
+      svgEl('rect', { class: 'track', x: bx + 2, y: by, width: bw, height: 6, rx: 3 }),
+      svgEl('rect', { class: 'fill', x: bx + 2, y: by, width: bw * c.degree, height: 6, rx: 3 }),
+      svgEl('line', { class: 'cut', x1: bx + 2 + bw * cutoff, x2: bx + 2 + bw * cutoff, y1: by - 3, y2: by + 9 }),
+      svgEl('text', { class: 'strong', x: RX + RW - 4, y: y + 5, 'text-anchor': 'end' }, pct(c.degree)),
+      svgEl('title', {}, `${c.title}: ${pct(c.degree)}${c.vetoed ? ' — vetoed: ' + c.vetoed : ''}`));
+    const pick = () => { state.mapSel = c.cluster; render(); };
+    g.addEventListener('click', pick);
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    svg.append(g);
+  });
+  return svg;
+}
+
+// proveMembership recomputes a cluster's degree from its members' degrees,
+// weights and floors, the aggregate and the gate, independently of the code
+// that produced it, and records each step.
+function proveMembership(c, cutoff) {
+  const agg = c.aggregate || 'weighted_min';
+  const p = { cluster: c.cluster, membership: c, agg, rows: [], steps: [], binding: null };
+  const members = (c.members || []).filter((m) => m.supported);
+  for (const m of c.members || []) {
+    const row = { m, role: mapRole(m, false) };
+    if (m.supported) {
+      row.term = agg === 'min' || agg === 'lukasiewicz' || agg === 'weighted_mean' ? m.degree : 1 - m.weight * (1 - m.degree);
+      row.formula = agg === 'weighted_min' || agg === 'product'
+        ? `1 − ${fmt(m.weight)}·(1 − ${m.degree.toFixed(2)})` : m.degree.toFixed(2);
+    }
+    p.rows.push(row);
+  }
+  // A required member below its floor, or not decided, vetoes the cluster.
+  const veto = (c.members || []).find((m) => m.required && (!m.supported || m.degree < (m.min || 0.05)));
+  if (veto || !members.length) {
+    p.vetoed = veto
+      ? (veto.supported ? `${veto.key} = ${veto.degree.toFixed(2)} is below its required ${fmt(veto.min || 0.05)}` : `${veto.key} could not be evaluated`)
+      : 'none of the cluster\'s classifiers were decided';
+    p.value = 0;
+    p.ok = Math.abs(p.value - c.degree) < 1e-6;
+    return p;
+  }
+  const terms = p.rows.filter((r) => r.term != null);
+  let base;
+  switch (agg) {
+    case 'min': case 'weighted_min': base = Math.min(...terms.map((r) => r.term)); break;
+    case 'product': base = terms.reduce((s, r) => s * r.term, 1); break;
+    case 'lukasiewicz': base = Math.max(0, terms.reduce((s, r) => s + r.term, 0) - (terms.length - 1)); break;
+    case 'weighted_mean': {
+      const den = members.reduce((s, m) => s + m.weight, 0);
+      base = den ? members.reduce((s, m) => s + m.weight * m.degree, 0) / den : 0;
+      break;
+    }
+    default: base = NaN;
+  }
+  p.steps.push({ label: `${agg.replace(/_/g, ' ')}: ${AGG_TEXT[agg] || agg}`, value: base });
+  let value = base;
+  if (c.gate === 'soft') {
+    let f = 1;
+    for (const m of members.filter((m) => m.required)) {
+      const floor = m.min || 0.05, full = Math.min(1, Math.max(0.5, floor + 0.25));
+      f = Math.min(f, full <= floor ? 1 : Math.min(1, Math.max(0, (m.degree - floor) / (full - floor))));
+    }
+    value *= f;
+    p.steps.push({ label: 'soft gate: required members ramp in from their floor', factor: f, value });
+  }
+  for (const m of (c.excluded || []).filter((m) => m.supported)) {
+    const f = 1 - m.weight * m.degree;
+    value *= f;
+    p.steps.push({ label: `against ${m.key}: 1 − ${fmt(m.weight)}·${m.degree.toFixed(2)}`, factor: f, value });
+  }
+  p.value = Math.min(1, Math.max(0, value));
+  p.ok = Math.abs(p.value - c.degree) < 1e-6;
+
+  // For the aggregates that take a minimum, the member that set the score,
+  // and what it would take to change it.
+  if ((agg === 'weighted_min' || agg === 'min') && terms.length) {
+    const sorted = [...terms].sort((a, b) => a.term - b.term);
+    if (sorted[0].term < 1) {
+      const b = sorted[0];
+      p.binding = b.m.key;
+      const rest = (sorted[1] ? sorted[1].term : 1) * (base > 0 ? p.value / base : 1);
+      p.ceiling = rest;
+      if (c.degree < cutoff && p.value > 0) {
+        // The term the binding member would need for the score to reach the
+        // cut-off, given everything else stays as it is.
+        const need = cutoff * base / p.value;
+        p.need = agg === 'min' ? need : 1 - (1 - need) / b.m.weight;
+        p.reachable = rest >= cutoff && p.need <= 1;
+      }
+    }
+  }
+  return p;
+}
+
+function proofView(c, p, cutoff) {
+  const box = el('div', { class: 'card proof' });
+  box.append(el('h4', {}, el('span', {}, c.title), el('a', { class: 'mono muted', href: '#/catalogue/clusters/' + encodeURIComponent(c.cluster) }, c.cluster)));
+  const verdict = p.ok
+    ? el('span', { class: 'badge answerable' }, el('span', { class: 'dot' }, '✓'), `recomputed ${pct(p.value)} = reported ${pct(c.degree)}`)
+    : el('span', { class: 'badge declined' }, el('span', { class: 'dot' }, '×'), `recomputed ${(p.value * 100).toFixed(1)}% ≠ reported ${(c.degree * 100).toFixed(1)}%`);
+  box.append(el('p', {}, verdict, ' ', el('span', { class: 'dim' },
+    c.degree >= cutoff ? `above the ${pct(cutoff)} cut-off` : `below the ${pct(cutoff)} cut-off`)));
+  box.append(el('table', { class: 'inner proof-terms' },
+    el('thead', {}, el('tr', {}, el('th', {}, 'Member'), el('th', {}, 'Role'), el('th', { class: 'num', style: 'text-transform:none' }, 'μ'),
+      el('th', { class: 'num', style: 'text-transform:none' }, 'w'), el('th', {}, 'Term'), el('th', { class: 'num' }, ''))),
+    el('tbody', {}, p.rows.map((r) => el('tr', { class: p.binding === r.m.key ? 'binding' : '' },
+      el('td', { class: 'mono' }, r.m.key),
+      el('td', {}, el('span', { class: 'tag' }, r.role), r.m.required ? el('span', { class: 'muted' }, ` ≥ ${fmt(r.m.min || 0.05)}`) : null),
+      el('td', { class: 'num' }, r.m.supported ? r.m.degree.toFixed(2) : '—'),
+      el('td', { class: 'num' }, fmt(r.m.weight)),
+      el('td', { class: 'mono dim' }, r.m.supported ? r.formula : 'not decided — left out'),
+      el('td', { class: 'num' }, r.term != null ? r.term.toFixed(2) : '', p.binding === r.m.key ? el('span', { class: 'tag binding' }, 'sets the score') : null))))));
+  if (p.vetoed) {
+    box.append(el('p', {}, el('strong', {}, 'Vetoed: '), p.vetoed, ' — so the membership is 0.'));
+  } else {
+    box.append(el('ol', { class: 'proof-steps' }, p.steps.map((s) => el('li', {},
+      s.label, s.factor != null ? ` → × ${s.factor.toFixed(2)}` : '', el('span', { class: 'mono' }, ` = ${s.value.toFixed(3)}`)))));
+  }
+  if (p.binding) {
+    const b = p.rows.find((r) => r.m.key === p.binding);
+    const lines = [p.ceiling >= 1 - 1e-9
+      ? `${p.binding} sets the score: with it fully present the cluster would score 100%.`
+      : `${p.binding} sets the score: with it fully present the cluster would score at most ${pct(p.ceiling)}, held there by the next weakest member.`];
+    if (p.need != null) {
+      lines.push(p.reachable
+        ? `To reach the cut-off it would have to rise from ${b.m.degree.toFixed(2)} to ${Math.max(0, p.need).toFixed(2)}.`
+        : 'Raising it alone could not reach the cut-off: another member holds the score below it too.');
+    }
+    box.append(el('p', { class: 'dim' }, lines.join(' ')));
+  }
+  box.append(el('p', { class: 'muted' }, `Confidence ${pct(c.confidence)}: ${pct(c.support)} of the members' weight could be evaluated, ` +
+    'times how well-sampled their classifiers were.'));
+  box.append(whyBlock(c.cluster));
+  return box;
 }
 
 // clusterTable lists memberships. stored is set for a stored ticket, whose

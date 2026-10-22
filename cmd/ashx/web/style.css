@@ -236,6 +236,22 @@ svg.diagram .dg-edge.against { stroke: var(--serious); stroke-dasharray: 5 3; }
 svg.diagram .dg-edge.unknown { stroke-dasharray: 2 3; }
 svg.diagram .dg-label { fill: var(--text-2); font-size: 11px; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
 svg.diagram .dg-status { font-size: 11px; font-weight: 600; }
+svg.cmap { width: 100%; max-width: 1040px; min-width: 720px; }
+svg.cmap .dg-node rect.mu { fill: var(--series-soft); stroke: none; }
+svg.cmap .dg-node rect.unknown { stroke-dasharray: 3 3; }
+svg.cmap .dg-node.off { opacity: .45; }
+svg.cmap .dg-cluster.pick { cursor: pointer; }
+svg.cmap .dg-cluster.pick rect:first-child { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+svg.cmap .dg-cluster.pick:hover rect:first-child, svg.cmap .dg-cluster.pick:focus rect:first-child { stroke: var(--series); }
+svg.cmap .dg-cluster.on rect:first-child { fill: var(--surface-2); stroke: var(--series); stroke-width: 2; }
+svg.cmap .dg-cluster.below text { fill: var(--muted); }
+svg.cmap .dg-cluster .track { fill: var(--line); stroke: none; }
+svg.cmap .dg-cluster .fill { fill: var(--series); stroke: none; }
+svg.cmap .dg-cluster.below .fill { fill: var(--muted); }
+svg.cmap .dg-cluster .cut { stroke: var(--text); stroke-width: 1.5; }
+svg.cmap .dg-edge.binding { stroke-opacity: 1; }
+.proof tr.binding td { background: var(--surface-2); }
+.proof .proof-steps { margin: 8px 0; padding-left: 22px; }
 
 /* why a cluster matched */
 .why { margin: 10px 0; }

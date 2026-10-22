@@ -300,10 +300,13 @@ func (reg *Registry) LoadPack(name string, data []byte) error {
 // MemberScore is one member's contribution, kept so that a membership can
 // always be explained rather than just asserted.
 type MemberScore struct {
-	Key       string  `json:"key"`
-	Degree    float64 `json:"degree"`
-	Weight    float64 `json:"weight"`
-	Required  bool    `json:"required,omitempty"`
+	Key      string  `json:"key"`
+	Degree   float64 `json:"degree"`
+	Weight   float64 `json:"weight"`
+	Required bool    `json:"required,omitempty"`
+	// Min is a required member's floor, so the score can be recomputed from
+	// the membership alone.
+	Min       float64 `json:"min,omitempty"`
 	Supported bool    `json:"supported"` // was the classifier decided at all?
 	Reason    string  `json:"reason,omitempty"`
 }
@@ -314,7 +317,12 @@ type Membership struct {
 	Title   string   `json:"title"`
 	Tags    []string `json:"tags,omitempty"`
 	// Context mirrors the cluster's Kind: a standing fact, not a symptom.
-	Context    bool          `json:"context,omitempty"`
+	Context bool `json:"context,omitempty"`
+	// Aggregate is how the members were combined and Gate how the required
+	// members were enforced ("soft" only; empty is hard): with them and the
+	// members, the degree can be recomputed by anyone reading it.
+	Aggregate  string        `json:"aggregate,omitempty"`
+	Gate       string        `json:"gate,omitempty"`
 	Degree     float64       `json:"degree"`     // 0..1: the "63% of Cluster A"
 	Confidence float64       `json:"confidence"` // 0..1: how much of it was evaluable
 	Support    float64       `json:"support"`    // share of member weight evaluated
@@ -333,7 +341,10 @@ type Vector struct {
 
 // Evaluate scores one cluster against one vector.
 func (c *Cluster) Evaluate(v Vector) Membership {
-	m := Membership{Cluster: c.Name, Title: c.Title, Tags: c.Tags, Context: c.IsContext()}
+	m := Membership{Cluster: c.Name, Title: c.Title, Tags: c.Tags, Context: c.IsContext(), Aggregate: string(c.agg())}
+	if c.gate == GateSoft {
+		m.Gate = string(GateSoft)
+	}
 
 	var mus, weights []float64
 	var totalWeight, supportedWeight, confSum float64
@@ -371,6 +382,7 @@ func (c *Cluster) Evaluate(v Vector) Membership {
 			if floor <= 0 {
 				floor = 0.05
 			}
+			m.Members[len(m.Members)-1].Min = floor
 			if deg < floor {
 				m.Vetoed = fmt.Sprintf("%s = %.2f is below its required %.2f", mem.key(), deg, floor)
 				m.Degree = 0
