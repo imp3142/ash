@@ -624,9 +624,40 @@ better capture). The reference collection scores 60% on the latter.
 ```
 
 Reports how well the curated clusters cover the stored history, then proposes
-new ones: k-medoids over cosine distance of the stored vectors, and for each
-group the modifiers most common inside it and least common outside. Medoids
-rather than means, so a cluster's centre is an actual ticket.
+new ones. `-method` picks how:
+
+- `kmedoids` (the default): k-medoids over cosine distance of the stored
+  vectors, and for each group the modifiers most common inside it and least
+  common outside. Medoids rather than means, so a cluster's centre is an actual
+  ticket. Every run lands in exactly one group; `-k` sets how many.
+- `itemsets`: closed frequent itemsets, the Apriori/FP-Growth family. Each run
+  is the set of modifiers present in it (degree >= 0.5), and a cluster is a set
+  that keeps turning up together -- the "minimal set of classifiers that forms
+  a logical entity" read literally. The required members are the smallest set
+  that picks out exactly that group of runs; the supporting ones (weight 0.5)
+  were present in most of them too. Groups may overlap, so a ticket with both
+  lock contention and storage saturation belongs to both shapes. No number of
+  groups has to be chosen: `-k` only caps how many are proposed, ranked by
+  purity (how rarely the signature appears outside the group) times coverage.
+  `-min-support` is the share of runs a group needs (default 0.1, never fewer
+  than two).
+- `both`: the two side by side. They fail differently -- itemsets on noisy
+  presence, k-medoids on overlapping shapes -- so compare them before taking a
+  missing cluster to mean the shape is not in the history.
+
+Mining needs a crisp line (`-present`, default 0.5), and a ticket just under
+it would otherwise drop out of its group. Two things soften that. A supporting
+member only has to be present in 80% of the group's runs (`-tolerance 0.2`);
+defining members get no tolerance, because they are what the group is. And
+once a cluster is built, every stored run is scored against it the way a new
+problem would be: a run reaching the `-cutoff` (0.4) is admitted, and the
+provenance note names each one admitted that way. A shape with a single
+defining classifier is not proposed by itemsets unless `-min-members 1`;
+k-medoids still shows it.
+
+```sh
+./ashx cluster -db cases.db -method itemsets -save clusters/discovered.json
+```
 
 The output is a **hypothesis**, tagged `discovered` and written with its
 provenance — method, member tickets, medoid — to be read, renamed, pruned and
@@ -1647,7 +1678,7 @@ internal/extract/    the collection index and the nine extractor kinds
 internal/derive/     series statistics, the accessors, the expression language
 internal/classify/   the classifier model, the ten algorithms, the evaluator
 internal/store/      the SQLite schema and the run/feature/classifier writer
-internal/cluster/    cluster membership and k-medoids discovery
+internal/cluster/    cluster membership; k-medoids and itemset discovery
 internal/selection/  stage #4: fuzzy set selection, coverage, the decision
 internal/action/     obvious actions: evaluation, supersession, validation
 notek/               reference pt-stalk collection used by the tests

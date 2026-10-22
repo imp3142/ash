@@ -2,6 +2,7 @@ package cluster_test
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"ash/internal/cluster"
@@ -313,5 +314,125 @@ func TestKeys(t *testing.T) {
 		if !want[k] {
 			t.Errorf("unexpected key %q", k)
 		}
+	}
+}
+
+// Itemsets let a run belong to more than one shape. Three tickets show lock
+// contention, three storage saturation, and two show both; k-medoids has to
+// put those two somewhere, itemsets put them in both groups.
+func TestDiscoverItemsetsOverlap(t *testing.T) {
+	var corpus []*store.RunVector
+	add := func(name string, lock, io bool) {
+		d := map[string]float64{
+			"saturation.locking.severe": 0, "innodb.row_lock_waits.high": 0,
+			"saturation.storage.severe": 0, "io.latency.high": 0,
+			"mysql.concurrency.high": 0.8, "memory.thp.enabled": 1,
+		}
+		if lock {
+			d["saturation.locking.severe"], d["innodb.row_lock_waits.high"] = 0.9, 0.8
+		}
+		if io {
+			d["saturation.storage.severe"], d["io.latency.high"] = 0.9, 0.7
+		}
+		corpus = append(corpus, runVec(name, d, ""))
+	}
+	for i := range 3 {
+		add("lock-"+string(rune('a'+i)), true, false)
+		add("io-"+string(rune('a'+i)), false, true)
+	}
+	add("both-a", true, true)
+	add("both-b", true, true)
+
+	pack, err := cluster.Discover(corpus, cluster.DiscoverOptions{Method: cluster.MethodItemsets, K: 2, MinRuns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pack.Clusters) != 2 {
+		t.Fatalf("expected two itemsets, got %d", len(pack.Clusters))
+	}
+	for _, c := range pack.Clusters {
+		if len(c.Members) != 2 {
+			t.Fatalf("%s: expected a two-member signature, got %+v", c.Name, c.Members)
+		}
+		if !c.Members[0].Required {
+			t.Errorf("%s: the defining member should be required", c.Name)
+		}
+		cls := map[string]bool{}
+		for _, m := range c.Members {
+			cls[m.Classifier] = true
+			if m.Classifier == "memory" || m.Classifier == "mysql.concurrency" {
+				t.Errorf("%s included %s.%s, which every run shares", c.Name, m.Classifier, m.Modifier)
+			}
+		}
+		if !(cls["saturation.locking"] && cls["innodb.row_lock_waits"]) &&
+			!(cls["saturation.storage"] && cls["io.latency"]) {
+			t.Errorf("%s mixed the two shapes: %+v", c.Name, c.Members)
+		}
+		if c.Discovered == nil || c.Discovered.Runs != 5 {
+			t.Fatalf("%s: expected 5 runs in provenance, got %+v", c.Name, c.Discovered)
+		}
+		if !strings.Contains(strings.Join(c.Discovered.Tickets, ","), "both-a") {
+			t.Errorf("%s: the overlapping ticket should belong to it: %v", c.Name, c.Discovered.Tickets)
+		}
+	}
+}
+
+func TestDiscoverUnknownMethod(t *testing.T) {
+	corpus := []*store.RunVector{runVec("T1", map[string]float64{"a.x": 1}, "")}
+	if _, err := cluster.Discover(corpus, cluster.DiscoverOptions{Method: "dbscan"}); err == nil {
+		t.Error("an unknown method should be an error, not a silent fallback")
+	}
+}
+
+// One ticket just under the presence line must not strike a member or drop
+// out of its group. lock-e shows the lock shape at 0.45 where the others are
+// at 0.9: under "one member" the tolerance keeps that member in the
+// signature; under "both members" fuzzy membership admits the run anyway.
+func TestDiscoverItemsetsBorderline(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		borderAll bool
+	}{{"one member", false}, {"both members", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var corpus []*store.RunVector
+			for i := range 5 {
+				lockSev, lockWait := 0.9, 0.8
+				if i == 4 {
+					lockSev = 0.45
+					if tc.borderAll {
+						lockWait = 0.45
+					}
+				}
+				corpus = append(corpus, runVec("lock-"+string(rune('a'+i)), map[string]float64{
+					"saturation.locking.severe": lockSev, "innodb.row_lock_waits.high": lockWait,
+					"saturation.storage.severe": 0, "io.latency.high": 0,
+				}, ""))
+				corpus = append(corpus, runVec("io-"+string(rune('a'+i)), map[string]float64{
+					"saturation.locking.severe": 0, "innodb.row_lock_waits.high": 0,
+					"saturation.storage.severe": 0.9, "io.latency.high": 0.7,
+				}, ""))
+			}
+			pack, err := cluster.Discover(corpus, cluster.DiscoverOptions{Method: cluster.MethodItemsets, K: 2, MinRuns: 4})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var lock *cluster.Cluster
+			for _, c := range pack.Clusters {
+				for _, m := range c.Members {
+					if m.Classifier == "saturation.locking" {
+						lock = c
+					}
+				}
+			}
+			if lock == nil {
+				t.Fatalf("no cluster kept saturation.locking: %+v", pack.Clusters)
+			}
+			if len(lock.Members) != 2 {
+				t.Errorf("the borderline run should not cost the signature a member: %+v", lock.Members)
+			}
+			if lock.Discovered.Runs != 5 || !strings.Contains(strings.Join(lock.Discovered.Tickets, ","), "lock-e") {
+				t.Errorf("lock-e should belong to the lock group: %+v", lock.Discovered)
+			}
+		})
 	}
 }

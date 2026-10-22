@@ -63,6 +63,11 @@ type options struct {
 	top          int
 	k            int
 	minRuns      int
+	method       string
+	minSupport   float64
+	minMembers   int
+	present      float64
+	tolerance    float64
 	saveTo       string
 	requireShare bool
 	latest       bool
@@ -159,6 +164,11 @@ func run(args []string) error {
 	fl.BoolVar(&o.requireShare, "require-shared", false, "match: only propose tickets that share a matched cluster")
 	fl.BoolVar(&o.latest, "latest", true, "match/cluster: use only the newest run per ticket")
 	fl.IntVar(&o.k, "k", 0, "cluster: number of groups to propose (0 = one per four runs)")
+	fl.StringVar(&o.method, "method", "kmedoids", "cluster: discovery method -- kmedoids (one group per run), itemsets (modifiers present together; groups may overlap) or both")
+	fl.IntVar(&o.minMembers, "min-members", 0, "cluster: with -method itemsets, the smallest signature proposed (default 2; 1 allows single-classifier shapes)")
+	fl.Float64Var(&o.present, "present", 0, "cluster: degree at which a modifier counts as present for discovery (default 0.5)")
+	fl.Float64Var(&o.tolerance, "tolerance", 0, "cluster: with -method itemsets, share of a group's runs a supporting member may be missing from (default 0.2)")
+	fl.Float64Var(&o.minSupport, "min-support", 0, "cluster: with -method itemsets, share of stored runs a group needs (default 0.1, never fewer than two runs)")
 	fl.IntVar(&o.minRuns, "min-runs", 0, "cluster: stored runs required before discovery will propose anything (default 6)")
 	fl.StringVar(&o.saveTo, "save", "", "cluster: write the proposed pack to this file")
 	fl.StringVar(&o.summary, "summary", "", "annotate: one-line description of the ticket")
@@ -316,7 +326,7 @@ stage #3, clusters:
                  why each matched cluster was selected: every member, how much
                  it counted, the value its classifier judged and the stretches
                  of the capture in which the condition held
-  ashx cluster   -db cases.db [-k N] [-min-runs N] [-save clusters/discovered.json]
+  ashx cluster   -db cases.db [-method kmedoids|itemsets|both] [-k N] [-min-runs N] [-min-support F] [-min-members N] [-present F] [-tolerance F] [-save clusters/discovered.json]
   ashx annotate  -ticket ID -summary "..." -resolution "..."
   ashx eval      -db cases.db [-labels labels.json] [-gate hard|soft|compare] [-format json]
                  replay hand-labelled tickets, each left out of the corpus, and
@@ -2102,17 +2112,27 @@ func cmdCluster(o *options) error {
 		len(names), len(corpus), o.cutoff*100)
 
 	// Then: what the data itself groups into.
-	pack, derr := cluster.Discover(corpus, cluster.DiscoverOptions{K: o.k, MinRuns: o.minRuns})
+	method, err := cluster.ParseMethod(o.method)
+	if err != nil {
+		return err
+	}
+	pack, derr := cluster.Discover(corpus, cluster.DiscoverOptions{
+		Method: method, K: o.k, MinRuns: o.minRuns, MinSupport: o.minSupport,
+		MinMembers: o.minMembers, Present: o.present, Tolerance: o.tolerance, Cutoff: o.cutoff,
+	})
 	if derr != nil {
 		fmt.Fprintf(os.Stderr, "\ndiscovery: %v\n", derr)
 		return nil
 	}
-	fmt.Printf("\ndiscovered %d candidate cluster(s):\n\n", len(pack.Clusters))
+	fmt.Printf("\ndiscovered %d candidate cluster(s) by %s:\n\n", len(pack.Clusters), method)
 	for _, c := range pack.Clusters {
 		fmt.Printf("%s -- %s\n", c.Name, c.Title)
 		if c.Discovered != nil {
 			fmt.Printf("  medoid: %s   tickets: %s\n", c.Discovered.Medoid,
 				strings.Join(c.Discovered.Tickets, ", "))
+			if c.Discovered.Note != "" {
+				fmt.Printf("  %s\n", c.Discovered.Note)
+			}
 		}
 		for i := range c.Members {
 			m := &c.Members[i]

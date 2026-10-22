@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"ash/internal/store"
 )
@@ -18,10 +19,46 @@ import (
 // pack you read, edit and commit, with the provenance of each cluster
 // recorded alongside it.
 
+// Method is how discovery groups the stored runs.
+type Method string
+
+const (
+	// MethodKMedoids partitions the runs by cosine distance and then reads a
+	// signature off each group. Every run lands in exactly one group.
+	MethodKMedoids Method = "kmedoids"
+	// MethodItemsets mines the sets of modifiers that are present together,
+	// and names a group by the smallest such set that picks it out. A run can
+	// belong to several groups, and no number of groups has to be chosen.
+	MethodItemsets Method = "itemsets"
+	// MethodBoth runs both and proposes the two sets side by side. The
+	// methods fail differently -- itemsets on noisy presence, k-medoids on
+	// overlapping shapes -- so a cluster only one of them finds is worth a
+	// look, and one neither finds is less likely to be there.
+	MethodBoth Method = "both"
+)
+
+// Methods lists the discovery methods by name.
+func Methods() []string {
+	return []string{string(MethodKMedoids), string(MethodItemsets), string(MethodBoth)}
+}
+
+// ParseMethod reads a method name; empty is MethodKMedoids.
+func ParseMethod(s string) (Method, error) {
+	switch Method(strings.ToLower(s)) {
+	case "", MethodKMedoids:
+		return MethodKMedoids, nil
+	case MethodItemsets, MethodBoth:
+		return Method(strings.ToLower(s)), nil
+	}
+	return "", fmt.Errorf("unknown discovery method %q: want %s", s, strings.Join(Methods(), ", "))
+}
+
 // DiscoverOptions controls the proposal.
 type DiscoverOptions struct {
-	// K is the number of clusters. Zero picks one per about four runs,
-	// bounded to [2, 12].
+	// Method picks the algorithm; empty is MethodKMedoids.
+	Method Method
+	// K is the number of clusters -- for itemsets, the most that are
+	// proposed. Zero picks one per about four runs, bounded to [2, 12].
 	K int
 	// MaxMembers caps the signature size. A cluster is meant to be a
 	// *minimal* set, so a long signature defeats the purpose.
@@ -35,6 +72,20 @@ type DiscoverOptions struct {
 	MinRuns int
 	// Seed makes the medoid initialisation reproducible.
 	Seed int64
+	// MinSupport is the share of runs an itemset must be present in, and
+	// never fewer than two runs. Itemsets only.
+	MinSupport float64
+	// MinMembers is the smallest signature worth proposing. A set of one is
+	// a classifier, not a cluster, so it defaults to 2. Itemsets only.
+	MinMembers int
+	// Tolerance is the share of a group's runs a supporting member may be
+	// missing from (default 0.2). Defining members get none: they are what
+	// the group is. Itemsets only.
+	Tolerance float64
+	// Cutoff is the fuzzy membership at which a run outside the crisp group
+	// is admitted to it anyway (default 0.4, the match cut-off). Itemsets
+	// only.
+	Cutoff float64
 }
 
 func (o *DiscoverOptions) defaults(n int) {
@@ -59,17 +110,72 @@ func (o *DiscoverOptions) defaults(n int) {
 	if o.Seed == 0 {
 		o.Seed = 1
 	}
+	if o.MinSupport <= 0 {
+		o.MinSupport = 0.1
+	}
+	if o.MinMembers <= 0 {
+		o.MinMembers = 2
+	}
+	if o.Tolerance <= 0 {
+		o.Tolerance = 0.2
+	}
+	if o.Tolerance >= 1 {
+		o.Tolerance = 0.99
+	}
+	if o.Cutoff <= 0 {
+		o.Cutoff = 0.4
+	}
 }
 
 // Discover groups the stored runs by their classifier profiles and turns each
 // group into a candidate cluster.
 func Discover(corpus []*store.RunVector, opts DiscoverOptions) (*Pack, error) {
+	method, err := ParseMethod(string(opts.Method))
+	if err != nil {
+		return nil, err
+	}
 	opts.defaults(len(corpus))
 	if len(corpus) < opts.MinRuns {
 		return nil, fmt.Errorf("only %d stored run(s): clustering needs at least %d to say anything "+
 			"that is not an artefact of the sample. Import more tickets, or write the clusters by hand "+
 			"in clusters/*.json", len(corpus), opts.MinRuns)
 	}
+	switch method {
+	case MethodItemsets:
+		return discoverItemsets(corpus, opts)
+	case MethodBoth:
+		return discoverBoth(corpus, opts)
+	}
+	return discoverKMedoids(corpus, opts)
+}
+
+// discoverBoth proposes the union. One method failing is reported in the
+// description rather than sinking the other's proposals.
+func discoverBoth(corpus []*store.RunVector, opts DiscoverOptions) (*Pack, error) {
+	km, kerr := discoverKMedoids(corpus, opts)
+	is, ierr := discoverItemsets(corpus, opts)
+	if kerr != nil && ierr != nil {
+		return nil, fmt.Errorf("kmedoids: %v; itemsets: %v", kerr, ierr)
+	}
+	pack := &Pack{Pack: "discovered"}
+	var desc []string
+	for _, part := range []struct {
+		name string
+		p    *Pack
+		err  error
+	}{{"k-medoids", km, kerr}, {"itemsets", is, ierr}} {
+		if part.err != nil {
+			desc = append(desc, fmt.Sprintf("%s proposed nothing: %v.", part.name, part.err))
+			continue
+		}
+		desc = append(desc, part.p.Description)
+		pack.Clusters = append(pack.Clusters, part.p.Clusters...)
+	}
+	pack.Description = strings.Join(desc, " ")
+	return pack, nil
+}
+
+func discoverKMedoids(corpus []*store.RunVector, opts DiscoverOptions) (*Pack, error) {
 
 	// Compare runs only on the modifiers they both decided, which is what
 	// Similarity already does; 1 - cosine is the distance.
