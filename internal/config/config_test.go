@@ -159,3 +159,56 @@ func TestBrevityIsChecked(t *testing.T) {
 		t.Errorf("unknown brevity: %v", err)
 	}
 }
+
+// The OAuth settings are checked as the file loads, so a mistake shows up
+// before a login is attempted.
+func TestOAuthSettingsAreChecked(t *testing.T) {
+	load := func(auth string) error {
+		path := filepath.Join(t.TempDir(), "ash.json")
+		os.WriteFile(path, []byte(`{"mcpServers": {"tickets": {"url": "https://sn.example.com/mcp", "auth": {"type": "oauth", "client_id": "ash"`+auth+`}}}}`), 0o600)
+		_, err := config.Load(path)
+		return err
+	}
+	for _, ok := range []string{
+		``,
+		`, "token_auth_method": "none", "redirect_uri": "http://localhost:8765/callback"`,
+		`, "client_secret_env": "X", "token_auth_method": "client_secret_basic"`,
+		`, "client_secret": "s", "token_auth_method": "client_secret_post"`,
+		`, "redirect_uri": "https://callback.example.com/ash"`,
+		`, "auth_url": "https://sn/oauth_auth.do", "token_url": "https://sn/oauth_token.do", "revocation_url": "https://sn/oauth_revoke.do"`,
+	} {
+		if err := load(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for bad, want := range map[string]string{
+		`, "token_auth_method": "client_secret_jwt"`:                   "token_auth_method",
+		`, "token_auth_method": "client_secret_basic"`:                 "needs client_secret",
+		`, "token_auth_method": "none", "client_secret": "s"`:          "public client",
+		`, "client_secret": "s", "client_secret_env": "X"`:             "not both",
+		`, "redirect_uri": "http://localhost/callback"`:                "with a port",
+		`, "redirect_uri": "/callback"`:                                "absolute",
+		`, "redirect_uri": "http://localhost:1/c", "redirect_port": 2`: "not both",
+		`, "revocation_url": "oauth_revoke.do"`:                        "revocation_url",
+	} {
+		if err := load(bad); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want an error about %q", bad, err, want)
+		}
+	}
+}
+
+func TestSecretsFromTheEnvironment(t *testing.T) {
+	t.Setenv("ASH_TEST_SECRET", "from-env")
+	t.Setenv("ASH_TEST_KEY", "key-from-env")
+	a := &config.MCPAuth{ClientSecretEnv: "ASH_TEST_SECRET"}
+	if a.Secret() != "from-env" {
+		t.Errorf("secret %q", a.Secret())
+	}
+	if a.Redirect() != "http://localhost:8765/callback" {
+		t.Errorf("default redirect %q", a.Redirect())
+	}
+	s := &config.MCPServer{Headers: map[string]string{"a": "1"}, HeadersEnv: map[string]string{"x-sn-apikey": "ASH_TEST_KEY"}}
+	if h := s.HeaderValues(); h["a"] != "1" || h["x-sn-apikey"] != "key-from-env" {
+		t.Errorf("headers %v", h)
+	}
+}

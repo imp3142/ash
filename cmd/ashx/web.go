@@ -58,6 +58,9 @@ const maxCached = 6
 type server struct {
 	base   options
 	public bool
+	// port is the port the interface listens on: a login whose redirect URI
+	// is this machine on this port comes back here (see loginCallback).
+	port string
 
 	// mu guards the cache and serialises analyses: they are CPU-bound, and
 	// two of the same directory at once would do the work twice.
@@ -86,11 +89,12 @@ type sources struct {
 
 func cmdServe(o *options) error {
 	s := &server{base: *o, cache: map[string]*analysed{}}
-	host, _, err := net.SplitHostPort(o.listen)
+	host, port, err := net.SplitHostPort(o.listen)
 	if err != nil {
 		return fmt.Errorf("-listen %q: %w", o.listen, err)
 	}
 	s.public = !isLoopback(host)
+	s.port = port
 
 	static, err := fs.Sub(webFS, "web")
 	if err != nil {
@@ -117,7 +121,7 @@ func cmdServe(o *options) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: s.guard(mux), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: s.guard(s.loginCallback(mux)), ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, cancel := signalContext()
 	defer cancel()

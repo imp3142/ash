@@ -1985,13 +1985,29 @@ function authPanel() {
       !a.servers.length ? el('p', { class: 'muted' }, 'No MCP server in ash.json asks for a login.') : null,
       a.servers.map((s) => el('div', { class: 'auth-row' },
         el('div', {}, el('strong', { class: 'mono' }, s.server), el('div', { class: 'dim mono' }, s.url)),
-        el('div', {}, s.in_progress ? [el('span', { class: 'spinner' }), 'waiting for the login in the other tab… ', el('a', { href: s.auth_url, target: '_blank', rel: 'noopener' }, 'open it again')]
+        el('div', {}, s.in_progress && s.manual ? pasteBack(s)
+          : s.in_progress ? [el('span', { class: 'spinner' }), 'waiting for the login in the other tab… ', el('a', { href: s.auth_url, target: '_blank', rel: 'noopener' }, 'open it again')]
           : s.logged_in ? el('span', {}, '✓ logged in', s.can_renew ? el('span', { class: 'dim' }, ' — renewed automatically') : '')
             : el('span', { class: 'dim' }, 'not logged in'),
           s.error ? el('div', { class: 'note err' }, s.error) : null),
         el('div', {}, !a.login_allowed ? el('span', { class: 'muted' }, `log in on the server: ashx mcp login ${s.server}`)
           : s.logged_in ? el('button', { onclick: () => act(s.server, true) }, 'Log out')
             : el('button', { class: 'primary', disabled: s.in_progress, onclick: () => act(s.server, false) }, 'Log in'))))));
+  };
+  // A hosted redirect URI sends the browser somewhere ASH cannot listen:
+  // the person copies that address back here.
+  const pasteBack = (s) => {
+    const input = el('input', { placeholder: s.redirect + '?code=…', spellcheck: 'false', style: 'width:100%' });
+    return el('div', {},
+      el('div', { class: 'dim' }, 'After logging in (', el('a', { href: s.auth_url, target: '_blank', rel: 'noopener' }, 'open the login page'),
+        '), the browser lands on ', el('span', { class: 'mono' }, s.redirect), '. Paste that whole address:'),
+      el('form', { class: 'row', onsubmit: async (e) => {
+        e.preventDefault();
+        try { await api('/api/mcp/login', { server: s.server, callback: input.value }); } catch (err) {
+          state.auth = { ...(state.auth || {}), error: err.message };
+        }
+        await refreshAuth(); draw();
+      } }, input, el('button', { class: 'primary' }, 'Finish login')));
   };
   const act = async (server, logout) => {
     // Opened now, while the click still counts as the user's: a tab opened
@@ -2007,8 +2023,9 @@ function authPanel() {
       state.auth = { ...(state.auth || {}), error: e.message }; draw(); return;
     }
     await refreshAuth(); draw();
-    // Poll while a login is under way in the other tab.
-    for (let i = 0; i < 150 && (state.auth.servers || []).some((s) => s.in_progress); i++) {
+    // Poll while a login is under way in the other tab; a pasted one
+    // finishes from this page.
+    for (let i = 0; i < 150 && (state.auth.servers || []).some((s) => s.in_progress && !s.manual); i++) {
       await new Promise((r) => setTimeout(r, 2000));
       await refreshAuth(); draw();
     }

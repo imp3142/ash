@@ -104,7 +104,7 @@ func (s *Server) connect(ctx context.Context) error {
 	var transport mcp.Transport
 	switch {
 	case s.Spec.URL != "":
-		var rt http.RoundTripper = headerTransport{http.DefaultTransport, s.Spec.Headers}
+		var rt http.RoundTripper = headerTransport{http.DefaultTransport, s.Spec.HeaderValues()}
 		if s.Spec.Auth != nil {
 			src, err := newOAuthSource(ctx, s.Spec)
 			if err != nil {

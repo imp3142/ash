@@ -10,6 +10,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -80,6 +81,10 @@ type MCPServer struct {
 	// Headers are sent with every request to a URL server: an API key
 	// ("x-sn-apikey"), or whatever a gateway asks for.
 	Headers map[string]string `json:"headers,omitempty"`
+	// HeadersEnv are headers whose values are read from environment
+	// variables, header name -> variable name, so a key need not be written
+	// into the file.
+	HeadersEnv map[string]string `json:"headers_env,omitempty"`
 	// Auth logs in to a URL server that wants an OAuth token (see
 	// `ashx mcp login`).
 	Auth *MCPAuth `json:"auth,omitempty"`
@@ -96,24 +101,44 @@ type MCPServer struct {
 }
 
 // MCPAuth is OAuth for an MCP server over HTTP, the way ServiceNow's MCP
-// servers want it: an OAuth app registered on the server's side (client ID
-// and secret), a person logging in once in the browser (authorisation code
-// with PKCE, via `ashx mcp login`), and a refresh token kept on this machine
-// that ASH renews access tokens with from then on.
+// servers want it: an OAuth client registered by the server's administrator
+// (a client ID, and a secret only for a confidential client), a person
+// logging in once in the browser (authorisation code with PKCE S256, via
+// `ashx mcp login`), and a refresh token kept on this machine that ASH
+// renews access tokens with from then on.
 type MCPAuth struct {
 	// Type is "oauth".
-	Type         string `json:"type"`
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret,omitempty"`
-	// RedirectPort is the local port the login waits on for the browser to
-	// come back, http://127.0.0.1:<port>/callback. The OAuth app must allow
-	// exactly that redirect URI. Default 8765.
-	RedirectPort int      `json:"redirect_port,omitempty"`
-	Scopes       []string `json:"scopes,omitempty"`
-	// AuthURL and TokenURL are the authorisation and token endpoints; empty
-	// discovers them from the server (RFC 9728 and RFC 8414).
-	AuthURL  string `json:"auth_url,omitempty"`
-	TokenURL string `json:"token_url,omitempty"`
+	Type     string `json:"type"`
+	ClientID string `json:"client_id"`
+	// ClientSecret is for a confidential client only; a public client (a
+	// tool on a laptop) has none and relies on PKCE. ClientSecretEnv names
+	// an environment variable holding it instead, which keeps the secret
+	// out of the file.
+	ClientSecret    string `json:"client_secret,omitempty"`
+	ClientSecretEnv string `json:"client_secret_env,omitempty"`
+	// TokenAuthMethod is how the client authenticates at the token
+	// endpoint: "client_secret_basic" (HTTP Basic), "client_secret_post"
+	// (in the form) or "none" (a public client). Empty: none without a
+	// secret, otherwise whichever the server accepts.
+	TokenAuthMethod string `json:"token_auth_method,omitempty"`
+	// RedirectURI is where the server sends the browser back after the
+	// login. It must match the URI registered for the client exactly --
+	// localhost and 127.0.0.1 are different URIs. A loopback URI
+	// (localhost, 127.0.0.1, [::1]) is listened on by ASH; any other is a
+	// hosted callback, and the address the browser lands on is pasted back.
+	// Empty: http://localhost:<redirect_port>/callback.
+	RedirectURI string `json:"redirect_uri,omitempty"`
+	// RedirectPort is the port of the default redirect URI. Default 8765.
+	RedirectPort int `json:"redirect_port,omitempty"`
+	// Scopes are sent only when set; ServiceNow's MCP servers advertise
+	// none, so leave them empty unless the administrator says otherwise.
+	Scopes []string `json:"scopes,omitempty"`
+	// AuthURL, TokenURL and RevocationURL are the authorisation, token and
+	// revocation endpoints; empty ones are discovered from the server (RFC
+	// 9728 and RFC 8414). The revocation endpoint is used at logout.
+	AuthURL       string `json:"auth_url,omitempty"`
+	TokenURL      string `json:"token_url,omitempty"`
+	RevocationURL string `json:"revocation_url,omitempty"`
 	// Resource is sent as the RFC 8707 resource parameter, which the MCP
 	// authorisation spec asks for. Empty sends the server URL; "-" sends
 	// none, for authorisation servers that reject it.
@@ -126,6 +151,43 @@ func (a *MCPAuth) Port() int {
 		return a.RedirectPort
 	}
 	return 8765
+}
+
+// Redirect is the redirect URI, defaulted.
+func (a *MCPAuth) Redirect() string {
+	if a.RedirectURI != "" {
+		return a.RedirectURI
+	}
+	return fmt.Sprintf("http://localhost:%d/callback", a.Port())
+}
+
+// Secret is the client secret, from the file or from its environment
+// variable; empty for a public client.
+func (a *MCPAuth) Secret() string {
+	if a.ClientSecret != "" {
+		return a.ClientSecret
+	}
+	if a.ClientSecretEnv != "" {
+		return os.Getenv(a.ClientSecretEnv)
+	}
+	return ""
+}
+
+// HeaderValues are a server's headers with the environment ones filled in.
+func (s *MCPServer) HeaderValues() map[string]string {
+	if len(s.HeadersEnv) == 0 {
+		return s.Headers
+	}
+	out := map[string]string{}
+	for k, v := range s.Headers {
+		out[k] = v
+	}
+	for k, env := range s.HeadersEnv {
+		if v := os.Getenv(env); v != "" {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // TicketSource says how to turn a ticket identifier into ticket text.
@@ -256,7 +318,7 @@ func (c *Config) check() error {
 		if (s.Command == "") == (s.URL == "") {
 			return fmt.Errorf("mcp server %q needs exactly one of command or url", name)
 		}
-		if len(s.Headers) > 0 && s.URL == "" {
+		if (len(s.Headers) > 0 || len(s.HeadersEnv) > 0) && s.URL == "" {
 			return fmt.Errorf("mcp server %q: headers apply to a url server only (a command server takes env)", name)
 		}
 		if a := s.Auth; a != nil {
@@ -269,6 +331,28 @@ func (c *Config) check() error {
 				return fmt.Errorf("mcp server %q: oauth needs client_id (from the OAuth app registered for ASH)", name)
 			case a.RedirectPort < 0 || a.RedirectPort > 65535:
 				return fmt.Errorf("mcp server %q: redirect_port %d is not a port", name, a.RedirectPort)
+			case a.ClientSecret != "" && a.ClientSecretEnv != "":
+				return fmt.Errorf("mcp server %q: give client_secret or client_secret_env, not both", name)
+			}
+			if err := checkRedirect(a); err != nil {
+				return fmt.Errorf("mcp server %q: %w", name, err)
+			}
+			switch a.TokenAuthMethod {
+			case "", "none":
+				if a.TokenAuthMethod == "none" && a.ClientSecret != "" {
+					return fmt.Errorf("mcp server %q: token_auth_method none is a public client, which has no client_secret", name)
+				}
+			case "client_secret_basic", "client_secret_post":
+				if a.ClientSecret == "" && a.ClientSecretEnv == "" {
+					return fmt.Errorf("mcp server %q: token_auth_method %s needs client_secret or client_secret_env", name, a.TokenAuthMethod)
+				}
+			default:
+				return fmt.Errorf("mcp server %q: token_auth_method %q: want client_secret_basic, client_secret_post or none", name, a.TokenAuthMethod)
+			}
+			for _, u := range []struct{ k, v string }{{"auth_url", a.AuthURL}, {"token_url", a.TokenURL}, {"revocation_url", a.RevocationURL}} {
+				if u.v != "" && !strings.HasPrefix(u.v, "https://") && !strings.HasPrefix(u.v, "http://") {
+					return fmt.Errorf("mcp server %q: %s %q is not a URL", name, u.k, u.v)
+				}
 			}
 		}
 	}
@@ -373,9 +457,23 @@ const Example = `{
       "url": "https://example.service-now.com/sncapps/mcp-server/mcp/<server>",
       "auth": {
         "type": "oauth",
-        "client_id": "<OAuth app client ID>",
-        "client_secret": "<OAuth app client secret>"
+        "client_id": "<client ID registered by the ServiceNow admin>",
+        "token_auth_method": "none",
+        "redirect_uri": "http://localhost:8765/callback",
+        "auth_url": "https://example.service-now.com/oauth_auth.do",
+        "token_url": "https://example.service-now.com/oauth_token.do",
+        "revocation_url": "https://example.service-now.com/oauth_revoke.do"
       }
+    },
+    "tickets-confidential": {
+      "url": "https://example.service-now.com/sncapps/mcp-server/mcp/<server>",
+      "auth": {
+        "type": "oauth",
+        "client_id": "<client ID>",
+        "client_secret_env": "SN_MCP_CLIENT_SECRET",
+        "token_auth_method": "client_secret_basic"
+      },
+      "disabled": true
     },
     "tickets-by-key": {
       "url": "https://tickets.example.com/mcp",
@@ -401,3 +499,28 @@ const Example = `{
   }
 }
 `
+
+// checkRedirect checks a redirect URI: absolute, with a path, and when it is
+// a loopback one, plain http on an explicit port ASH can listen on.
+func checkRedirect(a *MCPAuth) error {
+	u, err := url.Parse(a.Redirect())
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return fmt.Errorf("redirect_uri %q is not an absolute URL", a.Redirect())
+	}
+	if a.RedirectURI != "" && a.RedirectPort != 0 {
+		return fmt.Errorf("give redirect_uri or redirect_port, not both")
+	}
+	if IsLoopback(u.Hostname()) && (u.Scheme != "http" || u.Port() == "") {
+		return fmt.Errorf("redirect_uri %q: a local redirect is plain http with a port, e.g. http://localhost:8765/callback", a.Redirect())
+	}
+	return nil
+}
+
+// IsLoopback reports whether a redirect host is this machine.
+func IsLoopback(host string) bool {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
+}

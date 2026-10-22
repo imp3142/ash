@@ -1122,36 +1122,65 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
 ASH reads tickets through an MCP server configured in `ash.json`. The server
 is either a local command (stdio) or a URL (streamable HTTP).
 
-**OAuth login (ServiceNow's MCP servers).** These want an OAuth access
-token, and they offer only a person's login (authorisation code) and
-renewal (refresh token). The setup needs an OAuth app registered in
-ServiceNow for ASH, whose redirect URI is `http://127.0.0.1:8765/callback`
-(or another port, set as `redirect_port`):
+**OAuth login (ServiceNow's MCP servers).** These want an OAuth bearer
+token on every request -- a request without one gets HTTP 401
+`{"error":"Authorization header not found"}`, whatever other key it carries --
+and they offer only a person's login (authorisation code with PKCE S256) and
+its renewal (refresh token). An administrator registers an OAuth client for
+ASH on the instance (there is no dynamic registration), with the exact
+redirect URI ASH will use. Every credential and endpoint has a place in
+`ash.json`:
 
 ```json
 {
   "mcpServers": {
     "tickets": {
       "url": "https://<instance>.service-now.com/sncapps/mcp-server/mcp/<server>",
-      "auth": {"type": "oauth", "client_id": "<client ID>", "client_secret": "<client secret>"}
+      "auth": {
+        "type": "oauth",
+        "client_id": "<client ID from the administrator>",
+        "token_auth_method": "none",
+        "redirect_uri": "http://localhost:8765/callback",
+        "auth_url": "https://<instance>.service-now.com/oauth_auth.do",
+        "token_url": "https://<instance>.service-now.com/oauth_token.do",
+        "revocation_url": "https://<instance>.service-now.com/oauth_revoke.do"
+      }
     }
   }
 }
 ```
 
+| field | what it is |
+|---|---|
+| `client_id` | the client the administrator registered |
+| `client_secret` / `client_secret_env` | a confidential client's secret, in the file or in an environment variable; a public client (a tool on a laptop) has none and relies on PKCE |
+| `token_auth_method` | `none` (public), `client_secret_basic` (HTTP Basic) or `client_secret_post` (in the form); empty picks `none` without a secret, else whichever the server accepts |
+| `redirect_uri` | must match the registered URI exactly (`localhost` and `127.0.0.1` differ). A loopback URI is listened on -- `localhost` on both IPv4 and IPv6; any other is a hosted callback, and the address the browser lands on is pasted back. Default `http://localhost:8765/callback`, or that port from `redirect_port` |
+| `auth_url`, `token_url`, `revocation_url` | the endpoints; empty ones are discovered from the server's metadata (RFC 9728, RFC 8414) |
+| `scopes` | sent only when set; ServiceNow advertises none, so leave it out unless the administrator says otherwise |
+| `resource` | the RFC 8707 resource parameter; empty sends the server URL, `"-"` sends none |
+
 Then log in once. You can do it from the terminal with `ashx mcp login`, or
 from the web interface: *Ticket server: log in* in the header, or the panel
 on the Reply tab. Either way:
-- the ServiceNow login page opens in the browser, with PKCE;
-- the redirect comes back to `127.0.0.1`;
+- the ServiceNow login page opens in the browser, with PKCE S256;
+- the redirect comes back to the `redirect_uri` -- ASH's own listener, or,
+  for a hosted callback, the address you paste back;
 - the tokens are stored in `~/.config/ash/tokens/`, readable only by you;
 - from then on ASH renews the access token by itself, storing a rotated
   refresh token, and retries once when the server refuses a token.
 
-`ashx mcp logout` forgets the tokens. The authorisation and token endpoints
-are discovered from the server, or `auth_url` / `token_url` name them. The
-web login is offered only on loopback: the redirect comes back to the machine
-the browser runs on.
+A redirect URI that is the web interface's own address -- `localhost` on the
+port `ashx serve` listens on, e.g. `http://localhost:8347/callback` -- is
+taken by the interface itself: log in from its *Ticket server* panel, and the
+browser's return trip finishes the login there. `ashx mcp login` cannot
+listen on that port while the interface runs, and says so.
+
+`ashx mcp logout` revokes the refresh token at the revocation endpoint and
+forgets the tokens. The web login is offered only on loopback: the redirect
+comes back to the machine the browser runs on. Tool names come from the
+server's `tools/list` after the login (`ashx mcp` lists them); set
+`ticket.tool` from that list.
 
 **API key in a header.** A URL server that wants an API key gets it as a
 header on every request:
@@ -1168,9 +1197,10 @@ header on every request:
 }
 ```
 
-`ash.json` holds the key, and it is kept out of git. `ashx mcp` lists the
-configured servers and their tools, which is the quick way to check that the
-key is accepted.
+`ash.json` holds the key, and it is kept out of git; `headers_env` takes a
+header's value from an environment variable instead (`{"x-sn-apikey":
+"SN_API_KEY"}`). `ashx mcp` lists the configured servers and their tools,
+which is the quick way to check that the key is accepted.
 
 ### Error logs, by version
 

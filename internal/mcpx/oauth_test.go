@@ -32,6 +32,10 @@ type fakeSN struct {
 	n         int
 	refreshes int
 	expiresIn int
+	// revoked records the tokens revoked at logout; basic records whether
+	// the last token request authenticated with HTTP Basic.
+	revoked []string
+	basic   bool
 }
 
 func newFakeSN(t *testing.T) *fakeSN {
@@ -50,12 +54,13 @@ func newFakeSN(t *testing.T) *fakeSN {
 	})
 	mux.HandleFunc("/.well-known/oauth-authorization-server/mcp/server", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"authorization_endpoint": srv.URL + "/oauth_auth.do",
-			"token_endpoint": srv.URL + "/oauth_token.do", "grant_types_supported": []string{"authorization_code", "refresh_token"}})
+			"token_endpoint": srv.URL + "/oauth_token.do", "revocation_endpoint": srv.URL + "/oauth_revoke.do",
+			"grant_types_supported": []string{"authorization_code", "refresh_token"}})
 	})
 	// The browser lands here; a logged-in user is sent straight back.
 	mux.HandleFunc("/oauth_auth.do", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Get("client_id") != "ash" || q.Get("code_challenge_method") != "S256" || q.Get("resource") != f.URL {
+		if (q.Get("client_id") != "ash" && q.Get("client_id") != "pub") || q.Get("code_challenge_method") != "S256" || q.Get("resource") != f.URL {
 			http.Error(w, "bad authorisation request", http.StatusBadRequest)
 			return
 		}
@@ -74,7 +79,10 @@ func newFakeSN(t *testing.T) *fakeSN {
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if id != "ash" || sec != "s3cret" {
+		f.basic = ok
+		// "ash" is a confidential client; "pub" a public one, which sends
+		// no secret and relies on PKCE.
+		if !(id == "ash" && sec == "s3cret") && !(id == "pub" && sec == "") {
 			http.Error(w, `{"error":"invalid_client"}`, http.StatusUnauthorized)
 			return
 		}
@@ -103,6 +111,15 @@ func newFakeSN(t *testing.T) *fakeSN {
 		f.access[at], f.refresh[rt] = true, true
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"token_type":"Bearer","expires_in":%d}`, at, rt, f.expiresIn)
+	})
+	mux.HandleFunc("/oauth_revoke.do", func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		tok := r.Form.Get("token")
+		delete(f.refresh, tok)
+		delete(f.access, tok)
+		f.revoked = append(f.revoked, tok)
 	})
 	mux.HandleFunc("/mcp/server", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -164,7 +181,7 @@ func TestOAuthLoginThenConnect(t *testing.T) {
 
 	f := newFakeSN(t)
 	spec := &config.MCPServer{Name: "tickets", URL: f.URL,
-		Auth: &config.MCPAuth{Type: "oauth", ClientID: "ash", ClientSecret: "s3cret", RedirectPort: freePort(t)}}
+		Auth: &config.MCPAuth{Type: "oauth", ClientID: "ash", ClientSecret: "s3cret", RedirectURI: fmt.Sprintf("http://127.0.0.1:%d/callback", freePort(t))}}
 
 	// Before logging in, the server is down and says what to do.
 	pool, err := connected(t, spec)
@@ -176,7 +193,7 @@ func TestOAuthLoginThenConnect(t *testing.T) {
 		t.Fatal("logged in before logging in")
 	}
 
-	if err := mcpx.Login(context.Background(), spec, func(string) {}); err != nil {
+	if err := mcpx.Login(context.Background(), spec, func(string) {}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if st := mcpx.LoginStatus(spec); !st.LoggedIn || !st.CanRenew {
@@ -207,9 +224,14 @@ func TestOAuthLoginThenConnect(t *testing.T) {
 	}
 	pool.Close()
 
-	// Logging out forgets the tokens.
-	if err := mcpx.Logout(spec); err != nil {
+	// Logging out revokes the refresh token at the discovered revocation
+	// endpoint and forgets the tokens.
+	rev, err := mcpx.Logout(context.Background(), spec)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.HasPrefix(rev, "revoked at ") || len(f.revoked) != 1 || !strings.HasPrefix(f.revoked[0], "refresh-") {
+		t.Errorf("revocation %q, server saw %v", rev, f.revoked)
 	}
 	if mcpx.LoginStatus(spec).LoggedIn {
 		t.Error("still logged in after logout")
@@ -226,7 +248,7 @@ func TestStartLoginFinishesOnItsOwn(t *testing.T) {
 
 	f := newFakeSN(t)
 	spec := &config.MCPServer{Name: "tickets", URL: f.URL,
-		Auth: &config.MCPAuth{Type: "oauth", ClientID: "ash", ClientSecret: "s3cret", RedirectPort: freePort(t)}}
+		Auth: &config.MCPAuth{Type: "oauth", ClientID: "ash", ClientSecret: "s3cret", RedirectURI: fmt.Sprintf("http://127.0.0.1:%d/callback", freePort(t))}}
 	flow, err := mcpx.StartLogin(context.Background(), spec)
 	if err != nil {
 		t.Fatal(err)
@@ -247,5 +269,90 @@ func TestStartLoginFinishesOnItsOwn(t *testing.T) {
 	}
 	if !mcpx.LoginStatus(spec).LoggedIn {
 		t.Error("not logged in after the flow finished")
+	}
+}
+
+func tokensIn(t *testing.T) {
+	old := mcpx.TokenDir
+	dir := t.TempDir()
+	mcpx.TokenDir = func() string { return dir }
+	t.Cleanup(func() { mcpx.TokenDir = old })
+}
+
+// A public client -- no secret, PKCE only -- on the default kind of
+// redirect URI, localhost, which the browser may reach over IPv4 or IPv6.
+func TestPublicClientOnLocalhost(t *testing.T) {
+	tokensIn(t)
+	playBrowser(t)
+	f := newFakeSN(t)
+	spec := &config.MCPServer{Name: "tickets", URL: f.URL, Auth: &config.MCPAuth{Type: "oauth", ClientID: "pub",
+		TokenAuthMethod: "none", RedirectURI: fmt.Sprintf("http://localhost:%d/cb", freePort(t))}}
+	if err := mcpx.Login(context.Background(), spec, func(string) {}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.basic {
+		t.Error("a public client sent HTTP Basic credentials")
+	}
+	pool, err := connected(t, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+}
+
+// A hosted redirect URI cannot be listened on: the person pastes the
+// address the browser was sent to, and the login finishes with it.
+func TestHostedRedirectIsPastedBack(t *testing.T) {
+	tokensIn(t)
+	f := newFakeSN(t)
+	spec := &config.MCPServer{Name: "tickets", URL: f.URL, Auth: &config.MCPAuth{Type: "oauth", ClientID: "ash",
+		ClientSecret: "s3cret", RedirectURI: "https://callback.example.com/ash"}}
+	flow, err := mcpx.StartLogin(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !flow.Manual || flow.Redirect != "https://callback.example.com/ash" {
+		t.Fatalf("manual %v, redirect %q", flow.Manual, flow.Redirect)
+	}
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := noFollow.Get(flow.AuthURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	landed := resp.Header.Get("Location")
+	if !strings.HasPrefix(landed, "https://callback.example.com/ash?code=") {
+		t.Fatalf("landed on %q", landed)
+	}
+	if err := flow.Complete("  " + landed + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if !mcpx.LoginStatus(spec).LoggedIn {
+		t.Error("not logged in")
+	}
+	if err := flow.Complete(landed); err == nil {
+		t.Error("a finished login took a second address")
+	}
+}
+
+// The secret can live in an environment variable, and be sent with HTTP
+// Basic when the client is registered for client_secret_basic.
+func TestSecretFromEnvironmentWithBasicAuth(t *testing.T) {
+	tokensIn(t)
+	playBrowser(t)
+	t.Setenv("ASH_TEST_SN_SECRET", "s3cret")
+	f := newFakeSN(t)
+	spec := &config.MCPServer{Name: "tickets", URL: f.URL, Auth: &config.MCPAuth{Type: "oauth", ClientID: "ash",
+		ClientSecretEnv: "ASH_TEST_SN_SECRET", TokenAuthMethod: "client_secret_basic",
+		RedirectURI: fmt.Sprintf("http://127.0.0.1:%d/callback", freePort(t))}}
+	if err := mcpx.Login(context.Background(), spec, func(string) {}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !f.basic {
+		t.Error("client_secret_basic did not use HTTP Basic")
+	}
+	t.Setenv("ASH_TEST_SN_SECRET", "")
+	if _, err := mcpx.StartLogin(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "ASH_TEST_SN_SECRET") {
+		t.Errorf("an unset secret variable: %v", err)
 	}
 }

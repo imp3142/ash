@@ -30,11 +30,15 @@ import (
 // and nothing a service could use on its own, so the flow is:
 //
 //   - once, `ashx mcp login <server>` opens the authorisation page in the
-//     browser (with PKCE), catches the redirect on 127.0.0.1, exchanges the
-//     code for tokens and stores them, readable only by this user;
+//     browser (with PKCE), catches the redirect on the configured loopback
+//     redirect URI -- or, for a hosted callback, takes the address the
+//     browser landed on, pasted back -- exchanges the code for tokens and
+//     stores them, readable only by this user;
 //   - from then on every connection renews the access token with the stored
 //     refresh token, and stores what the server sends back (refresh tokens
-//     may rotate).
+//     may rotate);
+//   - `ashx mcp logout <server>` revokes the refresh token at the server's
+//     revocation endpoint, when it has one, and forgets the tokens.
 //
 // The endpoints are discovered the way the MCP authorisation spec describes:
 // the server's protected-resource metadata (RFC 9728) names its
@@ -44,38 +48,67 @@ import (
 // happened, or whose tokens no longer work.
 var ErrNotLoggedIn = errors.New("not logged in")
 
-// endpoints are an authorisation server's two URLs.
+// endpoints are an authorisation server's URLs.
 type endpoints struct {
-	AuthURL  string `json:"auth_url"`
-	TokenURL string `json:"token_url"`
+	AuthURL       string `json:"auth_url"`
+	TokenURL      string `json:"token_url"`
+	RevocationURL string `json:"revocation_url,omitempty"`
+}
+
+// serverEndpoints are a server's endpoints: the configured ones, the rest
+// discovered. Revocation is optional, so only the other two force a
+// discovery.
+func serverEndpoints(ctx context.Context, spec *config.MCPServer) (endpoints, error) {
+	a := spec.Auth
+	ep := endpoints{AuthURL: a.AuthURL, TokenURL: a.TokenURL, RevocationURL: a.RevocationURL}
+	if ep.AuthURL != "" && ep.TokenURL != "" {
+		return ep, nil
+	}
+	found, err := discover(ctx, spec.URL)
+	if err != nil {
+		return ep, fmt.Errorf("finding the OAuth endpoints (set auth_url and token_url to skip discovery): %w", err)
+	}
+	if ep.AuthURL == "" {
+		ep.AuthURL = found.AuthURL
+	}
+	if ep.TokenURL == "" {
+		ep.TokenURL = found.TokenURL
+	}
+	if ep.RevocationURL == "" {
+		ep.RevocationURL = found.RevocationURL
+	}
+	return ep, nil
 }
 
 // oauthConfig builds the oauth2 configuration for a server, discovering
 // what the config does not give.
 func oauthConfig(ctx context.Context, spec *config.MCPServer) (*oauth2.Config, error) {
 	a := spec.Auth
-	ep := endpoints{AuthURL: a.AuthURL, TokenURL: a.TokenURL}
-	if ep.AuthURL == "" || ep.TokenURL == "" {
-		found, err := discover(ctx, spec.URL)
-		if err != nil {
-			return nil, fmt.Errorf("finding the OAuth endpoints (set auth_url and token_url to skip discovery): %w", err)
-		}
-		if ep.AuthURL == "" {
-			ep.AuthURL = found.AuthURL
-		}
-		if ep.TokenURL == "" {
-			ep.TokenURL = found.TokenURL
-		}
+	ep, err := serverEndpoints(ctx, spec)
+	if err != nil {
+		return nil, err
 	}
-	style := oauth2.AuthStyleAutoDetect
-	if a.ClientSecret == "" {
-		style = oauth2.AuthStyleInParams // a public client sends only its ID
+	secret := a.Secret()
+	if a.ClientSecretEnv != "" && secret == "" {
+		return nil, fmt.Errorf("mcp server %q: client_secret_env names %s, which is not set", spec.Name, a.ClientSecretEnv)
 	}
 	return &oauth2.Config{
-		ClientID: a.ClientID, ClientSecret: a.ClientSecret, Scopes: a.Scopes,
-		Endpoint:    oauth2.Endpoint{AuthURL: ep.AuthURL, TokenURL: ep.TokenURL, AuthStyle: style},
-		RedirectURL: fmt.Sprintf("http://127.0.0.1:%d/callback", a.Port()),
+		ClientID: a.ClientID, ClientSecret: secret, Scopes: a.Scopes,
+		Endpoint:    oauth2.Endpoint{AuthURL: ep.AuthURL, TokenURL: ep.TokenURL, AuthStyle: authStyle(a, secret)},
+		RedirectURL: a.Redirect(),
 	}, nil
+}
+
+// authStyle is how the client authenticates at the token endpoint.
+func authStyle(a *config.MCPAuth, secret string) oauth2.AuthStyle {
+	switch {
+	case a.TokenAuthMethod == "client_secret_basic":
+		return oauth2.AuthStyleInHeader
+	case a.TokenAuthMethod == "client_secret_post", a.TokenAuthMethod == "none", secret == "":
+		// A public client sends only its ID, in the form.
+		return oauth2.AuthStyleInParams
+	}
+	return oauth2.AuthStyleAutoDetect
 }
 
 // resourceParam is the RFC 8707 resource parameter for a server.
@@ -138,9 +171,11 @@ func discover(ctx context.Context, serverURL string) (endpoints, error) {
 			var meta struct {
 				AuthorizationEndpoint string `json:"authorization_endpoint"`
 				TokenEndpoint         string `json:"token_endpoint"`
+				RevocationEndpoint    string `json:"revocation_endpoint"`
 			}
 			if getJSON(ctx, wk, &meta) == nil && meta.TokenEndpoint != "" && meta.AuthorizationEndpoint != "" {
-				return endpoints{AuthURL: meta.AuthorizationEndpoint, TokenURL: meta.TokenEndpoint}, nil
+				return endpoints{AuthURL: meta.AuthorizationEndpoint, TokenURL: meta.TokenEndpoint,
+					RevocationURL: meta.RevocationEndpoint}, nil
 			}
 		}
 	}
@@ -235,13 +270,60 @@ func saveToken(spec *config.MCPServer, t *oauth2.Token) error {
 	return os.Rename(tmp, p)
 }
 
-// Logout forgets a server's tokens.
-func Logout(spec *config.MCPServer) error {
-	err := os.Remove(tokenPath(spec))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+// Logout revokes a server's refresh token, when the server has a
+// revocation endpoint, and forgets its tokens. A revocation that fails does
+// not keep the tokens: the result says what happened to it.
+func Logout(ctx context.Context, spec *config.MCPServer) (revoked string, err error) {
+	if t, lerr := loadToken(spec); lerr == nil {
+		revoked = revoke(ctx, spec, t)
 	}
-	return err
+	err = os.Remove(tokenPath(spec))
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return revoked, err
+}
+
+// revoke asks the server to revoke a token (RFC 7009), the refresh token
+// when there is one, and says how it went.
+func revoke(ctx context.Context, spec *config.MCPServer, t *oauth2.Token) string {
+	ep, err := serverEndpoints(ctx, spec)
+	if err != nil || ep.RevocationURL == "" {
+		return "not revoked: the server names no revocation endpoint (set revocation_url)"
+	}
+	tok, hint := t.RefreshToken, "refresh_token"
+	if tok == "" {
+		tok, hint = t.AccessToken, "access_token"
+	}
+	form := url.Values{"token": {tok}, "token_type_hint": {hint}}
+	a := spec.Auth
+	secret := a.Secret()
+	basic := secret != "" && authStyle(a, secret) != oauth2.AuthStyleInParams
+	if !basic {
+		form.Set("client_id", a.ClientID)
+		if secret != "" {
+			form.Set("client_secret", secret)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.RevocationURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "not revoked: " + err.Error()
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if basic {
+		req.SetBasicAuth(url.QueryEscape(a.ClientID), url.QueryEscape(secret))
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "not revoked: " + err.Error()
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "not revoked: the server answered " + resp.Status
+	}
+	return "revoked at " + ep.RevocationURL
 }
 
 // ---------------------------------------------------------------------------
@@ -340,11 +422,26 @@ func (t bearerTransport) send(req *http.Request, force bool) (*http.Response, er
 var OpenBrowser = openBrowser
 
 // LoginFlow is a login in progress: the page the person must visit, and the
-// wait for the browser to come back.
+// wait for the browser to come back. Manual is set for a hosted redirect
+// URI, which ASH cannot listen on: the person pastes the address the browser
+// landed on, and Complete finishes the login with it.
 type LoginFlow struct {
-	AuthURL  string
-	finished chan struct{}
-	err      error
+	AuthURL string
+	Manual  bool
+	// Delivered is set when the caller receives the browser's return trip
+	// itself -- the web interface, when the redirect URI is its own address
+	// -- and hands it to Complete.
+	Delivered bool
+	Redirect  string
+	finished  chan struct{}
+	err       error
+	got       chan callback
+}
+
+// callback is what came back from the authorisation page.
+type callback struct {
+	code string
+	err  error
 }
 
 func (f *LoginFlow) finish(err error) {
@@ -368,12 +465,85 @@ func (f *LoginFlow) Done() (bool, error) {
 	}
 }
 
-// StartLogin begins the browser login for one server: it listens for the
-// redirect on 127.0.0.1 and returns the page to open. The flow finishes on
-// its own when the browser comes back -- exchanging the code and storing the
-// tokens -- or after five minutes. The CLI opens the page and waits; the web
+// Complete finishes a login with the address the browser was sent back to
+// (or just its query string), and waits for the token exchange.
+func (f *LoginFlow) Complete(address string) error {
+	if done, _ := f.Done(); done {
+		return errors.New("this login has already finished")
+	}
+	address = strings.TrimSpace(address)
+	q, err := url.ParseQuery(address)
+	if u, perr := url.Parse(address); perr == nil && (u.RawQuery != "" || u.Scheme != "") {
+		q, err = u.Query(), nil
+	}
+	if err != nil {
+		return fmt.Errorf("that is not the address the login sent the browser to: %w", err)
+	}
+	select {
+	case f.got <- f.parse(q):
+	default:
+		return errors.New("this login has already finished")
+	}
+	return f.Wait()
+}
+
+// parse reads a callback's query; state is the value the flow sent.
+func (f *LoginFlow) parse(q url.Values) callback {
+	switch {
+	case q.Get("error") != "":
+		return callback{err: fmt.Errorf("the server refused the login: %s %s", q.Get("error"), q.Get("error_description"))}
+	case q.Get("state") != f.state():
+		return callback{err: errors.New("the login came back with the wrong state; try again")}
+	case q.Get("code") == "":
+		return callback{err: errors.New("the login came back without a code")}
+	}
+	return callback{code: q.Get("code")}
+}
+
+// Owns reports whether a request to the redirect URI is this flow's: the
+// path the flow redirects to, carrying the state it sent.
+func (f *LoginFlow) Owns(path string, q url.Values) bool {
+	u, err := url.Parse(f.Redirect)
+	if err != nil {
+		return false
+	}
+	p := u.Path
+	if p == "" {
+		p = "/"
+	}
+	return path == p && q.Get("state") != "" && q.Get("state") == f.state()
+}
+
+// state is the flow's anti-forgery value, read back from its own page URL.
+func (f *LoginFlow) state() string {
+	u, err := url.Parse(f.AuthURL)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get("state")
+}
+
+// StartLogin begins the browser login for one server and returns the page
+// to open. For a loopback redirect URI it listens there -- on both IPv4 and
+// IPv6 for "localhost", which a browser may resolve either way -- and the
+// flow finishes on its own when the browser comes back; for a hosted one,
+// Complete finishes it. Either way the code is exchanged for tokens, which
+// are stored. A login not completed within five minutes (fifteen when the
+// address is pasted) fails. The CLI opens the page and waits; the web
 // interface opens it in a new tab and polls.
 func StartLogin(ctx context.Context, spec *config.MCPServer) (*LoginFlow, error) {
+	return StartLoginWith(ctx, spec, LoginOptions{})
+}
+
+// LoginOptions change how a login receives the browser's return trip.
+type LoginOptions struct {
+	// Deliver means the caller already serves the redirect URI's address
+	// and will pass the return trip to Complete: no listener is opened.
+	Deliver bool
+}
+
+// StartLoginWith is StartLogin with options.
+func StartLoginWith(ctx context.Context, spec *config.MCPServer, opts LoginOptions) (*LoginFlow, error) {
 	if spec.Auth == nil {
 		return nil, fmt.Errorf("mcp server %q has no auth configured", spec.Name)
 	}
@@ -381,60 +551,73 @@ func StartLogin(ctx context.Context, spec *config.MCPServer) (*LoginFlow, error)
 	if err != nil {
 		return nil, err
 	}
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", spec.Auth.Port()))
+	redirect, err := url.Parse(cfg.RedirectURL)
 	if err != nil {
-		return nil, fmt.Errorf("listening for the login redirect on port %d (another login running? or set redirect_port to another port the OAuth app allows): %w", spec.Auth.Port(), err)
+		return nil, fmt.Errorf("redirect_uri: %w", err)
 	}
-
 	verifier := oauth2.GenerateVerifier()
-	state := randomState()
-	opts := append([]oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}, resourceParam(spec)...)
-	flow := &LoginFlow{AuthURL: cfg.AuthCodeURL(state, opts...), finished: make(chan struct{})}
+	codeOpts := append([]oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}, resourceParam(spec)...)
+	flow := &LoginFlow{AuthURL: cfg.AuthCodeURL(randomState(), codeOpts...), Redirect: cfg.RedirectURL,
+		finished: make(chan struct{}), got: make(chan callback, 1)}
 
-	type result struct {
-		code string
-		err  error
+	timeout := 5 * time.Minute
+	var srvs []*http.Server
+	switch {
+	case opts.Deliver:
+		flow.Delivered = true
+	case config.IsLoopback(redirect.Hostname()):
+		lns, err := listen(redirect)
+		if err != nil {
+			return nil, err
+		}
+		path := redirect.Path
+		if path == "" {
+			path = "/"
+		}
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != path {
+				http.NotFound(w, r)
+				return
+			}
+			res := flow.parse(r.URL.Query())
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if res.err != nil {
+				fmt.Fprintf(w, "<p>ASH: login failed: %s</p>", html.EscapeString(res.err.Error()))
+			} else {
+				fmt.Fprint(w, "<p>ASH: logged in. You can close this tab.</p><script>setTimeout(()=>window.close(),1500)</script>")
+			}
+			select {
+			case flow.got <- res:
+			default:
+			}
+		})
+		for _, ln := range lns {
+			srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: h}
+			srvs = append(srvs, srv)
+			go srv.Serve(ln)
+		}
+	default:
+		flow.Manual = true
+		timeout = 15 * time.Minute
 	}
-	got := make(chan result, 1)
-	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/callback" {
-			http.NotFound(w, r)
-			return
-		}
-		q := r.URL.Query()
-		var res result
-		switch {
-		case q.Get("error") != "":
-			res.err = fmt.Errorf("the server refused the login: %s %s", q.Get("error"), q.Get("error_description"))
-		case q.Get("state") != state:
-			res.err = errors.New("the login came back with the wrong state; try again")
-		case q.Get("code") == "":
-			res.err = errors.New("the login came back without a code")
-		default:
-			res.code = q.Get("code")
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if res.err != nil {
-			fmt.Fprintf(w, "<p>ASH: login failed: %s</p>", html.EscapeString(res.err.Error()))
-		} else {
-			fmt.Fprint(w, "<p>ASH: logged in. You can close this tab.</p><script>setTimeout(()=>window.close(),1500)</script>")
-		}
-		select {
-		case got <- res:
-		default:
-		}
-	})}
-	go srv.Serve(ln)
 
 	go func() {
-		defer srv.Close()
-		wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+		defer func() {
+			for _, srv := range srvs {
+				srv.Close()
+			}
+		}()
+		wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
-		var res result
+		var res callback
 		select {
-		case res = <-got:
+		case res = <-flow.got:
 		case <-wait.Done():
-			flow.finish(errors.New("no login within five minutes"))
+			select { // anything pasted later is too late
+			case flow.got <- callback{}:
+			default:
+			}
+			flow.finish(fmt.Errorf("no login within %s", timeout))
 			return
 		}
 		if res.err != nil {
@@ -452,8 +635,35 @@ func StartLogin(ctx context.Context, spec *config.MCPServer) (*LoginFlow, error)
 	return flow, nil
 }
 
-// Login runs the browser login from a terminal: it opens the page and waits.
-func Login(ctx context.Context, spec *config.MCPServer, say func(string)) error {
+// listen opens the listeners a loopback redirect URI needs.
+func listen(redirect *url.URL) ([]net.Listener, error) {
+	host, port := redirect.Hostname(), redirect.Port()
+	// "localhost" is IPv4 and IPv6, and a browser may try either. IPv4 is
+	// required: listening on IPv6 alone while something else holds the
+	// IPv4 port would send the browser to that something else.
+	required, optional := host, ""
+	if strings.EqualFold(host, "localhost") {
+		required, optional = "127.0.0.1", "::1"
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(required, port))
+	if err != nil {
+		return nil, fmt.Errorf("listening for the login redirect on %s: %w -- another login, or `ashx serve` on that port "+
+			"(log in from its web interface then, which takes the redirect itself); the port must be the one registered in redirect_uri",
+			redirect.Host, err)
+	}
+	lns := []net.Listener{ln}
+	if optional != "" {
+		if ln6, err := net.Listen("tcp", net.JoinHostPort(optional, port)); err == nil {
+			lns = append(lns, ln6)
+		}
+	}
+	return lns, nil
+}
+
+// Login runs the browser login from a terminal: it opens the page and waits
+// for the browser to come back, or, for a hosted redirect URI, asks for the
+// address the browser landed on.
+func Login(ctx context.Context, spec *config.MCPServer, say func(string), ask func(string) (string, error)) error {
 	flow, err := StartLogin(ctx, spec)
 	if err != nil {
 		return err
@@ -462,7 +672,14 @@ func Login(ctx context.Context, spec *config.MCPServer, say func(string)) error 
 	if err := OpenBrowser(flow.AuthURL); err != nil {
 		say("(could not open a browser: " + err.Error() + ")")
 	}
-	return flow.Wait()
+	if !flow.Manual {
+		return flow.Wait()
+	}
+	addr, err := ask("After logging in, the browser is sent to " + flow.Redirect + "?code=...\nPaste that whole address here: ")
+	if err != nil {
+		return err
+	}
+	return flow.Complete(addr)
 }
 
 // Status is what is known about a server's login.

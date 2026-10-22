@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -847,13 +848,25 @@ func mcpLogin(ctx context.Context, cfg *config.Config, o *options, args []string
 		return fmt.Errorf("mcp server %q has no \"auth\" configured", name)
 	}
 	if args[0] == "logout" {
-		if err := mcpx.Logout(spec); err != nil {
+		revoked, err := mcpx.Logout(ctx, spec)
+		if err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "Forgot the tokens for %s.\n", name)
+		if revoked != "" {
+			revoked = " (" + revoked + ")"
+		}
+		fmt.Fprintf(os.Stderr, "Forgot the tokens for %s%s.\n", name, revoked)
 		return nil
 	}
-	if err := mcpx.Login(ctx, spec, func(s string) { fmt.Fprintln(os.Stderr, s) }); err != nil {
+	ask := func(prompt string) (string, error) {
+		fmt.Fprint(os.Stderr, prompt)
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && line == "" {
+			return "", fmt.Errorf("reading the address: %w", err)
+		}
+		return line, nil
+	}
+	if err := mcpx.Login(ctx, spec, func(s string) { fmt.Fprintln(os.Stderr, s) }, ask); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "Logged in to %s. Tokens are stored for this user and renewed automatically; `ashx mcp` lists the tools.\n", name)
