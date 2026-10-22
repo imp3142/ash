@@ -1580,6 +1580,11 @@ func (s *Store) DeleteTicket(ticket string) (Forgotten, error) {
 	if ticket == "" {
 		return f, errors.New("no ticket")
 	}
+	// A history written before replies were saved has no reply table; it
+	// is created on first write, and removing a ticket is one.
+	if _, err := s.db.Exec(replyTableSQL); err != nil {
+		return f, err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return f, err

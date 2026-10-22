@@ -53,3 +53,25 @@ func TestDeleteTicket(t *testing.T) {
 		t.Errorf("deleting it again: %v", err)
 	}
 }
+
+// A history written before replies were saved has no reply table, and a
+// ticket in it must still be removable.
+func TestDeleteTicketWithoutReplyTable(t *testing.T) {
+	db := open(t)
+	sql := db.DB()
+	for _, q := range []string{
+		`DROP TABLE IF EXISTS reply`,
+		`INSERT INTO run(id, ticket, dir, collection_id, pack_id, imported_at) VALUES (1, 'OLD1', 'd', 'c', 'p', 'now')`,
+	} {
+		if _, err := sql.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, err := db.DeleteTicket("OLD1")
+	if err != nil {
+		t.Fatalf("an old history: %v", err)
+	}
+	if f.Runs != 1 || f.Replies != 0 {
+		t.Errorf("forgotten %+v", f)
+	}
+}
