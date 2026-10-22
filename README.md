@@ -652,6 +652,25 @@ A matched precedent is only useful if you can see what it turned out to be:
 Stored per ticket rather than per run, because the resolution outlives any
 re-scan. `match` prints it with each proposal, or says `(none recorded)`.
 
+### Archives and attachment bundles
+
+Archives are `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar` and `.zip`, nested to three
+levels. One whose name says nothing -- an extension stripped or mangled by a
+ticket system -- is recognised by its content (a zip header, or a tar inside
+gzip or bzip2); a gzipped log stays a log. Zips written on Windows with
+backslash paths unpack into their directories.
+
+A ticket system's "all attachments" zip holds copies of the attachments
+given beside it. Every attachment is read once: an archive unpacks to a
+directory named by its content, so two copies of it are one directory, and a
+loose file is matched by its content. What was set aside is said, in the
+terminal and as warnings on the page:
+
+```
+ashx: note: skipped CS0042687_pmm-dump-1704784246.tar.gz: the pmm-dump is empty: all 25 VictoriaMetrics chunks have no data (...)
+ashx: note: 21 attachments in prblm2/sn_customerservice_case_..._attachments are copies of attachments given beside it; each read once
+```
+
 ### Loose logs: error logs, slow query logs, kernel logs
 
 A ticket's folder often holds logs beside the captures, and ASH reads each by

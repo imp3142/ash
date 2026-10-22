@@ -10,6 +10,7 @@ import (
 	"ash/internal/action"
 	"ash/internal/archive"
 	"ash/internal/cluster"
+	"ash/internal/extract"
 	"ash/internal/selection"
 )
 
@@ -35,11 +36,25 @@ func unpackDir(o *options) string {
 // resolveInputs turns the command line's inputs, or -dir when there are none,
 // into captures.
 func resolveInputs(o *options, args []string) ([]archive.Capture, error) {
+	caps, notes, err := resolveWithNotes(o, args)
+	printNotes(notes)
+	return caps, err
+}
+
+// resolveWithNotes resolves the inputs and says what was set aside on the
+// way: archives that could not be read, attachments that were there twice.
+func resolveWithNotes(o *options, args []string) ([]archive.Capture, []string, error) {
 	inputs := args
 	if len(inputs) == 0 {
 		inputs = []string{o.dir}
 	}
-	return archive.Resolve(inputs, unpackDir(o), archive.DefaultLimits)
+	return archive.ResolveWithNotes(inputs, unpackDir(o), archive.DefaultLimits)
+}
+
+func printNotes(notes []string) {
+	for _, n := range notes {
+		fmt.Fprintf(os.Stderr, "ashx: note: %s\n", n)
+	}
 }
 
 // captureResult is one capture of a problem, analysed.
@@ -51,11 +66,33 @@ type captureResult struct {
 // analyseInputs runs stages #1 to #3 over every capture the inputs hold and
 // combines them into one problem.
 func analyseInputs(o *options, args []string) (*problem, error) {
-	caps, err := resolveInputs(o, args)
+	caps, notes, err := resolveWithNotes(o, args)
 	if err != nil {
 		return nil, err
 	}
-	return analyseCaptures(o, caps)
+	printNotes(notes)
+	p, err := analyseCaptures(o, caps)
+	if err != nil {
+		return nil, err
+	}
+	p.notes = notes
+	return p, nil
+}
+
+// empty reports whether none of the problem's attachments holds anything to
+// read. A pmm-dump keeps its data in VictoriaMetrics chunks rather than
+// files, so it counts by being a dump.
+func (p *problem) empty() bool {
+	colls := []*extract.Collection{p.coll}
+	for _, r := range p.captures {
+		colls = append(colls, r.p.coll)
+	}
+	for _, c := range colls {
+		if c != nil && (len(c.Files) > 0 || c.IsPMM()) {
+			return false
+		}
+	}
+	return true
 }
 
 func analyseCaptures(o *options, caps []archive.Capture) (*problem, error) {

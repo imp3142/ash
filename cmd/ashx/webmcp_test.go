@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"ash/internal/config"
 	"ash/internal/mcpx"
+	"ash/internal/testfixture"
 )
 
 // A login whose redirect URI is the web interface's own address comes back
@@ -85,5 +87,22 @@ func TestWebInterfaceTakesTheLoginCallback(t *testing.T) {
 	}
 	if !mcpx.LoginStatus(spec).LoggedIn {
 		t.Error("tokens not stored")
+	}
+}
+
+// A pmm-dump keeps its data in VictoriaMetrics chunks, not in files: the
+// web interface must still find something to read in one given on its own.
+func TestWebAnalysesAPMMDumpOnItsOwn(t *testing.T) {
+	dump := t.TempDir()
+	if err := testfixture.WritePMMDump(dump); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{base: options{db: filepath.Join(t.TempDir(), "none.db"), unpackDir: t.TempDir()}, cache: map[string]*analysed{}}
+	a, _, err := s.analysis(dump, false)
+	if err != nil {
+		t.Fatalf("a pmm-dump on its own: %v", err)
+	}
+	if a.p.coll.Kind() != "pmm-dump" || a.p.empty() {
+		t.Errorf("kind %s, empty %v", a.p.coll.Kind(), a.p.empty())
 	}
 }

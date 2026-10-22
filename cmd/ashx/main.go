@@ -2177,7 +2177,10 @@ func cmdAnnotate(o *options) error {
 // problem is a new collection analysed in memory. It is never stored: a
 // question, not a record.
 type problem struct {
-	dir         string
+	dir string
+	// notes say what was set aside while resolving the inputs: archives
+	// that could not be read, attachments that were there twice.
+	notes       []string
 	memberships []cluster.Membership
 	degrees     map[string]float64
 	conf        map[string]float64 // per classifier

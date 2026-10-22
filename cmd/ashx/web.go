@@ -410,7 +410,7 @@ func browse(path string) (*listing, error) {
 				}
 			}
 			dirs = append(dirs, d)
-		case archive.IsArchive(e.Name()):
+		case archive.IsArchive(e.Name()) || isArchiveFile(full, e.Name()):
 			archives = append(archives, e.Name())
 		case archive.LooksLikeLogName(e.Name()) && extract.LogKind(full) != "":
 			logs = append(logs, e.Name())
@@ -483,7 +483,7 @@ func (s *server) analysis(dir string, force bool) (a *analysed, cached bool, err
 	for _, r := range p.captures {
 		sanitise(r.p.results)
 	}
-	if len(p.coll.Files) == 0 {
+	if p.empty() {
 		return nil, false, fmt.Errorf("%s: nothing to read", abs)
 	}
 	sanitise(p.results)
@@ -656,10 +656,11 @@ func (s *server) handleAnalyse(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(doc.Collection.Kinds, func(i, j int) bool {
 		return doc.Collection.Kinds[i].Kind < doc.Collection.Kinds[j].Kind
 	})
-	if len(c.Prefixes) == 0 {
+	if len(c.Prefixes) == 0 && c.Kind() == "pt-stalk" {
 		doc.Warnings = append(doc.Warnings, "no pt-stalk iteration files (YYYY_MM_DD_HH_MM_SS-*) were found "+
 			"in this directory: check that the path points at the capture itself, not its parent")
 	}
+	doc.Warnings = append(doc.Warnings, p.notes...)
 
 	a.mu.Lock()
 	b := brief.Build(brief.Input{Dir: req.Dir, Resolver: p.res})
@@ -1033,4 +1034,15 @@ func (s *server) solve(ctx context.Context, ev *events, req *solveRequest) error
 		Precedents []brief.Precedent  `json:"precedents"`
 	}{resp, b.Decision, b.Precedents})
 	return nil
+}
+
+// isArchiveFile reports whether a file that is not named like an archive is
+// one anyway, by its content -- unless it is named like a log, which is
+// listed as a log.
+func isArchiveFile(path, name string) bool {
+	if archive.LooksLikeLogName(name) {
+		return false
+	}
+	_, ok := archive.ArchiveKind(path)
+	return ok
 }

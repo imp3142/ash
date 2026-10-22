@@ -12,6 +12,7 @@ package archive
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/bzip2"
 	"compress/gzip"
 	"crypto/sha256"
@@ -66,6 +67,57 @@ func IsArchive(p string) bool {
 	return ok
 }
 
+// ArchiveKind is a file's archive kind, by its name or, when the name says
+// nothing, by its content: customers rename attachments, and ticket systems
+// strip or mangle extensions ("capture.tar111.zip", "dump" with no
+// extension). A gzipped file is an archive only when a tar is inside it --
+// a gzipped log is a log.
+func ArchiveKind(path string) (string, bool) {
+	if k, ok := kindOf(path); ok {
+		return k, true
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(f, head)
+	head = head[:n]
+	switch {
+	case bytes.HasPrefix(head, []byte("PK\x03\x04")):
+		return ".zip", true
+	case isTar(head):
+		return ".tar", true
+	case bytes.HasPrefix(head, []byte{0x1f, 0x8b}):
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return "", false
+		}
+		if gz, err := gzip.NewReader(f); err == nil {
+			inner := make([]byte, 512)
+			m, _ := io.ReadFull(gz, inner)
+			if isTar(inner[:m]) {
+				return ".tar.gz", true
+			}
+		}
+	case bytes.HasPrefix(head, []byte("BZh")):
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return "", false
+		}
+		inner := make([]byte, 512)
+		m, _ := io.ReadFull(bzip2.NewReader(f), inner)
+		if isTar(inner[:m]) {
+			return ".tar.bz2", true
+		}
+	}
+	return "", false
+}
+
+// isTar reports whether a block is a tar header: "ustar" at offset 257.
+func isTar(b []byte) bool {
+	return len(b) >= 262 && string(b[257:262]) == "ustar"
+}
+
 func kindOf(p string) (string, bool) {
 	l := strings.ToLower(p)
 	for _, k := range []string{".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar", ".zip"} {
@@ -107,15 +159,111 @@ func TicketFromName(name string) string {
 // unpacked and searched in turn: a ticket folder is usually a pile of the
 // archives the customer uploaded, sometimes an archive of archives.
 func Resolve(inputs []string, cache string, lim Limits) ([]Capture, error) {
+	caps, _, err := ResolveWithNotes(inputs, cache, lim)
+	return caps, err
+}
+
+// ResolveWithNotes is Resolve, also saying what it set aside: archives in
+// the pile that could not be read, and attachments that were there twice.
+func ResolveWithNotes(inputs []string, cache string, lim Limits) ([]Capture, []string, error) {
 	var out []Capture
+	var notes []string
 	for _, in := range inputs {
-		caps, err := resolveOne(in, in, filepath.Base(filepath.Clean(in)), TicketFromName(in), cache, lim, maxNesting)
+		caps, err := resolveOne(in, in, filepath.Base(filepath.Clean(in)), TicketFromName(in), cache, lim, maxNesting, &notes)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out = append(out, caps...)
 	}
-	return out, nil
+	out, dup := dedupe(out)
+	return out, append(dedupeNotes(notes), dup...), nil
+}
+
+// dedupeNotes keeps one note per skipped archive: a copy of an unreadable
+// archive inside a bundle is skipped for the same reason as the original,
+// and saying so twice says nothing.
+func dedupeNotes(notes []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, n := range notes {
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, n)
+	}
+	return out
+}
+
+// dedupe drops attachments that are there twice. A ticket system's "all
+// attachments" zip holds copies of the attachments beside it, and an archive
+// unpacks to a directory named by its content, so two copies of one archive
+// are one directory; a loose file is identified by its content. Analysing a
+// copy would count its findings twice. The copy with the shorter name --
+// the one not inside the bundle -- is kept, where the first one was.
+func dedupe(caps []Capture) ([]Capture, []string) {
+	key := func(c Capture) string {
+		id := c.Dir
+		if st, err := os.Stat(c.Dir); err == nil && st.Mode().IsRegular() {
+			if sum, err := hashFile(c.Dir); err == nil {
+				id = "file:" + sum
+			}
+		}
+		return c.Kind + "\x00" + c.Service + "\x00" + id
+	}
+	first := map[string]int{}
+	var out []Capture
+	type pair struct{ drop, keep string }
+	var drops []pair
+	for _, c := range caps {
+		k := key(c)
+		i, seen := first[k]
+		if !seen {
+			first[k] = len(out)
+			out = append(out, c)
+			continue
+		}
+		keep, drop := out[i], c
+		if len(c.Name) < len(keep.Name) {
+			keep, drop = c, keep
+			out[i] = c
+		}
+		drops = append(drops, pair{drop.Name, keep.Name})
+	}
+	// One note per bundle the copies came from, not one per copy.
+	byBundle := map[string][]pair{}
+	var order []string
+	for _, d := range drops {
+		b := bundleOf(d.drop, d.keep)
+		if _, ok := byBundle[b]; !ok {
+			order = append(order, b)
+		}
+		byBundle[b] = append(byBundle[b], d)
+	}
+	var notes []string
+	for _, b := range order {
+		ds := byBundle[b]
+		if len(ds) == 1 {
+			notes = append(notes, fmt.Sprintf("%s is the same attachment as %s; read once", ds[0].drop, ds[0].keep))
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("%d attachments in %s are copies of attachments given beside it; each read once", len(ds), b))
+	}
+	return out, notes
+}
+
+// bundleOf is the part of a duplicate's name that the original does not
+// share: the bundle the copy came in.
+func bundleOf(drop, keep string) string {
+	d, k := strings.Split(drop, "/"), strings.Split(keep, "/")
+	i := 0
+	for i < len(d) && i < len(k) && d[i] == k[i] {
+		i++
+	}
+	if i < len(d) {
+		return strings.Join(d[:i+1], "/")
+	}
+	return drop
 }
 
 // maxNesting bounds how many archives deep a capture is looked for: a folder
@@ -125,7 +273,7 @@ const maxNesting = 3
 // resolveOne finds the captures in one input. source is the input the person
 // gave, label names this part of it, and nest is how many more archive
 // levels may be opened.
-func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int) ([]Capture, error) {
+func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int, notes *[]string) ([]Capture, error) {
 	st, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -133,7 +281,8 @@ func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int)
 	if ticket == "" {
 		ticket = TicketFromName(path)
 	}
-	if !st.IsDir() && !IsArchive(path) {
+	_, isArchive := ArchiveKind(path)
+	if !st.IsDir() && !isArchive {
 		kind := extract.LogKind(path)
 		if kind == "" {
 			return nil, fmt.Errorf("%s: not a directory, a supported archive (.tar.gz, .tgz, .tar.bz2, .tar, .zip), "+
@@ -199,11 +348,12 @@ func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int)
 	// An archive in the pile that cannot be read -- truncated, unsafe, or
 	// holding nothing ASH knows -- does not sink the ones that can; it is
 	// only an error when nothing at all was found.
-	var skipped []string
+	var skipped, skippedArcs []string
 	for _, a := range arcs {
-		caps, err := resolveOne(a, source, sub(a), ticketOr(ticket, TicketFromName(a)), cache, lim, nest-1)
+		caps, err := resolveOne(a, source, sub(a), ticketOr(ticket, TicketFromName(a)), cache, lim, nest-1, notes)
 		if err != nil {
 			skipped = append(skipped, err.Error())
+			skippedArcs = append(skippedArcs, a)
 			continue
 		}
 		out = append(out, caps...)
@@ -220,6 +370,11 @@ func resolveOne(path, source, label, ticket, cache string, lim Limits, nest int)
 		}
 		return nil, errors.New(msg)
 	}
+	for i, a := range skippedArcs {
+		// Named as the ticket names it, not by its place in the unpack
+		// cache, and once even when a bundle holds a copy.
+		*notes = append(*notes, "skipped "+filepath.Base(a)+": "+strings.TrimPrefix(skipped[i], a+": "))
+	}
 	return out, nil
 }
 
@@ -233,8 +388,22 @@ func ticketOr(a, b string) string {
 // FindArchives returns the archives at or below root, at most depth levels
 // down, outside the given collections.
 func FindArchives(root string, collections []string, depth int) ([]string, error) {
-	return findFiles(root, collections, depth, func(p, name string) bool { return IsArchive(name) })
+	return findFiles(root, collections, depth, func(p, name string) bool {
+		if IsArchive(name) {
+			return true
+		}
+		// A file with no extension it is known by is looked inside.
+		if logName.MatchString(name) || knownNotArchive.MatchString(name) {
+			return false
+		}
+		_, ok := ArchiveKind(p)
+		return ok
+	})
 }
+
+// knownNotArchive are file types a ticket folder holds that are never
+// archives, so they are not opened to check: screenshots, documents.
+var knownNotArchive = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|bmp|pdf|docx?|xlsx?|pptx?|csv|json|html?|md|svg|webp)$`)
 
 // logName is what a log is usually called: mysqld.log, mysql-error.log,
 // host.err, error.log.1, slow.log, mysql-slow.log.gz, dmesg.txt,
@@ -402,7 +571,7 @@ func Unpack(file, cache string, lim Limits) (string, error) {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return "", err
 	}
-	kind, _ := kindOf(file)
+	kind, _ := ArchiveKind(file)
 	switch kind {
 	case ".zip":
 		err = unzip(file, dest, lim)
@@ -556,7 +725,9 @@ func unzip(file, dest string, lim Limits) error {
 		if err := b.entry(); err != nil {
 			return err
 		}
-		p, err := target(dest, zf.Name)
+		// Zips written on Windows may separate directories with
+		// backslashes, which would otherwise unpack as one flat file name.
+		p, err := target(dest, strings.ReplaceAll(zf.Name, "\\", "/"))
 		if err != nil {
 			return err
 		}
