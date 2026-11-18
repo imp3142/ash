@@ -121,6 +121,12 @@ function viewCases(r) {
   cs.id = 0;
   const root = el('div', {});
   if (cs.list == null && !cs.listError) { loadCases(); }
+  if (!st.doc && !st.error) loadSettings();
+  if (modelsReady() === false) {
+    root.append(el('div', { class: 'note' }, el('strong', {}, 'Set up a model first. '),
+      'Cases need an LLM to plan, check and draft. ', el('a', { href: '#/settings/models' }, 'Settings → Models'),
+      ' — and, to fetch tickets, ', el('a', { href: '#/settings/mcp' }, 'an MCP server with the ticket tool'), '.'));
+  }
   root.append(newCaseForm());
   if (cs.listError) root.append(el('div', { class: 'note err' }, cs.listError));
   const list = cs.list || [];

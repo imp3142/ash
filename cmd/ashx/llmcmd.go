@@ -758,8 +758,13 @@ func ticketContent(ctx context.Context, cfg *config.Config, pool *mcpx.Pool, o *
 
 func systemPrompt(cfg *config.Config, o *options) (string, error) {
 	path := o.systemFile
-	if path == "" {
+	if path == "" && cfg.Solve.SystemPromptFile != "" {
+		// A relative file is found in the working directory, as before, or
+		// beside ash.json, where the web interface writes it.
 		path = cfg.Solve.SystemPromptFile
+		if _, err := os.Stat(path); err != nil {
+			path = promptPath(cfg, path)
+		}
 	}
 	prompt := brief.SystemPrompt
 	if path != "" {

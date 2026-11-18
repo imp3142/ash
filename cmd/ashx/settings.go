@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"ash/internal/brief"
 	"ash/internal/config"
 	"ash/internal/guard"
 	"ash/internal/mcpx"
@@ -39,6 +40,9 @@ func (s *server) settingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings/mcp", s.local(s.handleSetMCP))
 	mux.HandleFunc("POST /api/settings/general", s.local(s.handleSetGeneral))
 	mux.HandleFunc("GET /api/settings/mcp/test", s.handleTestMCP)
+	mux.HandleFunc("POST /api/settings/secret", s.local(s.handleSetSecret))
+	mux.HandleFunc("GET /api/settings/prompt", s.handlePrompt)
+	mux.HandleFunc("POST /api/settings/prompt", s.local(s.handleSetPrompt))
 	mux.HandleFunc("GET /api/skills", s.handleSkills)
 	mux.HandleFunc("GET /api/skills/show", s.handleSkillShow)
 	mux.HandleFunc("POST /api/skills/install", s.local(s.handleSkillInstall))
@@ -104,7 +108,8 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		cp := *p
 		cp.Headers = mask(cp.Headers)
 		_, has := p.APIKey()
-		providers[name] = map[string]any{"spec": cp, "credentials": has || p.BaseURL != "", "key_env": p.KeyEnv()}
+		providers[name] = map[string]any{"spec": cp, "credentials": has || p.BaseURL != "", "key_env": p.KeyEnv(),
+			"key_source": config.SecretSource(p.KeyEnv())}
 	}
 	var servers []mcpOut
 	for _, name := range cfg.ServerNames() {
@@ -126,6 +131,36 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if path == "" {
 		path = config.Filename + " (not yet written)"
 	}
+	// Every name the config reads a value from, and where it would come
+	// from, so the page can say what is missing.
+	type ref struct {
+		Name   string `json:"name"`
+		Use    string `json:"use"`
+		Source string `json:"source"`
+	}
+	var refs []ref
+	for _, name := range cfg.ProviderNames() {
+		p := cfg.Providers[name]
+		if p.BaseURL == "" || p.APIKeyEnv != "" {
+			refs = append(refs, ref{p.KeyEnv(), "API key of model " + name, config.SecretSource(p.KeyEnv())})
+		}
+	}
+	for _, name := range cfg.ServerNames() {
+		m := cfg.MCPServers[name]
+		for h, env := range m.HeadersEnv {
+			refs = append(refs, ref{env, "header " + h + " of MCP server " + name, config.SecretSource(env)})
+		}
+		if m.Auth != nil && m.Auth.ClientSecretEnv != "" {
+			refs = append(refs, ref{m.Auth.ClientSecretEnv, "OAuth client secret of MCP server " + name, config.SecretSource(m.Auth.ClientSecretEnv)})
+		}
+	}
+	if refs == nil {
+		refs = []ref{}
+	}
+	stored, err := config.StoredSecrets()
+	if err != nil {
+		stored = []string{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"path":       path,
 		"editable":   !s.public,
@@ -136,7 +171,9 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		"solve":      cfg.Solve,
 		"agents":     cfg.Agents,
 		"skill_dirs": cfg.Skills.SkillDirs(),
+		"skills":     cfg.Skills,
 		"cases_db":   s.cases.Store.Path,
+		"secrets":    map[string]any{"path": config.SecretsPath(), "stored": stored, "refs": refs},
 	})
 }
 
@@ -168,6 +205,8 @@ func (s *server) handleSetProvider(w http.ResponseWriter, r *http.Request) {
 		Provider    *config.Provider `json:"provider"`
 		Delete      bool             `json:"delete"`
 		MakeDefault bool             `json:"make_default"`
+		APIKey      string           `json:"api_key"`
+		ForgetKey   bool             `json:"forget_key"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -199,6 +238,15 @@ func (s *server) handleSetProvider(w http.ResponseWriter, r *http.Request) {
 		cfg.Providers[req.Name] = req.Provider
 		if req.MakeDefault || len(cfg.Providers) == 1 {
 			cfg.Default = req.Name
+		}
+		if err := cfg.Check(); err != nil {
+			return err
+		}
+		switch {
+		case strings.TrimSpace(req.APIKey) != "":
+			return config.SetSecret(req.Provider.KeyEnv(), strings.TrimSpace(req.APIKey))
+		case req.ForgetKey:
+			return config.SetSecret(req.Provider.KeyEnv(), "")
 		}
 		return nil
 	})
@@ -266,6 +314,7 @@ func (s *server) handleSetGeneral(w http.ResponseWriter, r *http.Request) {
 		Ticket  *config.TicketSource `json:"ticket"`
 		Agents  *config.Agents       `json:"agents"`
 		Solve   *config.Solve        `json:"solve"`
+		Skills  *config.Skills       `json:"skills"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -279,12 +328,19 @@ func (s *server) handleSetGeneral(w http.ResponseWriter, r *http.Request) {
 			cfg.Ticket = *req.Ticket
 		}
 		if req.Agents != nil {
-			// The case database is chosen at start; keep it.
-			req.Agents.CasesDB = cfg.Agents.CasesDB
 			cfg.Agents = *req.Agents
 		}
 		if req.Solve != nil {
 			cfg.Solve = *req.Solve
+		}
+		if req.Skills != nil {
+			var dirs []string
+			for _, d := range req.Skills.Dirs {
+				if d = strings.TrimSpace(d); d != "" {
+					dirs = append(dirs, d)
+				}
+			}
+			cfg.Skills.Dirs = dirs
 		}
 		return nil
 	})
@@ -445,7 +501,7 @@ func (s *server) handleSkillInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	got, err := skills.Install(r.Context(), dir, g, skills.InstallOptions{Replace: req.Replace})
+	got, err := skills.Install(r.Context(), dir, g, skills.InstallOptions{Replace: req.Replace, Token: githubToken()})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -529,4 +585,100 @@ func (s *server) handleSkillCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"skill": sk})
+}
+
+func (s *server) handleSetSecret(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := config.SetSecret(strings.TrimSpace(req.Name), req.Value); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// defaultPromptFile is where reply instructions edited in the browser are
+// written, beside ash.json, when solve.system_prompt_file names none.
+const defaultPromptFile = "reply-instructions.md"
+
+// handlePrompt returns the reply instructions in force: the configured
+// file's, else the built-in ones.
+func (s *server) handlePrompt(w http.ResponseWriter, r *http.Request) {
+	o := s.base
+	cfg, err := loadConfig(&o)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	out := map[string]any{"builtin": brief.SystemPrompt, "file": cfg.Solve.SystemPromptFile, "custom": false, "text": brief.SystemPrompt}
+	if f := cfg.Solve.SystemPromptFile; f != "" {
+		b, err := os.ReadFile(promptPath(cfg, f))
+		if err != nil {
+			out["error"] = err.Error()
+		} else {
+			out["text"], out["custom"] = string(b), true
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// promptPath resolves a prompt file relative to ash.json.
+func promptPath(cfg *config.Config, f string) string {
+	if filepath.IsAbs(f) || cfg.Path == "" {
+		return f
+	}
+	return filepath.Join(filepath.Dir(cfg.Path), f)
+}
+
+// handleSetPrompt writes custom reply instructions, or with reset goes back
+// to the built-in ones (the file is left on disk).
+func (s *server) handleSetPrompt(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text  string `json:"text"`
+		Reset bool   `json:"reset"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	err := s.editConfig(func(cfg *config.Config) error {
+		if req.Reset || strings.TrimSpace(req.Text) == "" {
+			cfg.Solve.SystemPromptFile = ""
+			return nil
+		}
+		f := cfg.Solve.SystemPromptFile
+		if f == "" {
+			f = defaultPromptFile
+		}
+		if cfg.Path == "" {
+			cfg.Path = config.Filename
+		}
+		if err := os.WriteFile(promptPath(cfg, f), []byte(strings.TrimRight(req.Text, "\n")+"\n"), 0o644); err != nil {
+			return err
+		}
+		cfg.Solve.SystemPromptFile = f
+		return nil
+	})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// githubToken is the token for private skill repositories, from the
+// environment or the stored secrets.
+func githubToken() string {
+	for _, name := range []string{"GITHUB_TOKEN", "GH_TOKEN"} {
+		if v, ok := config.Lookup(name); ok {
+			return v
+		}
+	}
+	return ""
 }

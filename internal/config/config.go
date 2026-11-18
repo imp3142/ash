@@ -175,7 +175,8 @@ func (a *MCPAuth) Secret() string {
 		return a.ClientSecret
 	}
 	if a.ClientSecretEnv != "" {
-		return os.Getenv(a.ClientSecretEnv)
+		v, _ := Lookup(a.ClientSecretEnv)
+		return v
 	}
 	return ""
 }
@@ -190,7 +191,7 @@ func (s *MCPServer) HeaderValues() map[string]string {
 		out[k] = v
 	}
 	for k, env := range s.HeadersEnv {
-		if v := os.Getenv(env); v != "" {
+		if v, ok := Lookup(env); ok {
 			out[k] = v
 		}
 	}
@@ -552,7 +553,7 @@ func (c *Config) ServerNames() []string {
 // server usually wants none.
 func (p *Provider) APIKey() (string, bool) {
 	for _, name := range p.keyEnvNames() {
-		if v := os.Getenv(name); v != "" {
+		if v, ok := Lookup(name); ok {
 			return v, true
 		}
 	}

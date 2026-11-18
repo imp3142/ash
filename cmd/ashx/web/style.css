@@ -411,3 +411,10 @@ ol.todo li { margin: 3px 0; }
 table.tools td { padding: 3px 10px 3px 0; vertical-align: top; }
 table.rules input { width: 260px; }
 .msg .reply { border: none; padding: 0; margin: 0; background: none; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+legend { color: var(--text-2); font-size: 13px; padding: 0 4px; }
+.kv-edit { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.kv-row { width: 100%; align-items: center; flex-wrap: nowrap; }
+.kv-row input:first-child { width: 200px; }
+.kv-row .grow { flex: 1; }
+.inputs label.grow input { width: 100%; }

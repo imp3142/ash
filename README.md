@@ -1824,14 +1824,37 @@ in the archive parses.
 
 ### Settings in the browser
 
-**Settings** edits `ash.json`: models and the provider for each role
-(planner, workers, reporter, chat), MCP servers (paste a Claude Desktop
-definition, test it, log in with OAuth), the ticket tool, agent limits,
-approval rules and skills. The previous file is kept as `ash.json.bak`, and
-the new one is written with mode 0600. Secrets never reach the page: API keys
-stay in environment variables, and MCP header values, env values and client
-secrets are shown masked. A masked value sent back means "keep it". Editing
-is refused when `serve` listens beyond loopback.
+Everything `ash.json` holds can be set up in **Settings**, starting from no
+file at all:
+
+* **Models.** Kind, model, endpoint, effort, thinking, temperature, token
+  cap, gateway headers, and the **API key**.
+* **MCP servers.** Built with a form (HTTP or a local command; headers,
+  headers read from a variable, OAuth client, endpoints and scopes, a tool
+  allowlist, a timeout) or pasted as Claude Desktop JSON. Each server can be
+  tested, which lists its tools with the policy each would get, and logged
+  in to with OAuth. The **ticket tool** and its fixed arguments are set here
+  too.
+* **Agents.** The model for each role, limits, approval rules and the case
+  database.
+* **Replies.** The model, length, tool steps, whether to ask despite a
+  decline, and the **reply instructions** themselves. Edited instructions
+  are written to `reply-instructions.md` beside `ash.json`, and you can go
+  back to the built-in ones.
+* **Skills.** Install, update, enable, remove, write, and set the folders
+  skills are kept in.
+* **Keys & secrets.** Every value the config reads by variable name (model
+  keys, `headers_env`, `client_secret_env`, `GITHUB_TOKEN`), showing whether
+  each comes from the environment, is stored, or is missing.
+
+Keys are never written to `ash.json`, so the file can still be shared. A key
+entered in the browser goes to `~/.config/ash/secrets.json` (`$ASH_SECRETS`),
+mode 0600, under its variable name. A variable set in the environment of
+`ashx` takes precedence, and the CLI reads the same store. `ash.json` itself
+is rewritten with mode 0600, and the previous version is kept as
+`ash.json.bak`. Secrets already in the file (MCP header values, env values,
+client secrets) are shown masked; a masked value sent back means "keep it".
+Editing is refused when `serve` listens beyond loopback.
 
 ```json
 "agents": {

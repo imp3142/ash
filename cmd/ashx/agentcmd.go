@@ -107,7 +107,7 @@ func cmdSkills(o *options, args []string) error {
 		ctx, cancel := signalContext()
 		defer cancel()
 		fmt.Fprintf(os.Stderr, "fetching %s...\n", g)
-		got, err := skills.Install(ctx, dirs[0], g, skills.InstallOptions{Replace: o.replace || sub == "update"})
+		got, err := skills.Install(ctx, dirs[0], g, skills.InstallOptions{Replace: o.replace || sub == "update", Token: githubToken()})
 		if err != nil {
 			return err
 		}
