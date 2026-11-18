@@ -96,6 +96,7 @@ type sources struct {
 }
 
 func cmdServe(o *options) error {
+	captureStderr()
 	s := &server{base: *o, cache: map[string]*analysed{}}
 	host, port, err := net.SplitHostPort(o.listen)
 	if err != nil {
@@ -137,6 +138,7 @@ func cmdServe(o *options) error {
 		mux.HandleFunc("POST /api/case/"+a, s.handleCaseAction(a))
 	}
 	mux.HandleFunc("GET /api/approvals", s.handleApprovals)
+	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	mux.HandleFunc("POST /api/approve", s.handleApprove)
 	s.settingsRoutes(mux)
 	mux.Handle("/mcp", s.mcpHandler())
@@ -150,6 +152,7 @@ func cmdServe(o *options) error {
 
 	ctx, cancel := signalContext()
 	defer cancel()
+	go s.watchCases(ctx)
 	go func() {
 		<-ctx.Done()
 		shut, done := context.WithTimeout(context.Background(), 3*time.Second)

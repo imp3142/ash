@@ -418,3 +418,35 @@ legend { color: var(--text-2); font-size: 13px; padding: 0 4px; }
 .kv-row input:first-child { width: 200px; }
 .kv-row .grow { flex: 1; }
 .inputs label.grow input { width: 100%; }
+
+/* settings, laid out like a system menu */
+.settings-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 800px) { .settings-layout { grid-template-columns: minmax(0, 1fr); } .settings-nav { flex-direction: row !important; flex-wrap: wrap; position: static !important; } }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 66px; }
+.settings-nav a { padding: 7px 12px; border-radius: 6px; text-decoration: none; color: var(--text-2); }
+.settings-nav a.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.settings-nav a:hover { color: var(--text); }
+.settings-body > p.dim:first-of-type { margin-top: 0; }
+.role-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.role-card { text-decoration: none; margin: 0; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+.role-card.on { border-color: var(--series); box-shadow: 0 0 0 1px var(--series); }
+.role-card h4 { justify-content: space-between; }
+.tool-access { display: flex; flex-direction: column; gap: 8px; }
+.tool-access > div { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.tool-access > div > .dim.small:first-child { width: 100%; }
+.tool-switch { font-size: 13.5px; }
+.sticky-save { position: sticky; bottom: 0; background: var(--surface); padding: 10px 0; margin-top: 12px; border-top: 1px solid var(--line); }
+table.rules-table td { padding: 4px 6px 4px 0; vertical-align: middle; }
+table.rules-table input:not([type=checkbox]) { width: 100%; min-width: 90px; }
+table.rules-table input.narrow, input.narrow { width: 70px; min-width: 0; }
+tr.off td, .card.off { opacity: .55; }
+.nowrap { white-space: nowrap; }
+.fallback { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; align-items: flex-start; }
+.skill-edit-cols { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px; }
+.file-list { display: flex; flex-direction: column; gap: 2px; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.file-list a { padding: 3px 6px; border-radius: 5px; text-decoration: none; }
+.file-list a.on { background: var(--surface-2); font-weight: 600; }
+.log-box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; height: 72vh; overflow: auto; font-family: var(--mono); font-size: 12.5px; background: var(--surface-2); }
+.log-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-line.err { color: var(--critical); }
+.log-line.warn { color: var(--serious); }

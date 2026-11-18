@@ -148,7 +148,7 @@ function render() {
   const main = $('#main');
   const keep = window.scrollY, listAt = $('.cat-list')?.scrollTop;
   const hmAt = $('.hm-wrap')?.scrollLeft;
-  const view = { catalogue: viewCatalogue, tickets: viewTickets, cases: viewCases, settings: viewSettings }[r.page] || viewAnalyse;
+  const view = { catalogue: viewCatalogue, tickets: viewTickets, cases: viewCases, settings: viewSettings, logs: viewLogs }[r.page] || viewAnalyse;
   main.replaceChildren(view(r));
   window.scrollTo(0, keep);
   if (hmAt != null && $('.hm-wrap')) $('.hm-wrap').scrollLeft = hmAt;

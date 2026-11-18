@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -241,6 +242,7 @@ func Install(ctx context.Context, root string, g GitHubSpec, opt InstallOptions)
 		}
 		out = append(out, read(dest))
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
@@ -327,5 +329,6 @@ func unpack(r io.Reader, stage, sub string) ([]string, error) {
 			top = append(top, d)
 		}
 	}
+	sort.Strings(top)
 	return top, nil
 }

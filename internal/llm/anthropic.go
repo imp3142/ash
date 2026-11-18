@@ -39,6 +39,10 @@ func newAnthropic(name, model, baseURL, apiKey string, opts Options) (Client, er
 	if opts.Timeout > 0 {
 		ropts = append(ropts, option.WithRequestTimeout(opts.Timeout))
 	}
+	if opts.HTTPClient != nil {
+		ropts = append(ropts, option.WithHTTPClient(opts.HTTPClient))
+	}
+	ropts = append(ropts, option.WithMaxRetries(opts.retries()))
 	return &anthropicClient{name: name, model: model, opts: opts, api: anthropic.NewClient(ropts...)}, nil
 }
 

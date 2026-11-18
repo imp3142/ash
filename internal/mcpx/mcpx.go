@@ -36,6 +36,7 @@ type Server struct {
 	Spec    *config.MCPServer
 	Session *mcp.ClientSession
 	Tools   []*mcp.Tool
+	cfg     *config.Config
 	// Err records why this server is unusable, when it is. A server that
 	// will not start is reported rather than fatal: the others may be all
 	// the run needed.
@@ -77,7 +78,7 @@ func Connect(ctx context.Context, cfg *config.Config, only []string) (*Pool, err
 		if len(want) > 0 && !want[name] {
 			continue
 		}
-		s := &Server{Name: name, Spec: spec}
+		s := &Server{Name: name, Spec: spec, cfg: cfg}
 		p.servers = append(p.servers, s)
 		if err := s.connect(ctx); err != nil {
 			s.Err = err
@@ -94,6 +95,21 @@ func Connect(ctx context.Context, cfg *config.Config, only []string) (*Pool, err
 	return p, nil
 }
 
+// httpBase is the transport under a URL server's headers and login: the
+// configured proxy, and no certificate check when the server is marked
+// insecure.
+func (s *Server) httpBase() (http.RoundTripper, error) {
+	proxy := ""
+	if s.cfg != nil {
+		proxy = s.cfg.Proxy
+	}
+	c, err := (&config.Config{Proxy: proxy}).HTTPClient("", 0, s.Spec.Insecure)
+	if err != nil {
+		return nil, err
+	}
+	return c.Transport, nil
+}
+
 func (s *Server) connect(ctx context.Context) error {
 	client := mcp.NewClient(&mcp.Implementation{
 		Name:    "ash",
@@ -104,7 +120,11 @@ func (s *Server) connect(ctx context.Context) error {
 	var transport mcp.Transport
 	switch {
 	case s.Spec.URL != "":
-		var rt http.RoundTripper = headerTransport{http.DefaultTransport, s.Spec.HeaderValues()}
+		base, err := s.httpBase()
+		if err != nil {
+			return err
+		}
+		var rt http.RoundTripper = headerTransport{base, s.Spec.HeaderValues()}
 		if s.Spec.Auth != nil {
 			src, err := newOAuthSource(ctx, s.Spec)
 			if err != nil {
@@ -112,7 +132,11 @@ func (s *Server) connect(ctx context.Context) error {
 			}
 			rt = bearerTransport{base: rt, src: src}
 		}
-		transport = &mcp.StreamableClientTransport{Endpoint: s.Spec.URL, HTTPClient: &http.Client{Transport: rt}}
+		if s.Spec.Transport == "sse" {
+			transport = &mcp.SSEClientTransport{Endpoint: s.Spec.URL, HTTPClient: &http.Client{Transport: rt}}
+		} else {
+			transport = &mcp.StreamableClientTransport{Endpoint: s.Spec.URL, HTTPClient: &http.Client{Transport: rt}}
+		}
 	default:
 		cmd := exec.CommandContext(ctx, s.Spec.Command, s.Spec.Args...)
 		// The server inherits this process's environment plus whatever the

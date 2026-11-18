@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"ash/internal/config"
 	"ash/internal/llm"
 )
 
@@ -57,19 +58,98 @@ func LooksLikeWrite(tool string) bool {
 	return writeVerb.MatchString(words)
 }
 
-// Rules decide a policy per MCP tool. ASH's own tools (ash__, skill__,
+// Rules decide a policy per MCP tool call. ASH's own tools (ash__, skill__,
 // case__) are never put behind the gate: they read only the case, and the
 // config reserves those names so no MCP server can borrow them.
 type Rules struct {
+	// Ordered are agents.rules, checked first, in order; they may match the
+	// call's input as well as its name.
+	Ordered []config.ApprovalRule
 	// Config is agents.approval: glob -> policy.
 	Config map[string]string
+	// TimeoutAction is what an unanswered call gets: deny unless "allow".
+	TimeoutAction string
 	// Trusted names tools allowed whatever they are called: the guarded
 	// ticket tool.
 	Trusted map[string]bool
 }
 
-// Decide returns the policy for a qualified tool name, and why.
+// Decision is the verdict on one call.
+type Decision struct {
+	Policy Policy
+	Why    string
+	// Message replaces the default explanation of a denial.
+	Message string
+	// Timeout and TimeoutAllow override the gate's for an asked call.
+	Timeout      time.Duration
+	TimeoutAllow bool
+}
+
+// DecideCall judges one call, its input included.
+func (r Rules) DecideCall(tool, input string) Decision {
+	for i, rule := range r.Ordered {
+		if rule.Disabled || !ruleMatches(rule, tool, input) {
+			continue
+		}
+		name := rule.Name
+		if name == "" {
+			name = fmt.Sprintf("#%d", i+1)
+		}
+		d := Decision{Policy: Policy(rule.Action), Why: "rule " + name, Message: rule.Message,
+			Timeout: time.Duration(rule.TimeoutSeconds) * time.Second}
+		d.TimeoutAllow = rule.TimeoutAction == "allow" || rule.TimeoutAction == "" && r.TimeoutAction == "allow"
+		return d
+	}
+	pol, why := r.Decide(tool)
+	return Decision{Policy: pol, Why: why, TimeoutAllow: r.TimeoutAction == "allow"}
+}
+
+// InputDependent reports whether some enabled rule looks at a call's input,
+// so a listing by name alone may not be the whole story.
+func (r Rules) InputDependent(tool string) bool {
+	for _, rule := range r.Ordered {
+		if !rule.Disabled && rule.Target == "input" {
+			return true
+		}
+	}
+	return false
+}
+
+func ruleMatches(rule config.ApprovalRule, tool, input string) bool {
+	subject := tool
+	match := rule.Match
+	if rule.Target == "input" {
+		subject = input
+		if match == "" {
+			match = "contains"
+		}
+	}
+	switch match {
+	case "contains":
+		return strings.Contains(strings.ToLower(subject), strings.ToLower(rule.Pattern))
+	case "regex":
+		re, err := regexp.Compile(rule.Pattern)
+		return err == nil && re.MatchString(subject)
+	default:
+		ok, _ := path.Match(rule.Pattern, subject)
+		return ok
+	}
+}
+
+// Decide returns the policy for a qualified tool name, and why, from the
+// name alone: the ordered rules that match on names, agents.approval and
+// the defaults.
 func (r Rules) Decide(tool string) (Policy, string) {
+	for i, rule := range r.Ordered {
+		if rule.Disabled || rule.Target == "input" || !ruleMatches(rule, tool, "") {
+			continue
+		}
+		name := rule.Name
+		if name == "" {
+			name = fmt.Sprintf("#%d", i+1)
+		}
+		return Policy(rule.Action), "rule " + name
+	}
 	if pol, pat, ok := r.configured(tool); ok {
 		return pol, "agents.approval " + pat
 	}
@@ -199,7 +279,7 @@ func (g *Gate) Forget(caseID int64) {
 
 // ask blocks until the call is decided, the context ends or the timeout
 // passes.
-func (g *Gate) ask(ctx context.Context, caseID int64, role, tool, input, reason string) (bool, string) {
+func (g *Gate) ask(ctx context.Context, caseID int64, role, tool, input, reason string, timeout time.Duration, timeoutAllow bool) (bool, string) {
 	g.mu.Lock()
 	if g.remembered[caseID][tool] {
 		g.mu.Unlock()
@@ -213,7 +293,10 @@ func (g *Gate) ask(ctx context.Context, caseID int64, role, tool, input, reason 
 	if g.Notify != nil {
 		g.Notify(r, false, false, "")
 	}
-	t := time.NewTimer(g.timeout)
+	if timeout <= 0 {
+		timeout = g.timeout
+	}
+	t := time.NewTimer(timeout)
 	defer t.Stop()
 	select {
 	case d := <-r.done:
@@ -222,8 +305,12 @@ func (g *Gate) ask(ctx context.Context, caseID int64, role, tool, input, reason 
 		g.withdraw(r, "the run was stopped")
 		return false, "the run was stopped"
 	case <-t.C:
+		if timeoutAllow {
+			g.withdraw(r, "nobody answered in time; allowed by the timeout rule")
+			return true, ""
+		}
 		g.withdraw(r, "nobody answered in time")
-		return false, fmt.Sprintf("nobody approved it within %s", g.timeout)
+		return false, fmt.Sprintf("nobody approved it within %s", timeout)
 	}
 }
 
@@ -237,32 +324,39 @@ func (g *Gate) withdraw(r *Request, note string) {
 	}
 }
 
-// Wrap puts a tool behind the gate for one case and role. Allowed calls run;
-// denied ones return an error the model reads, naming the reason.
+// Wrap puts a tool behind the gate for one case and role. Each call is
+// judged as it is made, its input included: allowed calls run, asked ones
+// wait for a person, denied ones return an error the model reads.
 func (g *Gate) Wrap(t llm.Tool, rules Rules, caseID int64, role string) llm.Tool {
-	pol, why := rules.Decide(t.Name)
 	inner := t.Call
-	switch pol {
-	case Allow:
-		return t
-	case Deny:
+	name := t.Name
+	switch pol, why := rules.Decide(name); {
+	case pol == Deny && !rules.InputDependent(name):
 		t.Description = strings.TrimSpace(t.Description + "\n[ASH: this tool is denied (" + why + ").]")
-		t.Call = func(context.Context, json.RawMessage) (string, error) {
-			return "", fmt.Errorf("ASH denied %s: %s. Do not try to work around it; if the change matters, put it in the draft for the engineer", t.Name, why)
-		}
-	default:
+	case pol == Ask:
 		t.Description = strings.TrimSpace(t.Description + "\n[ASH: each call waits for an engineer's approval.]")
-		t.Call = func(ctx context.Context, in json.RawMessage) (string, error) {
-			ok, note := g.ask(ctx, caseID, role, t.Name, string(in), why)
-			if !ok {
-				msg := "the engineer did not approve this call"
-				if note != "" {
-					msg += ": " + note
-				}
-				return "", errors.New(msg)
-			}
+	}
+	t.Call = func(ctx context.Context, in json.RawMessage) (string, error) {
+		d := rules.DecideCall(name, string(in))
+		switch d.Policy {
+		case Allow:
 			return inner(ctx, in)
+		case Deny:
+			msg := d.Message
+			if msg == "" {
+				msg = d.Why + ". Do not try to work around it; if the change matters, put it in the draft for the engineer"
+			}
+			return "", fmt.Errorf("ASH denied %s: %s", name, msg)
 		}
+		ok, note := g.ask(ctx, caseID, role, name, string(in), d.Why, d.Timeout, d.TimeoutAllow)
+		if !ok {
+			msg := "the engineer did not approve this call"
+			if note != "" {
+				msg += ": " + note
+			}
+			return "", errors.New(msg)
+		}
+		return inner(ctx, in)
 	}
 	return t
 }

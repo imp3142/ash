@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"ash/internal/config"
 	"ash/internal/llm"
 )
 
@@ -87,4 +88,34 @@ func waitPending(t *testing.T, g *Gate, n int) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("pending = %d, want %d", len(g.Pending(0)), n)
+}
+
+func TestOrderedRules(t *testing.T) {
+	r := Rules{Ordered: []config.ApprovalRule{
+		{Name: "no prod", Target: "input", Pattern: "PROD", Action: "deny", Message: "never touch production"},
+		{Name: "kb read", Pattern: "kb__get_*", Action: "allow"},
+		{Name: "off", Pattern: "*", Action: "allow", Disabled: true},
+	}}
+	if d := r.DecideCall("kb__get_article", `{"id":"prod-1"}`); d.Policy != Deny || d.Message != "never touch production" {
+		t.Fatalf("%+v", d)
+	}
+	if d := r.DecideCall("kb__get_article", `{"id":"x"}`); d.Policy != Allow {
+		t.Fatalf("%+v", d)
+	}
+	if d := r.DecideCall("kb__search", `{}`); d.Policy != Ask {
+		t.Fatalf("%+v", d)
+	}
+	g := NewGate(time.Second)
+	ran := false
+	w := g.Wrap(llm.Tool{Name: "kb__get_article", Call: func(context.Context, json.RawMessage) (string, error) { ran = true; return "", nil }}, r, 1, "worker")
+	if _, err := w.Call(context.Background(), json.RawMessage(`{"id":"PROD"}`)); err == nil || !strings.Contains(err.Error(), "never touch production") || ran {
+		t.Fatalf("denied by input: %v ran=%v", err, ran)
+	}
+	// An unanswered call allowed by a timeout rule runs.
+	r2 := Rules{Ordered: []config.ApprovalRule{{Pattern: "kb__*", Action: "ask", TimeoutSeconds: 1, TimeoutAction: "allow"}}}
+	g.timeout = time.Hour
+	w = g.Wrap(llm.Tool{Name: "kb__x", Call: func(context.Context, json.RawMessage) (string, error) { ran = true; return "", nil }}, r2, 1, "worker")
+	if _, err := w.Call(context.Background(), nil); err != nil || !ran {
+		t.Fatalf("timeout allow: %v ran=%v", err, ran)
+	}
 }

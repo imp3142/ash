@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -42,7 +43,7 @@ func newOpenAI(name, model, baseURL, apiKey string, opts Options) (Client, error
 		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
 		opts:    opts,
-		http:    &http.Client{Timeout: timeout},
+		http:    httpClient(opts.HTTPClient, timeout),
 	}, nil
 }
 
@@ -202,7 +203,43 @@ func (c *openAIClient) Chat(ctx context.Context, req Request) (*Response, error)
 	return out, nil
 }
 
+func httpClient(base *http.Client, timeout time.Duration) *http.Client {
+	if base == nil {
+		return &http.Client{Timeout: timeout}
+	}
+	c := *base
+	c.Timeout = timeout
+	return &c
+}
+
+// retryable is a failure worth trying again: the connection, rate limiting
+// or the server, not the request.
+type retryable struct{ error }
+
+func (r retryable) Unwrap() error { return r.error }
+
+// post sends one turn, retrying a passing failure with backoff.
 func (c *openAIClient) post(ctx context.Context, body oaiRequest) (*oaiResponse, error) {
+	backoff := time.Second
+	for attempt := 0; ; attempt++ {
+		out, err := c.postOnce(ctx, body)
+		var r retryable
+		if err == nil || !errors.As(err, &r) || attempt >= c.opts.retries() || ctx.Err() != nil {
+			if errors.As(err, &r) {
+				err = r.error
+			}
+			return out, err
+		}
+		select {
+		case <-time.After(backoff):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		backoff *= 2
+	}
+}
+
+func (c *openAIClient) postOnce(ctx context.Context, body oaiRequest) (*oaiResponse, error) {
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -221,7 +258,15 @@ func (c *openAIClient) post(ctx context.Context, body oaiRequest) (*oaiResponse,
 
 	httpResp, err := c.http.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", c.name, err)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("%s: %w", c.name, err)
+		}
+		return nil, retryable{fmt.Errorf("%s: %w", c.name, err)}
+	}
+	if httpResp.StatusCode == http.StatusTooManyRequests || httpResp.StatusCode >= 500 {
+		raw, _ := io.ReadAll(io.LimitReader(httpResp.Body, 4096))
+		httpResp.Body.Close()
+		return nil, retryable{fmt.Errorf("%s: HTTP %d: %s", c.name, httpResp.StatusCode, oneLine(string(raw), 300))}
 	}
 	defer httpResp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(httpResp.Body, 32<<20))

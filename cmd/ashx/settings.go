@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"ash/internal/brief"
+	"ash/internal/casework"
 	"ash/internal/config"
 	"ash/internal/guard"
+	"ash/internal/llm"
 	"ash/internal/mcpx"
 	"ash/internal/skills"
 )
@@ -49,6 +51,10 @@ func (s *server) settingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/skills/toggle", s.local(s.handleSkillToggle))
 	mux.HandleFunc("POST /api/skills/remove", s.local(s.handleSkillRemove))
 	mux.HandleFunc("POST /api/skills/create", s.local(s.handleSkillCreate))
+	mux.HandleFunc("GET /api/skills/file", s.handleSkillFile)
+	mux.HandleFunc("POST /api/skills/file", s.local(s.handleSkillFileWrite))
+	mux.HandleFunc("POST /api/settings/provider/test", s.handleTestProvider)
+	mux.HandleFunc("POST /api/settings/notify/test", s.local(s.handleTestNotify))
 }
 
 // local refuses a change when the interface is reachable from elsewhere.
@@ -173,6 +179,13 @@ func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		"skill_dirs": cfg.Skills.SkillDirs(),
 		"skills":     cfg.Skills,
 		"cases_db":   s.cases.Store.Path,
+		"language":   cfg.Language,
+		"proxy":      cfg.Proxy,
+		"notify":     maskedNotify(cfg.Notify),
+		"events":     notifyEvents,
+		"roles":      config.Roles,
+		"prompts":    casework.DefaultPrompts(),
+		"ash_tools":  ashToolNames(s),
 		"secrets":    map[string]any{"path": config.SecretsPath(), "stored": stored, "refs": refs},
 	})
 }
@@ -310,11 +323,14 @@ func (s *server) handleSetMCP(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleSetGeneral(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Default *string              `json:"default"`
-		Ticket  *config.TicketSource `json:"ticket"`
-		Agents  *config.Agents       `json:"agents"`
-		Solve   *config.Solve        `json:"solve"`
-		Skills  *config.Skills       `json:"skills"`
+		Default  *string              `json:"default"`
+		Ticket   *config.TicketSource `json:"ticket"`
+		Agents   *config.Agents       `json:"agents"`
+		Solve    *config.Solve        `json:"solve"`
+		Skills   *config.Skills       `json:"skills"`
+		Language *string              `json:"language"`
+		Proxy    *string              `json:"proxy"`
+		Notify   *config.Notify       `json:"notify"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -332,6 +348,27 @@ func (s *server) handleSetGeneral(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Solve != nil {
 			cfg.Solve = *req.Solve
+		}
+		if req.Language != nil {
+			cfg.Language = strings.TrimSpace(*req.Language)
+		}
+		if req.Proxy != nil {
+			cfg.Proxy = strings.TrimSpace(*req.Proxy)
+			if _, err := cfg.HTTPClient("", 0, false); err != nil {
+				return err
+			}
+		}
+		if req.Notify != nil {
+			old := map[string]string{}
+			for _, ch := range cfg.Notify.Channels {
+				old[ch.Name] = ch.URL
+			}
+			for i := range req.Notify.Channels {
+				if req.Notify.Channels[i].URL == secretMask {
+					req.Notify.Channels[i].URL = old[req.Notify.Channels[i].Name]
+				}
+			}
+			cfg.Notify = *req.Notify
 		}
 		if req.Skills != nil {
 			var dirs []string
@@ -366,12 +403,15 @@ func (s *server) handleTestMCP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, fmt.Errorf("no MCP server %q", name))
 		return
 	}
-	if spec.Disabled {
-		// Connect ignores disabled servers; a test is an explicit ask.
-		cp := *spec
-		cp.Disabled = false
-		cfg.MCPServers[name] = &cp
+	// Connect ignores disabled servers and hides tools off the allowlist;
+	// a test lists everything, so tools can be switched on and off.
+	allow := map[string]bool{}
+	for _, t := range spec.Tools {
+		allow[t] = true
 	}
+	cp := *spec
+	cp.Disabled, cp.Tools = false, nil
+	cfg.MCPServers[name] = &cp
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	start := time.Now()
@@ -401,17 +441,21 @@ func (s *server) handleTestMCP(w http.ResponseWriter, r *http.Request) {
 			trusted[mcpx.QualifiedName(sv.Name, tool)] = true
 		}
 	}
-	rules := guard.Rules{Config: cfg.Agents.Approval, Trusted: trusted}
+	rules := guard.Rules{Ordered: cfg.Agents.Rules, Config: cfg.Agents.Approval, Trusted: trusted}
 	type toolOut struct {
 		Name        string       `json:"name"`
+		Tool        string       `json:"tool"`
 		Description string       `json:"description"`
 		Policy      guard.Policy `json:"policy"`
 		Why         string       `json:"why"`
+		ByInput     bool         `json:"by_input,omitempty"`
+		Enabled     bool         `json:"enabled"`
 	}
 	var tools []toolOut
 	for _, t := range pool.Tools() {
 		pol, why := rules.Decide(t.Name)
-		tools = append(tools, toolOut{t.Name, firstLine(t.Description), pol, why})
+		_, bare, _ := strings.Cut(t.Name, "__")
+		tools = append(tools, toolOut{t.Name, bare, firstLine(t.Description), pol, why, rules.InputDependent(t.Name), len(allow) == 0 || allow[bare]})
 	}
 	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "tools": tools, "ms": time.Since(start).Milliseconds()})
@@ -447,7 +491,11 @@ func (s *server) handleSkills(w http.ResponseWriter, r *http.Request) {
 		list = []*skills.Skill{}
 	}
 	dirs := cfg.Skills.SkillDirs()
-	writeJSON(w, http.StatusOK, map[string]any{"skills": list, "dirs": dirs, "install_dir": installDir(dirs), "editable": !s.public})
+	usage, err := s.cases.Store.SkillUsage()
+	if err != nil {
+		usage = map[string]casework.SkillUse{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"skills": list, "dirs": dirs, "install_dir": installDir(dirs), "editable": !s.public, "usage": usage})
 }
 
 func installDir(dirs []string) string {
@@ -501,7 +549,12 @@ func (s *server) handleSkillInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	got, err := skills.Install(r.Context(), dir, g, skills.InstallOptions{Replace: req.Replace, Token: githubToken()})
+	hc, err := cfg.HTTPClient("", 2*time.Minute, false)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	got, err := skills.Install(r.Context(), dir, g, skills.InstallOptions{Replace: req.Replace, Token: githubToken(), Client: hc})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -681,4 +734,195 @@ func githubToken() string {
 		}
 	}
 	return ""
+}
+
+func maskedNotify(n config.Notify) config.Notify {
+	out := n
+	out.Channels = make([]config.Channel, len(n.Channels))
+	for i, ch := range n.Channels {
+		if ch.URL != "" {
+			ch.URL = secretMask
+		}
+		out.Channels[i] = ch
+	}
+	return out
+}
+
+// ashToolNames lists ASH's own analysis tools, for the per-role switches.
+func ashToolNames(s *server) []map[string]string {
+	var out []map[string]string
+	for _, t := range ashTools(s, &problem{}, nil) {
+		out = append(out, map[string]string{"name": t.Name, "description": firstLine(t.Description)})
+	}
+	return out
+}
+
+// handleTestProvider asks one model for a one-word answer.
+func (s *server) handleTestProvider(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	o := s.base
+	cfg, err := loadConfig(&o)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	p, ok := cfg.Providers[req.Name]
+	if !ok {
+		writeError(w, http.StatusNotFound, fmt.Errorf("no model %q", req.Name))
+		return
+	}
+	c, err := oneClient(&o, cfg, p)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	text, took, err := llm.Ping(ctx, c)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error(), "ms": took.Milliseconds()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "text": truncateTo(text, 200), "ms": took.Milliseconds()})
+}
+
+func (s *server) handleTestNotify(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	o := s.base
+	cfg, err := loadConfig(&o)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	for i := range cfg.Notify.Channels {
+		ch := &cfg.Notify.Channels[i]
+		if ch.Name != req.Name {
+			continue
+		}
+		n := notice{Event: "test", Text: "A test notification from ASH. Channels are set up in Settings → Notifications."}
+		if err := send(cfg, ch, n); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	writeError(w, http.StatusNotFound, fmt.Errorf("no channel %q", req.Name))
+}
+
+// maxSkillFile bounds a skill file edited in the browser.
+const maxSkillFile = 512 << 10
+
+// skillFilePath resolves a path inside a skill's folder, refusing anything
+// that would leave it.
+func skillFilePath(sk *skills.Skill, rel string) (string, error) {
+	clean := filepath.Clean(filepath.FromSlash(strings.TrimSpace(rel)))
+	if clean == "." || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("path %q is outside the skill", rel)
+	}
+	for _, part := range strings.Split(clean, string(filepath.Separator)) {
+		if strings.HasPrefix(part, ".") {
+			return "", fmt.Errorf("path %q names a hidden file", rel)
+		}
+	}
+	full := filepath.Join(sk.Dir, clean)
+	// A link inside the skill could point anywhere.
+	if fi, err := os.Lstat(full); err == nil && !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%q is not a regular file", rel)
+	}
+	return full, nil
+}
+
+func (s *server) handleSkillFile(w http.ResponseWriter, r *http.Request) {
+	_, set, err := s.skillSet()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	sk, ok := set.Get(r.URL.Query().Get("name"))
+	if !ok {
+		writeError(w, http.StatusNotFound, errors.New("no such skill"))
+		return
+	}
+	full, err := skillFilePath(sk, r.URL.Query().Get("path"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	fi, err := os.Stat(full)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if fi.Size() > maxSkillFile {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("%s is %d bytes, too large to edit here", r.URL.Query().Get("path"), fi.Size()))
+		return
+	}
+	b, err := os.ReadFile(full)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"content": string(b)})
+}
+
+func (s *server) handleSkillFileWrite(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name    string `json:"name"`
+		Path    string `json:"path"`
+		Content string `json:"content"`
+		Delete  bool   `json:"delete"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	_, set, err := s.skillSet()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	sk, ok := set.Get(req.Name)
+	if !ok {
+		writeError(w, http.StatusNotFound, errors.New("no such skill"))
+		return
+	}
+	full, err := skillFilePath(sk, req.Path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	isMain := filepath.Clean(full) == filepath.Join(sk.Dir, skills.Filename)
+	switch {
+	case req.Delete && isMain:
+		err = errors.New("SKILL.md is the skill; remove the skill instead")
+	case req.Delete:
+		err = os.Remove(full)
+	case len(req.Content) > maxSkillFile:
+		err = fmt.Errorf("the file is larger than %d bytes", maxSkillFile)
+	default:
+		if err = os.MkdirAll(filepath.Dir(full), 0o755); err == nil {
+			err = os.WriteFile(full, []byte(req.Content), 0o644)
+		}
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	// Re-read so a SKILL.md edit that broke the front matter is reported.
+	_, set, _ = s.skillSet()
+	sk, _ = set.Get(req.Name)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "skill": sk})
 }

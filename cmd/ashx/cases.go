@@ -158,7 +158,7 @@ func (s *server) caseSettings() casework.Settings {
 		return casework.Settings{}
 	}
 	set, _ := skills.Load(cfg.Skills.SkillDirs(), cfg.Skills.Disabled)
-	return casework.Settings{Agents: cfg.Agents, Skills: set}
+	return casework.Settings{Agents: cfg.Agents, Skills: set, Language: cfg.Language}
 }
 
 // openCases opens the case database and starts the engine.

@@ -69,7 +69,7 @@ func (e *Engine) Chat(ctx context.Context, id int64, text string) (*ChatMessage,
 	// mid-answer still finds it in the chat when it comes back.
 	runCtx := r.ctx
 	resp, err := client.Chat(runCtx, llm.Request{
-		System:   r.system(chatPrompt),
+		System:   r.system("chat", ""),
 		Prompt:   b.String(),
 		Tools:    r.tools("assistant", 0, r.chatTools()),
 		MaxSteps: 16,

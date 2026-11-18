@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -242,6 +243,25 @@ type Options struct {
 	Temperature *float64
 	Headers     map[string]string
 	Timeout     time.Duration
+	// HTTPClient carries the proxy and TLS settings; nil uses the default.
+	HTTPClient *http.Client
+	// Retries is how often a failed request is retried: zero takes
+	// DefaultRetries, negative none.
+	Retries int
+}
+
+// DefaultRetries is how often a request that failed for a passing reason
+// (network, 429, 5xx) is retried.
+const DefaultRetries = 2
+
+func (o Options) retries() int {
+	switch {
+	case o.Retries < 0:
+		return 0
+	case o.Retries == 0:
+		return DefaultRetries
+	}
+	return o.Retries
 }
 
 // Transcript renders the tool calls for a log or a --verbose run.

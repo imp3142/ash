@@ -8,13 +8,17 @@
 package config
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Config is the whole file.
@@ -41,6 +45,19 @@ type Config struct {
 	// Agents configures case work: the planner, its workers, the reporter
 	// and the gate their tool calls pass through.
 	Agents Agents `json:"agents,omitempty"`
+
+	// Language is the language of everything a person reads -- replies,
+	// summaries, chat answers. Empty: the customer's language when the
+	// ticket shows it, else English.
+	Language string `json:"language,omitempty"`
+
+	// Proxy is an HTTP(S) proxy for every outgoing connection ASH makes:
+	// models, MCP servers over HTTP, GitHub. A provider's own proxy wins.
+	Proxy string `json:"proxy,omitempty"`
+
+	// Notify sends case events -- a draft ready, a call waiting for
+	// approval, a failure -- to chat or webhooks.
+	Notify Notify `json:"notify,omitempty"`
 
 	// Path records where this config was read from, for error messages.
 	Path string `json:"-"`
@@ -73,6 +90,16 @@ type Provider struct {
 	Temperature *float64 `json:"temperature,omitempty"`
 	// Headers are added to every request, for gateways that want their own.
 	Headers map[string]string `json:"headers,omitempty"`
+	// Proxy overrides the global proxy for this provider; "direct" uses
+	// none.
+	Proxy string `json:"proxy,omitempty"`
+	// Retries is how many times a failed request (network error, 429, 5xx)
+	// is retried with backoff before the provider is given up on. Zero
+	// takes the default of 2; -1 retries never.
+	Retries int `json:"retries,omitempty"`
+	// Fallback names providers tried in order when this one fails before
+	// the model has called any tool.
+	Fallback []string `json:"fallback,omitempty"`
 
 	Name string `json:"-"`
 }
@@ -85,6 +112,12 @@ type MCPServer struct {
 	Env     map[string]string `json:"env,omitempty"`
 	// URL selects the streamable HTTP transport instead of stdio.
 	URL string `json:"url,omitempty"`
+	// Transport is "sse" for a server that speaks the older HTTP+SSE
+	// transport; empty is streamable HTTP.
+	Transport string `json:"transport,omitempty"`
+	// Insecure skips TLS certificate verification, for an internal server
+	// with a self-signed certificate.
+	Insecure bool `json:"insecure,omitempty"`
 	// Headers are sent with every request to a URL server: an API key
 	// ("x-sn-apikey"), or whatever a gateway asks for.
 	Headers map[string]string `json:"headers,omitempty"`
@@ -276,6 +309,86 @@ type Agents struct {
 	ApprovalTimeoutSeconds int `json:"approval_timeout_seconds,omitempty"`
 	// CasesDB is the SQLite file cases are kept in. Default ash-cases.db.
 	CasesDB string `json:"cases_db,omitempty"`
+
+	// Prompts replace a role's built-in instructions: planner, worker,
+	// reporter (what the reporter adds to the reply instructions) and chat.
+	Prompts map[string]string `json:"prompts,omitempty"`
+	// Instructions are added to a role's instructions, built-in or not:
+	// standing constraints such as "never suggest restarting production".
+	// The key "all" applies to every role.
+	Instructions map[string]string `json:"instructions,omitempty"`
+	// Tools limits what each role may call: globs on tool names
+	// (ash__correlate, skill__*, tickets__*) that role does not get.
+	Tools map[string]RoleTools `json:"tools,omitempty"`
+	// Rules are approval rules checked in order before Approval: the first
+	// enabled rule that matches decides.
+	Rules []ApprovalRule `json:"rules,omitempty"`
+	// ApprovalTimeoutAction is what happens to a call nobody answered:
+	// deny (default) or allow.
+	ApprovalTimeoutAction string `json:"approval_timeout_action,omitempty"`
+}
+
+// Roles are the agent roles, in the order the page shows them.
+var Roles = []string{"planner", "worker", "reporter", "chat"}
+
+// RoleTools is one role's tool access.
+type RoleTools struct {
+	Disabled []string `json:"disabled,omitempty"`
+}
+
+// ApprovalRule decides calls that match it.
+type ApprovalRule struct {
+	Name string `json:"name,omitempty"`
+	// Disabled keeps the rule without applying it.
+	Disabled bool `json:"disabled,omitempty"`
+	// Target is what the pattern is matched against: "tool" (the qualified
+	// name, default) or "input" (the call's JSON arguments).
+	Target string `json:"target,omitempty"`
+	// Match is "glob" (default for tool), "contains" (default for input)
+	// or "regex".
+	Match   string `json:"match,omitempty"`
+	Pattern string `json:"pattern"`
+	// Action is allow, ask or deny.
+	Action string `json:"action"`
+	// Message is told to the model when the rule denies a call.
+	Message string `json:"message,omitempty"`
+	// TimeoutSeconds and TimeoutAction override the approval timeout for
+	// calls this rule asks about.
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	TimeoutAction  string `json:"timeout_action,omitempty"`
+}
+
+// Notify configures notifications.
+type Notify struct {
+	// BaseURL is this interface's address as people reach it, for links in
+	// messages, e.g. http://ash.internal:8347.
+	BaseURL  string    `json:"base_url,omitempty"`
+	Channels []Channel `json:"channels,omitempty"`
+}
+
+// Channel is one destination.
+type Channel struct {
+	Name string `json:"name"`
+	// Kind is "slack" (an incoming webhook), "webhook" (JSON POST) or
+	// "teams" (an incoming webhook).
+	Kind string `json:"kind"`
+	// URL is where to send; URLEnv names a variable or stored secret
+	// holding it instead, since webhook URLs are credentials.
+	URL    string `json:"url,omitempty"`
+	URLEnv string `json:"url_env,omitempty"`
+	// Events are the case events sent: drafted, approval, declined,
+	// failed, concluded. Empty sends drafted, approval and failed.
+	Events   []string `json:"events,omitempty"`
+	Disabled bool     `json:"disabled,omitempty"`
+}
+
+// Endpoint is the channel's URL, from the file or the secret it names.
+func (c *Channel) Endpoint() string {
+	if c.URL != "" {
+		return c.URL
+	}
+	v, _ := Lookup(c.URLEnv)
+	return v
 }
 
 // Role resolves the provider for an agent role.
@@ -448,6 +561,57 @@ func (c *Config) check() error {
 			return fmt.Errorf("agents.approval %q: %q is not allow, ask or deny", pat, pol)
 		}
 	}
+	for name, p := range c.Providers {
+		for _, f := range p.Fallback {
+			if _, ok := c.Providers[f]; !ok || f == name {
+				return fmt.Errorf("provider %q: fallback %q is not another defined provider", name, f)
+			}
+		}
+	}
+	for i, r := range c.Agents.Rules {
+		if r.Pattern == "" {
+			return fmt.Errorf("agents.rules[%d]: no pattern", i)
+		}
+		switch r.Action {
+		case "allow", "ask", "deny":
+		default:
+			return fmt.Errorf("agents.rules[%d] %q: action %q is not allow, ask or deny", i, r.Name, r.Action)
+		}
+		switch r.Target {
+		case "", "tool", "input":
+		default:
+			return fmt.Errorf("agents.rules[%d] %q: target %q is not tool or input", i, r.Name, r.Target)
+		}
+		switch r.Match {
+		case "", "glob", "contains":
+		case "regex":
+			if _, err := regexp.Compile(r.Pattern); err != nil {
+				return fmt.Errorf("agents.rules[%d] %q: %w", i, r.Name, err)
+			}
+		default:
+			return fmt.Errorf("agents.rules[%d] %q: match %q is not glob, contains or regex", i, r.Name, r.Match)
+		}
+		switch r.TimeoutAction {
+		case "", "allow", "deny":
+		default:
+			return fmt.Errorf("agents.rules[%d] %q: timeout_action %q is not allow or deny", i, r.Name, r.TimeoutAction)
+		}
+	}
+	switch c.Agents.ApprovalTimeoutAction {
+	case "", "allow", "deny":
+	default:
+		return fmt.Errorf("agents.approval_timeout_action %q is not allow or deny", c.Agents.ApprovalTimeoutAction)
+	}
+	for i, ch := range c.Notify.Channels {
+		switch ch.Kind {
+		case "slack", "webhook", "teams":
+		default:
+			return fmt.Errorf("notify.channels[%d] %q: kind %q is not slack, webhook or teams", i, ch.Name, ch.Kind)
+		}
+		if ch.URL == "" && ch.URLEnv == "" {
+			return fmt.Errorf("notify.channels[%d] %q: needs url or url_env", i, ch.Name)
+		}
+	}
 	if c.Agents.Workers < 0 || c.Agents.Workers > 16 {
 		return fmt.Errorf("agents.workers %d: want 1 to 16", c.Agents.Workers)
 	}
@@ -458,6 +622,11 @@ func (c *Config) check() error {
 		}
 		if strings.Contains(name, "__") {
 			return fmt.Errorf("mcp server name %q may not contain __", name)
+		}
+		switch s.Transport {
+		case "", "streamable", "sse":
+		default:
+			return fmt.Errorf("mcp server %q: transport %q is not streamable or sse", name, s.Transport)
 		}
 		if (s.Command == "") == (s.URL == "") {
 			return fmt.Errorf("mcp server %q needs exactly one of command or url", name)
@@ -667,4 +836,29 @@ func IsLoopback(host string) bool {
 		return true
 	}
 	return false
+}
+
+// HTTPClient is a client through the proxy that applies -- the provider's,
+// else the global one, else the environment's (HTTPS_PROXY) -- with an
+// optional timeout and certificate check switched off.
+func (c *Config) HTTPClient(proxy string, timeout time.Duration, insecure bool) (*http.Client, error) {
+	if proxy == "" {
+		proxy = c.Proxy
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	switch proxy {
+	case "":
+	case "direct":
+		tr.Proxy = nil
+	default:
+		u, err := url.Parse(proxy)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("proxy %q is not a URL", proxy)
+		}
+		tr.Proxy = http.ProxyURL(u)
+	}
+	if insecure {
+		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	return &http.Client{Transport: tr, Timeout: timeout}, nil
 }

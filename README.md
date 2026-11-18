@@ -1825,27 +1825,54 @@ in the archive parses.
 ### Settings in the browser
 
 Everything `ash.json` holds can be set up in **Settings**, starting from no
-file at all:
+file at all. The sections:
 
 * **Models.** Kind, model, endpoint, effort, thinking, temperature, token
-  cap, gateway headers, and the **API key**.
-* **MCP servers.** Built with a form (HTTP or a local command; headers,
-  headers read from a variable, OAuth client, endpoints and scopes, a tool
-  allowlist, a timeout) or pasted as Claude Desktop JSON. Each server can be
-  tested, which lists its tools with the policy each would get, and logged
-  in to with OAuth. The **ticket tool** and its fixed arguments are set here
-  too.
-* **Agents.** The model for each role, limits, approval rules and the case
-  database.
-* **Replies.** The model, length, tool steps, whether to ask despite a
-  decline, and the **reply instructions** themselves. Edited instructions
-  are written to `reply-instructions.md` beside `ash.json`, and you can go
-  back to the built-in ones.
-* **Skills.** Install, update, enable, remove, write, and set the folders
-  skills are kept in.
-* **Keys & secrets.** Every value the config reads by variable name (model
-  keys, `headers_env`, `client_secret_env`, `GITHUB_TOKEN`), showing whether
-  each comes from the environment, is stored, or is missing.
+  cap, gateway headers and the API key. Also:
+  * **Test** asks the model for a one-word answer and shows whether it works.
+  * **Retries:** network errors, 429 and 5xx are retried with backoff
+    (default 2).
+  * **Fallback** names other models to try in order. ASH falls back only
+    while the failing model has called no tool, so nothing is done twice;
+    each fallback is written to the server log.
+  * A **proxy** per model.
+* **MCP servers.** A form (streamable HTTP or HTTP+SSE, or a local command;
+  headers, headers from a secret, OAuth client and endpoints, skipping TLS
+  verification, a timeout) or pasted Claude Desktop JSON. **Test** lists
+  every tool with a switch to offer it to agents or not, and the gate's
+  verdict on it. OAuth login and the **ticket tool** are set here too.
+* **Agents.** One card per role (planner, workers, reporter, chat). Each has:
+  * the model it uses and its limits;
+  * its **instructions**, built-in or replaced, with a way back to the
+    built-in ones;
+  * **standing instructions** added after them;
+  * the **tools it may use**: each ASH analysis tool, skills, each MCP
+    server.
+
+  Standing instructions for every role, the check budget and the case
+  database are set here too.
+* **Approvals.** Ordered rules: the first enabled match decides. A rule
+  matches the tool name (glob or regex) or the call's arguments (contains or
+  regex) and allows, asks or denies. It can tell the model why it was
+  denied, and set its own wait and what happens when nobody answers. Below
+  them sit the default wait and timeout action, and the simple glob rules.
+* **Replies.** The model, length, steps, and the reply instructions
+  themselves.
+* **Skills.** Install from GitHub, update, enable, remove, write. An editor
+  covers `SKILL.md` and every file beside it. Usage shows how often agents
+  loaded each skill, and in how many cases.
+* **Notifications.** Slack or Teams incoming webhooks, or any JSON webhook,
+  for: a draft is ready, a call waits for approval, a decline, a failure,
+  the planner concluded. Each channel can send a test; links point at the
+  address you give.
+* **Keys & secrets.** Every value the config reads by variable name, and
+  whether each comes from the environment, is stored, or is missing.
+* **General.** The output language (replies, summaries, facts, chat; commands
+  and metric names stay as they are) and a global proxy for models, MCP,
+  GitHub and notifications.
+
+**Server log** (linked from Settings) follows what `ashx serve` writes:
+startup, case status changes, approvals, errors, model fallbacks.
 
 Keys are never written to `ash.json`, so the file can still be shared. A key
 entered in the browser goes to `~/.config/ash/secrets.json` (`$ASH_SECRETS`),

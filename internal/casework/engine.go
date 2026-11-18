@@ -62,6 +62,8 @@ type Drafted struct {
 type Settings struct {
 	Agents config.Agents
 	Skills *skills.Set
+	// Language is the output language; empty leaves it to the model.
+	Language string
 }
 
 // Engine works cases.

@@ -561,3 +561,31 @@ func (s *Store) Chat(caseID int64) ([]*ChatMessage, error) {
 	}
 	return out, rows.Err()
 }
+
+// SkillUse is how often agents loaded a skill.
+type SkillUse struct {
+	Loads int       `json:"loads"`
+	Cases int       `json:"cases"`
+	Last  time.Time `json:"last"`
+}
+
+// SkillUsage counts skill loads across every case.
+func (s *Store) SkillUsage() (map[string]SkillUse, error) {
+	rows, err := s.db.Query(`SELECT substr(text, 14), COUNT(*), COUNT(DISTINCT case_id), MAX(at)
+		FROM activity WHERE kind = 'skill' AND text LIKE 'loaded skill %' GROUP BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]SkillUse{}
+	for rows.Next() {
+		var name, last string
+		var u SkillUse
+		if err := rows.Scan(&name, &u.Loads, &u.Cases, &last); err != nil {
+			return nil, err
+		}
+		u.Last = parseTime(last)
+		out[name] = u
+	}
+	return out, rows.Err()
+}

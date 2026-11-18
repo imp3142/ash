@@ -278,3 +278,27 @@ func TestApprovalAsk(t *testing.T) {
 	}
 	e.Stop(c.ID)
 }
+
+func TestComposeSystem(t *testing.T) {
+	st := Settings{Language: "Polish", Agents: config.Agents{
+		Prompts:      map[string]string{"worker": "CUSTOM WORKER"},
+		Instructions: map[string]string{"all": "Never suggest a restart.", "planner": "At most three hypotheses."},
+	}}
+	w := ComposeSystem(st, "worker", "")
+	if !strings.HasPrefix(w, "CUSTOM WORKER") || !strings.Contains(w, "in Polish") || !strings.Contains(w, "Never suggest a restart.") || strings.Contains(w, "three hypotheses") {
+		t.Fatalf("worker:\n%s", w)
+	}
+	p := ComposeSystem(st, "planner", "")
+	if !strings.Contains(p, "Your role: PLANNER") || !strings.Contains(p, "At most three hypotheses.") {
+		t.Fatalf("planner:\n%s", p)
+	}
+	if r := ComposeSystem(st, "reporter", "REPLY RULES"); !strings.HasPrefix(r, "REPLY RULES\n") {
+		t.Fatalf("reporter:\n%s", r)
+	}
+	r := &run{settings: Settings{Agents: config.Agents{Tools: map[string]config.RoleTools{"worker": {Disabled: []string{"ash__correlate", "kb__*", "case__*"}}}}}}
+	for tool, want := range map[string]bool{"ash__correlate": false, "kb__search": false, "ash__evaluate": true, "case__record_fact": true} {
+		if got := r.allowedFor("worker-3", tool); got != want {
+			t.Errorf("%s: %v", tool, got)
+		}
+	}
+}

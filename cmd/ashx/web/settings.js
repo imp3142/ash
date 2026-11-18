@@ -40,23 +40,29 @@ function modelsReady() {
   return Object.values(st.doc.providers).some((p) => p.credentials);
 }
 
-const SETTINGS_TABS = [['models', 'Models'], ['mcp', 'MCP servers'], ['agents', 'Agents'], ['replies', 'Replies'], ['skills', 'Skills'], ['secrets', 'Keys & secrets']];
+const SETTINGS_TABS = [['models', 'Models'], ['mcp', 'MCP servers'], ['agents', 'Agents'], ['approvals', 'Approvals'], ['replies', 'Replies'],
+  ['skills', 'Skills'], ['notify', 'Notifications'], ['secrets', 'Keys & secrets'], ['general', 'General']];
 
 function viewSettings(r) {
   if (!st.doc && !st.error) loadSettings();
   const tab = r.a || 'models';
   const root = el('div', { class: 'settings' });
-  root.append(el('div', { class: 'tabs', style: 'margin-top:0' }, SETTINGS_TABS.map(([k, l]) =>
-    el('a', { href: '#/settings/' + k, class: tab === k ? 'on' : '' }, l))));
-  if (st.error) root.append(el('div', { class: 'note err' }, st.error, ' ', el('button', { class: 'link', onclick: () => { st.error = null; render(); } }, 'dismiss')));
-  if (st.msg) root.append(el('div', { class: 'note' }, '✓ ', st.msg));
-  if (!st.doc) { root.append(el('p', { class: 'empty' }, 'Loading…')); return root; }
-  if (st.doc.error) { root.append(el('div', { class: 'note err' }, 'ash.json: ', st.doc.error)); return root; }
-  if (!st.doc.editable) root.append(el('div', { class: 'note' }, 'ASH is listening beyond loopback, so settings are read-only here. Edit ', el('span', { class: 'mono' }, st.doc.path), ' on the server.'));
-  root.append(el('p', { class: 'dim' }, 'Settings live in ', el('span', { class: 'mono' }, st.doc.path), ' (the previous version is kept as .bak); keys in ',
+  const nav = el('nav', { class: 'settings-nav' }, SETTINGS_TABS.map(([k, l]) =>
+    el('a', { href: '#/settings/' + k, class: tab === k ? 'on' : '' }, l)),
+  el('a', { href: '#/logs' }, 'Server log ↗'));
+  const body = el('div', { class: 'settings-body' });
+  root.append(el('div', { class: 'settings-layout' }, nav, body));
+  const add = (...n) => body.append(...n.filter(Boolean));
+  if (st.error) add(el('div', { class: 'note err' }, st.error, ' ', el('button', { class: 'link', onclick: () => { st.error = null; render(); } }, 'dismiss')));
+  if (st.msg) add(el('div', { class: 'note' }, '✓ ', st.msg));
+  if (!st.doc) { add(el('p', { class: 'empty' }, 'Loading…')); return root; }
+  if (st.doc.error) { add(el('div', { class: 'note err' }, 'ash.json: ', st.doc.error)); return root; }
+  if (!st.doc.editable) add(el('div', { class: 'note' }, 'ASH is listening beyond loopback, so settings are read-only here. Edit ', el('span', { class: 'mono' }, st.doc.path), ' on the server.'));
+  add(el('p', { class: 'dim' }, 'Settings live in ', el('span', { class: 'mono' }, st.doc.path), ' (the previous version is kept as .bak); keys in ',
     el('span', { class: 'mono' }, st.doc.secrets.path), '. Changes apply to the next run.'));
-  const view = { models: tabModels, mcp: tabMCP, agents: tabAgents, replies: tabReplies, skills: tabSkills, secrets: tabSecrets }[tab] || tabModels;
-  root.append(view());
+  const view = { models: tabModels, mcp: tabMCP, agents: tabAgents, approvals: tabApprovals, replies: tabReplies, skills: tabSkills,
+    notify: tabNotify, secrets: tabSecrets, general: tabGeneral }[tab] || tabModels;
+  add(view());
   return root;
 }
 
@@ -133,7 +139,7 @@ function tabModels() {
   box.append(el('p', { class: 'dim' }, 'The models ASH talks to. The anthropic kind is Claude; the openai kind speaks the Chat Completions API — OpenAI, Azure, OpenRouter, vLLM, llama.cpp, Ollama. ',
     'Which model each agent uses is set under Agents; replies under Replies.'));
   if (!names.length) box.append(el('div', { class: 'note' }, 'No model is set up yet. Add one to start working cases.'));
-  else box.append(el('table', {}, el('thead', {}, el('tr', {}, ['Name', 'Kind', 'Model', 'Endpoint', 'Key', ''].map((h) => el('th', {}, h)))),
+  else box.append(el('table', {}, el('thead', {}, el('tr', {}, ['Name', 'Kind', 'Model', 'Endpoint', 'Key', 'Health', ''].map((h) => el('th', {}, h)))),
     el('tbody', {}, names.map((n) => {
       const p = d.providers[n];
       const local = p.spec.base_url && !p.spec.api_key_env;
@@ -142,6 +148,7 @@ function tabModels() {
         el('td', {}, p.spec.kind), el('td', { class: 'mono' }, p.spec.model),
         el('td', { class: 'mono dim' }, p.spec.base_url || '—'),
         el('td', {}, local && !p.key_source ? el('span', { class: 'dim' }, 'none needed') : [sourceTag(p.key_source), ' ', el('span', { class: 'mono dim' }, p.key_env)]),
+        el('td', {}, healthCell(n), (p.spec.fallback || []).length ? el('div', { class: 'dim small' }, 'falls back to ', p.spec.fallback.join(' → ')) : ''),
         el('td', { class: 'num' }, d.editable && [
           el('button', { class: 'link', onclick: () => providerDialog(n, p) }, 'edit'), ' ',
           d.default !== n && el('button', { class: 'link', onclick: () => save('/api/settings/general', { default: n }, n + ' is the default') }, 'make default'), ' ',
@@ -184,6 +191,12 @@ function providerDialog(name, info) {
       select(p, 'Thinking', 'thinking', ['adaptive', 'summarized', 'off'], '(default)'),
       p.kind === 'openai' && field(p, 'Temperature', 'temperature', { type: 'number', step: '0.1', min: 0, max: 2 })),
     el('fieldset', {}, el('legend', {}, 'Extra request headers (for a gateway)'), kvEditor(p.headers, 'header', 'value', true)),
+    el('fieldset', {}, el('legend', {}, 'Reliability and network'),
+      el('div', { class: 'inputs' },
+        field(p, 'Retries on a network error, 429 or 5xx (-1: none)', 'retries', { type: 'number', min: -1, max: 10, placeholder: '2' }),
+        field(p, 'Proxy (blank: the global one; "direct": none)', 'proxy', { wide: true, placeholder: st.doc.proxy || 'http://proxy.internal:3128' })),
+      el('div', {}, el('div', { class: 'dim' }, 'When this model fails before calling any tool, try these in order:'),
+        fallbackPicker(p, n))),
     err, el('div', { class: 'row' }, el('button', { class: 'primary' }, 'Save'), el('button', { type: 'button', onclick: () => $('#dialog').close() }, 'Cancel')));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -231,9 +244,7 @@ function tabMCP() {
         d.editable && el('button', { onclick: () => save('/api/settings/mcp', { name: m.name, server: { ...s, disabled: !s.disabled || undefined } }, (s.disabled ? 'enabled ' : 'disabled ') + m.name) }, s.disabled ? 'Enable' : 'Disable'),
         d.editable && el('button', { onclick: () => confirm('Remove MCP server ' + m.name + '?') && save('/api/settings/mcp', { name: m.name, delete: true }, 'removed ' + m.name) }, 'Remove')),
       t && t.error && el('div', { class: 'note err' }, t.error),
-      t && t.doc && (t.doc.ok ? el('table', { class: 'inner tools' }, el('tbody', {}, t.doc.tools.map((x) => el('tr', {},
-        el('td', { class: 'mono' }, x.name), el('td', {}, el('span', { class: 'policy p-' + x.policy, title: x.why }, x.policy)), el('td', { class: 'dim' }, x.description)))))
-        : el('div', { class: 'note err' }, t.doc.error))));
+      t && t.doc && (t.doc.ok ? toolSwitches(m, t.doc) : el('div', { class: 'note err' }, t.doc.error))));
   }
   if (d.editable) box.append(el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'primary', onclick: () => mcpDialog('', null) }, 'Add an MCP server')));
   box.append(el('h3', {}, 'Ticket tool'));
@@ -271,7 +282,9 @@ function mcpDialog(name, spec) {
         el('label', { class: 'check' }, el('input', { type: 'radio', name: 'tr', checked: transport === 'url', onchange: () => { s.url = s.url || ''; delete s.command; delete s.args; delete s.env; draw(); } }), 'HTTP (streamable)'),
         el('label', { class: 'check' }, el('input', { type: 'radio', name: 'tr', checked: transport === 'command', onchange: () => { s.command = s.command || ''; delete s.url; delete s.headers; delete s.headers_env; delete s.auth; draw(); } }), 'local command (stdio)')),
       transport === 'url' ? [
-        field(s, 'URL', 'url', { required: true, placeholder: 'https://…/mcp' }),
+        el('div', { class: 'inputs' }, field(s, 'URL', 'url', { required: true, wide: true, placeholder: 'https://…/mcp' }),
+          select(s, 'Protocol', 'transport', [['sse', 'HTTP + SSE (older servers)']], 'streamable HTTP')),
+        check(s, 'skip TLS certificate verification (an internal server with a self-signed certificate)', 'insecure'),
         el('fieldset', {}, el('legend', {}, 'Headers sent with every request (an API key, a gateway token)'), kvEditor(s.headers = s.headers || {}, 'x-sn-apikey', 'value', true)),
         el('fieldset', {}, el('legend', {}, 'Headers read from a variable — set its value under Keys & secrets'), kvEditor(s.headers_env = s.headers_env || {}, 'Authorization', 'VARIABLE_NAME', false)),
         el('fieldset', {}, el('legend', {}, 'Login'),
@@ -361,37 +374,154 @@ function providerOptions() {
   return Object.keys(st.doc.providers).sort();
 }
 
+function agentsDraft() {
+  const d = st.doc;
+  if (!st.agentsDraft) {
+    st.agentsDraft = JSON.parse(JSON.stringify(d.agents || {}));
+    const a = st.agentsDraft;
+    a.approval = a.approval || {}; a.rules = a.rules || []; a.prompts = a.prompts || {};
+    a.instructions = a.instructions || {}; a.tools = a.tools || {};
+  }
+  return st.agentsDraft;
+}
+
+function saveAgents(msg) {
+  const a = JSON.parse(JSON.stringify(st.agentsDraft));
+  for (const k of ['prompts', 'instructions']) {
+    for (const r of Object.keys(a[k])) if (!String(a[k][r]).trim()) delete a[k][r];
+  }
+  for (const r of Object.keys(a.tools)) if (!(a.tools[r].disabled || []).length) delete a.tools[r];
+  return save('/api/settings/general', { agents: a }, msg);
+}
+
+const ROLE_LABEL = { planner: 'Planner', worker: 'Workers', reporter: 'Reporter', chat: 'Chat assistant' };
+const ROLE_DOC = {
+  planner: 'Forms hypotheses from the brief and assigns checks; wakes whenever the case changes.',
+  worker: 'Carries out one check with ASH\'s tools and records facts and findings.',
+  reporter: 'Drafts the customer reply. Its instructions are added to the reply instructions (Replies).',
+  chat: 'Answers the engineer in a case\'s chat and turns their direction into hints.',
+};
+
 function tabAgents() {
   const d = st.doc;
-  if (!st.agentsDraft) st.agentsDraft = { ...d.agents, approval: { ...(d.agents.approval || {}) } };
-  const a = st.agentsDraft;
+  const a = agentsDraft();
   const fallback = `(${d.solve.provider || d.default || 'the default model'})`;
-  const rules = Object.entries(a.approval).sort(([x], [y]) => x.localeCompare(y));
-  let newPat = '', newPol = 'ask';
-  return el('form', { onsubmit: (e) => { e.preventDefault(); save('/api/settings/general', { agents: a }, 'saved the agent settings'); } },
-    el('h3', {}, 'Roles'),
-    el('p', { class: 'dim' }, 'The planner forms hypotheses and assigns checks; workers carry them out with ASH\'s tools; the reporter drafts the reply; the assistant answers you in a case\'s chat. A cheaper model is often enough for workers.'),
-    el('div', { class: 'inputs' }, select(a, 'Planner', 'planner', providerOptions(), fallback), select(a, 'Workers', 'worker', providerOptions(), fallback),
-      select(a, 'Reporter', 'reporter', providerOptions(), fallback), select(a, 'Chat', 'chat', providerOptions(), fallback)),
-    el('h3', {}, 'Limits'),
-    el('div', { class: 'inputs' }, field(a, 'Workers at once', 'workers', { type: 'number', min: 1, max: 16, placeholder: '3' }),
-      field(a, 'Planner tool steps per wake', 'planner_steps', { type: 'number', min: 1, placeholder: '14' }),
-      field(a, 'Worker tool steps per check', 'worker_steps', { type: 'number', min: 1, placeholder: '20' }),
+  const editable = d.editable;
+  st.agentRole = st.agentRole || 'planner';
+  const role = st.agentRole;
+  const box = el('form', { onsubmit: (e) => { e.preventDefault(); saveAgents('saved the agent settings'); } });
+
+  box.append(el('h3', { style: 'margin-top:0' }, 'Agents'),
+    el('div', { class: 'role-cards' }, config_roles().map((r) => el('a', { href: '#', class: 'card role-card' + (r === role ? ' on' : ''),
+      onclick: (e) => { e.preventDefault(); st.agentRole = r; render(); } },
+    el('h4', {}, ROLE_LABEL[r], (a.prompts[r] || '').trim() ? el('span', { class: 'tag' }, 'custom prompt') : el('span', { class: 'tag' }, 'built-in')),
+    el('div', { class: 'dim small' }, ROLE_DOC[r]),
+    el('div', { class: 'small' }, 'model: ', el('span', { class: 'mono' }, a[r] || fallback))))));
+
+  // the selected role
+  const rb = el('div', { class: 'card' }, el('h4', {}, ROLE_LABEL[role]));
+  rb.append(el('div', { class: 'inputs' }, select(a, 'Model', role, providerOptions(), fallback),
+    role === 'planner' && field(a, 'Tool steps per wake', 'planner_steps', { type: 'number', min: 1, placeholder: '14' }),
+    role === 'worker' && field(a, 'Workers at once', 'workers', { type: 'number', min: 1, max: 16, placeholder: '3' }),
+    role === 'worker' && field(a, 'Tool steps per check', 'worker_steps', { type: 'number', min: 1, placeholder: '20' })));
+  const builtin = d.prompts[role] || '';
+  const current = (a.prompts[role] || '').trim() ? a.prompts[role] : builtin;
+  rb.append(el('label', { style: 'margin-top:10px' }, (a.prompts[role] || '').trim() ? 'Instructions (custom)' : 'Instructions (built-in — edit to replace them)',
+    el('textarea', { rows: 16, spellcheck: 'false', value: current, oninput: (e) => { a.prompts[role] = e.target.value === builtin ? '' : e.target.value; } })),
+  el('div', { class: 'row', style: 'margin-top:4px' },
+    (a.prompts[role] || '').trim() && el('button', { type: 'button', class: 'link', onclick: () => { a.prompts[role] = ''; render(); } }, 'go back to the built-in instructions'),
+    el('span', { class: 'dim small' }, 'The output language, standing instructions and the skills list are added after these.')));
+  rb.append(el('label', { style: 'margin-top:10px' }, 'Standing instructions for this role only',
+    el('textarea', { rows: 3, value: a.instructions[role] || '', placeholder: role === 'planner' ? 'At most four hypotheses; always check the redo log sizing first.' : '',
+      oninput: (e) => { a.instructions[role] = e.target.value; } })));
+  rb.append(el('h4', { style: 'margin-top:14px' }, 'Tools this role may use'), toolAccess(a, role));
+  box.append(rb);
+
+  box.append(el('h3', {}, 'For every agent'),
+    el('label', {}, 'Standing instructions (constraints) added to every role',
+      el('textarea', { rows: 3, value: a.instructions.all || '', placeholder: 'Never recommend restarting a production server without a maintenance window.',
+        oninput: (e) => { a.instructions.all = e.target.value; } })),
+    el('div', { class: 'inputs', style: 'margin-top:8px' },
       field(a, 'Checks per case', 'max_intents', { type: 'number', min: 1, placeholder: '24' }),
-      field(a, 'Seconds a call waits for approval', 'approval_timeout_seconds', { type: 'number', min: 10, placeholder: '900' })),
-    el('h3', {}, 'Approval rules'),
-    el('p', { class: 'dim' }, 'Globs on <server>__<tool>; the most specific match wins. Without a rule: the ticket tool is allowed, names that read like writes (create, update, comment, work_note, close, assign…) are denied, everything else asks. ASH drafts — it does not post.'),
-    el('table', { class: 'inner rules' }, el('tbody', {},
-      rules.map(([pat, pol]) => el('tr', {}, el('td', { class: 'mono' }, pat),
+      field(a, 'Case database (SQLite file)', 'cases_db', { wide: true, placeholder: 'ash-cases.db' })),
+    el('p', { class: 'dim' }, 'Case database in use: ', el('span', { class: 'mono' }, d.cases_db), '; a new path applies when ashx serve is restarted.'));
+  if (editable) box.append(el('div', { class: 'row sticky-save' }, el('button', { class: 'primary' }, 'Save'),
+    el('button', { type: 'button', onclick: () => { st.agentsDraft = null; render(); } }, 'Discard changes')));
+  return box;
+}
+
+function config_roles() { return st.doc.roles || ['planner', 'worker', 'reporter', 'chat']; }
+
+// toolAccess is the switches for one role: each of ASH's tools, skills, and
+// each MCP server. What is off becomes a glob in agents.tools.<role>.disabled.
+function toolAccess(a, role) {
+  const d = st.doc;
+  a.tools[role] = a.tools[role] || { disabled: [] };
+  const off = a.tools[role].disabled = a.tools[role].disabled || [];
+  const toggle = (pat, on) => {
+    const i = off.indexOf(pat);
+    if (on && i >= 0) off.splice(i, 1);
+    if (!on && i < 0) off.push(pat);
+  };
+  const sw = (pat, label, doc) => el('label', { class: 'check tool-switch', title: doc || '' },
+    el('input', { type: 'checkbox', checked: !off.includes(pat), onchange: (e) => toggle(pat, e.target.checked) }), el('span', { class: 'mono' }, label));
+  return el('div', { class: 'tool-access' },
+    el('div', {}, el('div', { class: 'dim small' }, 'ASH analysis tools'), (d.ash_tools || []).map((t) => sw(t.name, t.name.replace('ash__', ''), t.description))),
+    el('div', {}, el('div', { class: 'dim small' }, 'Skills'), sw('skill__*', 'load skills')),
+    el('div', {}, el('div', { class: 'dim small' }, 'MCP servers (calls still pass the approval gate)'),
+      d.mcp.length ? d.mcp.map((m) => sw(m.name + '__*', m.name)) : el('span', { class: 'muted small' }, 'none configured')),
+    el('div', { class: 'dim small' }, 'The case tools (recording facts, hypotheses, hints) are always available: they are how each role does its job.'));
+}
+
+// ---------------------------------------------------------------------------
+// approvals: the gate's rules
+// ---------------------------------------------------------------------------
+
+function tabApprovals() {
+  const d = st.doc;
+  const a = agentsDraft();
+  const rules = a.rules;
+  const move = (i, by) => { const j = i + by; if (j < 0 || j >= rules.length) return; [rules[i], rules[j]] = [rules[j], rules[i]]; render(); };
+  const box = el('form', { onsubmit: (e) => { e.preventDefault(); saveAgents('saved the approval rules'); } });
+  box.append(el('p', { class: 'dim' }, 'Every MCP tool call an agent makes is judged here. Rules are checked top to bottom; the first enabled one that matches decides. ',
+    'Without a match: the ticket tool is allowed (restricted to the case\'s tickets), names that read like writes (create, update, comment, work_note, close, assign…) are denied, and everything else asks you in the case view. ASH drafts — it does not post.'));
+  box.append(el('table', { class: 'rules-table' }, el('thead', {}, el('tr', {}, ['', 'On', 'Name', 'Match', 'Pattern', 'Action', 'When denied, tell the model', 'If nobody answers', ''].map((h) => el('th', {}, h)))),
+    el('tbody', {}, rules.map((r, i) => el('tr', { class: r.disabled ? 'off' : '' },
+      el('td', { class: 'nowrap' }, el('button', { type: 'button', class: 'link', disabled: i === 0, onclick: () => move(i, -1) }, '↑'), ' ',
+        el('button', { type: 'button', class: 'link', disabled: i === rules.length - 1, onclick: () => move(i, 1) }, '↓')),
+      el('td', {}, el('input', { type: 'checkbox', checked: !r.disabled, onchange: (e) => { r.disabled = !e.target.checked || undefined; } })),
+      el('td', {}, el('input', { value: r.name || '', placeholder: 'rule name', oninput: (e) => { r.name = orUndef(e.target.value); } })),
+      el('td', {}, el('select', { onchange: (e) => { const [t, m] = e.target.value.split(':'); r.target = t === 'tool' ? undefined : t; r.match = m; } },
+        [['tool:glob', 'tool name, glob'], ['tool:regex', 'tool name, regex'], ['input:contains', 'arguments contain'], ['input:regex', 'arguments, regex']].map(([v, l]) =>
+          el('option', { value: v, selected: v === `${r.target || 'tool'}:${r.match || (r.target === 'input' ? 'contains' : 'glob')}` }, l)))),
+      el('td', {}, el('input', { class: 'mono', value: r.pattern || '', required: true, placeholder: 'tickets__*', spellcheck: 'false', oninput: (e) => { r.pattern = e.target.value; } })),
+      el('td', {}, el('select', { onchange: (e) => { r.action = e.target.value; render(); } }, ['allow', 'ask', 'deny'].map((p) => el('option', { value: p, selected: p === r.action }, p)))),
+      el('td', {}, r.action === 'deny' ? el('input', { value: r.message || '', placeholder: 'e.g. production systems are off limits', oninput: (e) => { r.message = orUndef(e.target.value); } }) : ''),
+      el('td', { class: 'nowrap' }, r.action === 'ask' ? [
+        el('input', { type: 'number', min: 10, class: 'narrow', value: r.timeout_seconds ?? '', placeholder: 's', title: 'seconds to wait', oninput: (e) => { r.timeout_seconds = numOrUndef(e.target.value); } }), ' ',
+        el('select', { onchange: (e) => { r.timeout_action = orUndef(e.target.value); } }, el('option', { value: '' }, 'default'),
+          ['deny', 'allow'].map((x) => el('option', { value: x, selected: r.timeout_action === x }, x)))] : ''),
+      el('td', {}, el('button', { type: 'button', class: 'link', onclick: () => { rules.splice(i, 1); render(); } }, 'remove')))))));
+  box.append(el('div', { class: 'row', style: 'margin-top:8px' },
+    el('button', { type: 'button', onclick: () => { rules.push({ pattern: '', action: 'ask' }); render(); } }, 'Add a rule'),
+    el('span', { class: 'dim small' }, 'Examples: tickets__search_* allow · arguments contain "prod" deny · kb__* ask')));
+
+  box.append(el('h3', {}, 'Waiting for an answer'),
+    el('div', { class: 'inputs' },
+      field(a, 'Seconds a call waits for approval', 'approval_timeout_seconds', { type: 'number', min: 10, placeholder: '900' }),
+      select(a, 'Then', 'approval_timeout_action', [['allow', 'allow the call']], 'deny the call')));
+
+  const simple = Object.entries(a.approval).sort(([x], [y]) => x.localeCompare(y));
+  if (simple.length) {
+    box.append(el('h3', {}, 'Simple rules (checked after the rules above)'),
+      el('table', { class: 'inner rules' }, el('tbody', {}, simple.map(([pat, pol]) => el('tr', {}, el('td', { class: 'mono' }, pat),
         el('td', {}, el('select', { onchange: (e) => { a.approval[pat] = e.target.value; } }, ['allow', 'ask', 'deny'].map((p) => el('option', { value: p, selected: p === pol }, p)))),
-        el('td', {}, el('button', { type: 'button', class: 'link', onclick: () => { delete a.approval[pat]; render(); } }, 'remove')))),
-      el('tr', {}, el('td', {}, el('input', { placeholder: 'tickets__search_*', spellcheck: 'false', oninput: (e) => { newPat = e.target.value.trim(); } })),
-        el('td', {}, el('select', { onchange: (e) => { newPol = e.target.value; } }, ['ask', 'allow', 'deny'].map((p) => el('option', { value: p }, p)))),
-        el('td', {}, el('button', { type: 'button', onclick: () => { if (newPat) { a.approval[newPat] = newPol; render(); } } }, 'Add rule'))))),
-    el('h3', {}, 'Storage'),
-    el('div', { class: 'inputs' }, field(a, 'Case database (SQLite file)', 'cases_db', { wide: true, placeholder: 'ash-cases.db' })),
-    el('p', { class: 'dim' }, 'In use now: ', el('span', { class: 'mono' }, d.cases_db), '. A new path applies when ashx serve is restarted.'),
-    d.editable && el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'primary' }, 'Save'), el('button', { type: 'button', onclick: () => { st.agentsDraft = null; render(); } }, 'Discard changes')));
+        el('td', {}, el('button', { type: 'button', class: 'link', onclick: () => { delete a.approval[pat]; render(); } }, 'remove')))))));
+  }
+  box.append(el('p', { class: 'dim' }, 'To see how each tool of a server would be judged, use Test on the MCP servers page.'));
+  if (d.editable) box.append(el('div', { class: 'row sticky-save' }, el('button', { class: 'primary' }, 'Save'),
+    el('button', { type: 'button', onclick: () => { st.agentsDraft = null; render(); } }, 'Discard changes')));
+  return box;
 }
 
 // ---------------------------------------------------------------------------
@@ -445,14 +575,18 @@ function tabSkills() {
     el('span', { class: 'mono' }, sk.install_dir), '.'));
   if (editable) box.append(installForm());
   if (!sk.skills.length) box.append(el('p', { class: 'muted' }, 'No skills yet.'));
-  else box.append(el('table', {}, el('thead', {}, el('tr', {}, ['On', 'Skill', 'Description', 'Source', ''].map((h) => el('th', {}, h)))),
+  const usage = sk.usage || {};
+  if (sk.skills.length) box.append(el('table', {}, el('thead', {}, el('tr', {}, ['On', 'Skill', 'Description', 'Used', 'Source', ''].map((h) => el('th', {}, h)))),
     el('tbody', {}, sk.skills.map((s) => el('tr', {},
       el('td', {}, el('input', { type: 'checkbox', checked: s.enabled, disabled: !editable || !!s.error,
         onchange: (e) => save('/api/skills/toggle', { name: s.name, enabled: e.target.checked }, (e.target.checked ? 'enabled ' : 'disabled ') + s.name) })),
       el('td', { class: 'mono' }, el('a', { href: '#', onclick: (e) => { e.preventDefault(); showSkill(s.name); } }, s.name)),
       el('td', {}, s.error ? el('span', { class: 'bad' }, s.error) : s.description),
+      el('td', { class: 'num dim', title: usage[s.name] ? 'last ' + new Date(usage[s.name].last).toLocaleString() : '' },
+        usage[s.name] ? `${usage[s.name].loads}× in ${usage[s.name].cases} case${usage[s.name].cases > 1 ? 's' : ''}` : '—'),
       el('td', { class: 'dim mono' }, s.source ? `${s.source.repo}${s.source.path ? '/' + s.source.path : ''}${s.source.ref ? '@' + s.source.ref : ''}` : 'local'),
       el('td', { class: 'num' }, editable && [
+        el('button', { class: 'link', onclick: () => skillEditor(s.name) }, 'edit'), ' ',
         s.source && el('button', { class: 'link', onclick: () => installSkill(`${s.source.repo}${s.source.path ? '/' + s.source.path : ''}${s.source.ref ? '@' + s.source.ref : ''}`, true) }, 'update'), ' ',
         el('button', { class: 'link', onclick: () => confirm('Delete the skill folder ' + s.dir + '?') && save('/api/skills/remove', { name: s.name }, 'removed ' + s.name) }, 'remove')]))))));
   if (editable) box.append(newSkillForm());
@@ -548,4 +682,225 @@ function tabSecrets() {
     el('button', { onclick: () => setSecretDialog('') }, 'Store another secret'),
     el('span', { class: 'dim' }, 'e.g. GITHUB_TOKEN for installing skills from a private repository')));
   return box;
+}
+
+// ---------------------------------------------------------------------------
+// model health and fallbacks
+// ---------------------------------------------------------------------------
+
+st.health = {};
+
+function healthCell(name) {
+  const h = st.health[name];
+  const test = el('button', { class: 'link', onclick: () => testModel(name) }, h && h.loading ? 'testing…' : 'test');
+  if (!h || h.loading) return [el('span', { class: 'dim' }, h ? '' : 'not tested '), test];
+  return [h.ok ? el('span', { class: 'tag good', title: h.text }, `ok · ${(h.ms / 1000).toFixed(1)} s`) : el('span', { class: 'tag bad', title: h.error }, 'failing'), ' ', test,
+    !h.ok && el('div', { class: 'small bad' }, h.error.length > 160 ? h.error.slice(0, 160) + '…' : h.error)];
+}
+
+async function testModel(name) {
+  st.health[name] = { loading: true }; render();
+  try { st.health[name] = await api('/api/settings/provider/test', { name }); } catch (e) { st.health[name] = { ok: false, error: e.message }; }
+  render();
+}
+
+function fallbackPicker(p, self) {
+  p.fallback = p.fallback || [];
+  const box = el('div', { class: 'fallback' });
+  const draw = () => {
+    const others = providerOptions().filter((x) => x !== self && !p.fallback.includes(x));
+    fill(box,
+      p.fallback.map((f, i) => el('div', { class: 'row kv-row' }, el('span', { class: 'mono' }, `${i + 1}. ${f}`),
+        el('button', { type: 'button', class: 'link', onclick: () => { p.fallback.splice(i, 1); draw(); } }, 'remove'))),
+      others.length ? el('select', { onchange: (e) => { if (e.target.value) { p.fallback.push(e.target.value); draw(); } } },
+        el('option', { value: '' }, '+ add a fallback model'), others.map((o) => el('option', { value: o }, o))) : el('span', { class: 'muted small' }, p.fallback.length ? '' : 'no other models'));
+  };
+  draw();
+  return box;
+}
+
+// toolSwitches lists a tested server's tools: each can be switched off for
+// every agent (the server's tools allowlist), with the gate's verdict on it.
+function toolSwitches(m, doc) {
+  const s = JSON.parse(JSON.stringify(m.spec));
+  const on = new Set(doc.tools.filter((x) => x.enabled).map((x) => x.tool));
+  const saveTools = () => {
+    s.tools = on.size === doc.tools.length ? undefined : [...on].sort();
+    save('/api/settings/mcp', { name: m.name, server: s }, `saved the tools of ${m.name}`).then(() => testMCP(m.name));
+  };
+  return el('div', {},
+    el('p', { class: 'dim small' }, `${on.size} of ${doc.tools.length} tools offered to agents · connected in ${doc.ms} ms`),
+    el('table', { class: 'inner tools' }, el('tbody', {}, doc.tools.map((x) => el('tr', { class: x.enabled ? '' : 'off' },
+      el('td', {}, el('input', { type: 'checkbox', checked: x.enabled, disabled: !st.doc.editable, onchange: (e) => { if (e.target.checked) on.add(x.tool); else on.delete(x.tool); saveTools(); } })),
+      el('td', { class: 'mono' }, x.name),
+      el('td', {}, el('span', { class: 'policy p-' + x.policy, title: x.why }, x.policy), x.by_input ? el('span', { class: 'dim small', title: 'some rules look at the call\'s arguments' }, ' *') : ''),
+      el('td', { class: 'dim' }, x.description))))));
+}
+
+// ---------------------------------------------------------------------------
+// skill editor: SKILL.md and its files
+// ---------------------------------------------------------------------------
+
+async function skillEditor(name) {
+  const s = (st.skills.skills || []).find((x) => x.name === name);
+  if (!s) return;
+  const files = ['SKILL.md', ...(s.files || [])];
+  let cur = 'SKILL.md', content = '', dirty = false;
+  const msg = el('div', {});
+  const area = el('textarea', { rows: 24, spellcheck: 'false', class: 'mono', oninput: () => { dirty = true; } });
+  const list = el('div', { class: 'file-list' });
+  const editable = st.doc.editable;
+  const load = async (f) => {
+    if (dirty && !confirm('Discard unsaved changes to ' + cur + '?')) return;
+    try { content = (await api(`/api/skills/file?name=${encodeURIComponent(name)}&path=${encodeURIComponent(f)}`)).content; } catch (e) { showErr(msg, e.message); return; }
+    cur = f; area.value = content; dirty = false; msg.replaceChildren(); drawList();
+  };
+  const drawList = () => fill(list, files.map((f) => el('a', { href: '#', class: f === cur ? 'on' : '', onclick: (e) => { e.preventDefault(); load(f); } }, f)),
+    editable && el('button', { type: 'button', class: 'link', onclick: () => {
+      const f = prompt('New file, relative to the skill folder (e.g. reference/queries.sql):');
+      if (!f) return;
+      if (!files.includes(f)) files.push(f);
+      cur = f; area.value = ''; dirty = true; drawList();
+    } }, '+ new file'));
+  const write = async (del) => {
+    try {
+      const r = await api('/api/skills/file', { name, path: cur, content: area.value, delete: del });
+      dirty = false;
+      if (del) { files.splice(files.indexOf(cur), 1); await load('SKILL.md'); }
+      msg.replaceChildren(el('div', { class: 'note' }, '✓ ', del ? 'deleted' : 'saved ' + cur,
+        r.skill && r.skill.error ? el('span', { class: 'bad' }, ' — but the skill now has an error: ' + r.skill.error) : ''));
+      const sk = await api('/api/skills'); st.skills = sk;
+    } catch (e) { showErr(msg, e.message); }
+  };
+  dialog('skill ' + name, el('div', { class: 'skill-editor' },
+    el('p', { class: 'dim' }, s.description, ' — ', el('span', { class: 'mono' }, s.dir)),
+    el('div', { class: 'skill-edit-cols' }, list, el('div', {}, area,
+      editable && el('div', { class: 'row', style: 'margin-top:6px' },
+        el('button', { class: 'primary', onclick: () => write(false) }, 'Save'),
+        el('button', { onclick: () => { if (cur !== 'SKILL.md' && confirm('Delete ' + cur + '?')) write(true); } }, 'Delete file'),
+        el('span', { class: 'dim small' }, 'SKILL.md needs front matter with name and description.')),
+      msg))));
+  drawList();
+  load('SKILL.md');
+  $('#dialog').addEventListener('close', () => { if (route().page === 'settings') render(); }, { once: true });
+}
+
+// ---------------------------------------------------------------------------
+// notifications
+// ---------------------------------------------------------------------------
+
+function tabNotify() {
+  const d = st.doc;
+  if (!st.notifyDraft) st.notifyDraft = JSON.parse(JSON.stringify(d.notify || {}));
+  const n = st.notifyDraft;
+  n.channels = n.channels || [];
+  const events = d.events || [];
+  const EV = { drafted: 'a draft is ready', approval: 'a call waits for approval', declined: 'stage #4 declined', failed: 'a case failed', concluded: 'the planner concluded' };
+  const box = el('form', { onsubmit: async (e) => { e.preventDefault(); if (await save('/api/settings/general', { notify: n }, 'saved the notifications')) st.notifyDraft = null; } });
+  box.append(el('p', { class: 'dim' }, 'Tell people when a case needs them: a Slack or Teams channel (incoming webhook), or any service that accepts a JSON POST.'),
+    el('div', { class: 'inputs' }, field(n, 'This interface\'s address, for links in messages', 'base_url', { wide: true, placeholder: 'http://ash.internal:8347' })));
+  n.channels.forEach((ch, i) => {
+    ch.events = ch.events || [];
+    const res = st.notifyTest && st.notifyTest[ch.name];
+    box.append(el('div', { class: 'card' + (ch.disabled ? ' off' : '') },
+      el('div', { class: 'inputs' },
+        field(ch, 'Name', 'name', { required: true }),
+        select(ch, 'Kind', 'kind', [['slack', 'Slack webhook'], ['teams', 'Teams webhook'], ['webhook', 'JSON webhook']]),
+        el('label', { class: 'grow' }, 'Webhook URL (a credential — or name a secret below)', el('input', { value: ch.url || '', type: ch.url === MASK ? 'text' : 'password', autocomplete: 'off',
+          onfocus: (e) => { if (e.target.value === MASK) e.target.select(); }, oninput: (e) => { ch.url = orUndef(e.target.value); } })),
+        field(ch, '…or the secret holding it', 'url_env', { placeholder: 'SLACK_WEBHOOK_URL' })),
+      el('div', { class: 'row', style: 'margin-top:6px' }, el('span', { class: 'dim' }, 'Send when'),
+        events.map((ev) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: ch.events.length ? ch.events.includes(ev) : ['drafted', 'approval', 'failed'].includes(ev),
+          onchange: (e) => {
+            if (!ch.events.length) ch.events = ['drafted', 'approval', 'failed'];
+            ch.events = e.target.checked ? [...new Set([...ch.events, ev])] : ch.events.filter((x) => x !== ev);
+          } }), EV[ev] || ev))),
+      el('div', { class: 'row', style: 'margin-top:6px' }, check(ch, 'paused', 'disabled'),
+        el('button', { type: 'button', onclick: async () => {
+          st.notifyTest = st.notifyTest || {};
+          st.notifyTest[ch.name] = { loading: true }; render();
+          try { st.notifyTest[ch.name] = await api('/api/settings/notify/test', { name: ch.name }); } catch (x) { st.notifyTest[ch.name] = { ok: false, error: x.message }; }
+          render();
+        } }, 'Send a test'),
+        res && (res.loading ? el('span', { class: 'dim' }, 'sending…') : res.ok ? el('span', { class: 'good' }, '✓ delivered') : el('span', { class: 'bad' }, res.error + ' (save first if you just added it)')),
+        el('button', { type: 'button', class: 'link', style: 'margin-left:auto', onclick: () => { n.channels.splice(i, 1); render(); } }, 'remove'))));
+  });
+  box.append(el('div', { class: 'row', style: 'margin-top:8px' },
+    el('button', { type: 'button', onclick: () => { n.channels.push({ name: 'channel-' + (n.channels.length + 1), kind: 'slack', events: [] }); render(); } }, 'Add a channel')));
+  if (d.editable) box.append(el('div', { class: 'row sticky-save' }, el('button', { class: 'primary' }, 'Save'),
+    el('button', { type: 'button', onclick: () => { st.notifyDraft = null; render(); } }, 'Discard changes')));
+  return box;
+}
+
+// ---------------------------------------------------------------------------
+// general: language and network
+// ---------------------------------------------------------------------------
+
+const LANGUAGES = ['English', 'Polish', 'German', 'Spanish', 'Portuguese', 'French', 'Italian', 'Japanese', 'Chinese', 'Korean'];
+
+function tabGeneral() {
+  const d = st.doc;
+  const g = { language: d.language || '', proxy: d.proxy || '' };
+  const custom = g.language && !LANGUAGES.includes(g.language);
+  return el('form', { onsubmit: (e) => { e.preventDefault(); save('/api/settings/general', { language: g.language, proxy: g.proxy }, 'saved'); } },
+    el('h3', { style: 'margin-top:0' }, 'Output language'),
+    el('p', { class: 'dim' }, 'The language of everything people read: replies, summaries, facts, chat answers. Commands, configuration, metric names and logs stay as they are. ',
+      'Blank leaves it to the model — usually the language of the ticket.'),
+    el('div', { class: 'inputs' },
+      el('label', {}, 'Language', el('select', { onchange: (e) => { g.language = e.target.value === '*' ? g.language : e.target.value; if (e.target.value === '*') { const v = prompt('Language:', g.language); if (v != null) g.language = v.trim(); render(); } } },
+        el('option', { value: '' }, '(the ticket\'s language)'), LANGUAGES.map((l) => el('option', { value: l, selected: g.language === l }, l)),
+        el('option', { value: '*', selected: custom }, custom ? g.language : 'other…')))),
+    el('h3', {}, 'Network'),
+    el('p', { class: 'dim' }, 'An HTTP(S) proxy for everything ASH connects to: models, MCP servers over HTTP, GitHub, notifications. A model\'s own proxy wins. Blank uses HTTPS_PROXY from the environment, if set.'),
+    el('div', { class: 'inputs' }, el('label', { class: 'grow' }, 'Proxy', el('input', { value: g.proxy, placeholder: 'http://proxy.internal:3128', spellcheck: 'false', oninput: (e) => { g.proxy = e.target.value.trim(); } }))),
+    d.editable && el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'primary' }, 'Save')),
+    el('h3', {}, 'Files'),
+    el('table', { class: 'kv' }, el('tbody', {},
+      el('tr', {}, el('th', {}, 'Configuration'), el('td', { class: 'mono' }, d.path)),
+      el('tr', {}, el('th', {}, 'Stored keys'), el('td', { class: 'mono' }, d.secrets.path)),
+      el('tr', {}, el('th', {}, 'Cases'), el('td', { class: 'mono' }, d.cases_db)),
+      el('tr', {}, el('th', {}, 'Skills'), el('td', { class: 'mono' }, (d.skill_dirs || []).join(', '))))));
+}
+
+// ---------------------------------------------------------------------------
+// the server log
+// ---------------------------------------------------------------------------
+
+const lg = { lines: [], last: 0, timer: 0, q: '', paused: false };
+
+async function pollLogs() {
+  if (route().page !== 'logs') { lg.timer = 0; return; }
+  if (!lg.paused) {
+    try {
+      const r = await api('/api/logs?after=' + lg.last);
+      if (r.lines.length) {
+        lg.lines.push(...r.lines); lg.last = r.lines[r.lines.length - 1].n;
+        if (lg.lines.length > 3000) lg.lines = lg.lines.slice(-3000);
+        const box = $('.log-box');
+        const atEnd = box && box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        rerender();
+        const nb = $('.log-box'); if (nb && atEnd) nb.scrollTop = nb.scrollHeight;
+      }
+    } catch { /* restarting */ }
+  }
+  lg.timer = setTimeout(pollLogs, 2000);
+}
+
+function viewLogs() {
+  if (!lg.timer) { lg.timer = setTimeout(pollLogs, 0); }
+  const q = lg.q.toLowerCase();
+  const shown = lg.lines.filter((l) => !q || l.text.toLowerCase().includes(q));
+  const kind = (t) => (/error|failed|refused|panic/i.test(t) ? 'err' : /warning|unavailable|denied/i.test(t) ? 'warn' : '');
+  const errs = lg.lines.filter((l) => kind(l.text) === 'err').length;
+  const box = el('div', { class: 'log-box' }, shown.length ? shown.map((l) => el('div', { class: 'log-line ' + kind(l.text) },
+    el('span', { class: 'dim' }, new Date(l.at).toLocaleTimeString() + ' '), l.text)) : el('p', { class: 'muted' }, 'Nothing logged yet.'));
+  setTimeout(() => { if (!lg.paused) box.scrollTop = box.scrollHeight; }, 0);
+  return el('div', {},
+    el('h2', { style: 'margin-top:0' }, 'Server log'),
+    el('div', { class: 'row', style: 'align-items:center;margin-bottom:8px' },
+      el('input', { id: 'log-filter', value: lg.q, placeholder: 'filter', oninput: (e) => { lg.q = e.target.value; rerender(); } }),
+      el('button', { onclick: () => { lg.paused = !lg.paused; render(); } }, lg.paused ? 'Resume' : 'Pause'),
+      el('button', { onclick: () => { lg.lines = []; render(); } }, 'Clear'),
+      el('span', { class: 'dim' }, `${lg.lines.length} lines · ${errs} errors`)),
+    box);
 }

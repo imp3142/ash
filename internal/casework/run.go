@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -349,15 +350,42 @@ func (r *run) state() string {
 	return RenderState(c, g, maxIntents, r.intentsUsed(), active)
 }
 
+// roleKey maps an agent's label (worker-2, assistant) to its role.
+func roleKey(label string) string {
+	switch {
+	case strings.HasPrefix(label, "worker"):
+		return "worker"
+	case label == "assistant":
+		return "chat"
+	}
+	return label
+}
+
+// allowedFor reports whether a role may have a tool, by its settings.
+// The case__ tools are how a role does its job and are never taken away.
+func (r *run) allowedFor(role, tool string) bool {
+	if strings.HasPrefix(tool, "case__") {
+		return true
+	}
+	for _, pat := range r.settings.Agents.Tools[roleKey(role)].Disabled {
+		if ok, _ := path.Match(pat, tool); ok || pat == tool {
+			return false
+		}
+	}
+	return true
+}
+
 // tools assembles a role's tools: ASH's analysis, skills, the case's own
-// tools, and the MCP tools behind the gate.
+// tools, and the MCP tools behind the gate -- less what the role's settings
+// take away.
 func (r *run) tools(role string, intent int64, own []llm.Tool) []llm.Tool {
-	var out []llm.Tool
-	out = append(out, own...)
-	out = append(out, r.prep.Analysis...)
+	var all []llm.Tool
+	all = append(all, own...)
+	all = append(all, r.prep.Analysis...)
 	if sk := r.settings.Skills; sk != nil {
-		out = append(out, sk.Tools(func(name string) {
-			r.e.activity(&Activity{Case: r.id, Intent: intent, Role: role, Kind: "skill", Text: "loaded skill " + name})
+		all = append(all, sk.Tools(func(name string) {
+			r.e.activity(&Activity{Case: r.id, Intent: intent, Role: role, Kind: "skill", Text: "loaded skill " + name,
+				Data: mustJSON(map[string]string{"skill": name})})
 		})...)
 	}
 	if len(r.prep.MCP) > 0 {
@@ -365,19 +393,66 @@ func (r *run) tools(role string, intent int64, own []llm.Tool) []llm.Tool {
 		if gate == nil {
 			gate = guard.NewGate(time.Minute)
 		}
-		rules := guard.Rules{Config: r.settings.Agents.Approval, Trusted: r.prep.Trusted}
-		out = append(out, gate.WrapAll(r.prep.MCP, rules, r.id, role)...)
+		a := r.settings.Agents
+		rules := guard.Rules{Ordered: a.Rules, Config: a.Approval, Trusted: r.prep.Trusted, TimeoutAction: a.ApprovalTimeoutAction}
+		all = append(all, gate.WrapAll(r.prep.MCP, rules, r.id, role)...)
+	}
+	out := all[:0]
+	for _, t := range all {
+		if r.allowedFor(role, t.Name) {
+			out = append(out, t)
+		}
 	}
 	return out
 }
 
-func (r *run) system(base string) string {
-	if sk := r.settings.Skills; sk != nil {
-		if cat := sk.Catalogue(); cat != "" {
-			return base + "\n" + cat
+// system is a role's instructions: the built-in ones or the configured
+// replacement, the output language, the standing instructions, and the
+// skills the role may load. base, when set, comes first (the reporter's
+// reply instructions).
+func (r *run) system(role, base string) string {
+	return ComposeSystem(r.settings, role, base)
+}
+
+// ComposeSystem builds a role's instructions from settings.
+func ComposeSystem(st Settings, role, base string) string {
+	text := DefaultPrompts()[role]
+	if p := strings.TrimSpace(st.Agents.Prompts[role]); p != "" {
+		text = p
+	}
+	var b strings.Builder
+	if base != "" {
+		b.WriteString(strings.TrimRight(base, "\n"))
+		b.WriteString("\n")
+	}
+	b.WriteString(text)
+	if st.Language != "" && base == "" {
+		fmt.Fprintf(&b, "\n\n## Language\n\nWrite everything a person reads -- summaries, facts, findings, the reply, chat answers -- in %s. "+
+			"Keep commands, configuration, metric and rule names, queries and log lines exactly as they are.\n", st.Language)
+	}
+	for _, k := range []string{"all", role} {
+		if ins := strings.TrimSpace(st.Agents.Instructions[k]); ins != "" {
+			b.WriteString("\n\n## Standing instructions from Percona Support\n\n" + ins + "\n")
 		}
 	}
-	return base
+	if sk := st.Skills; sk != nil {
+		skillsOff := false
+		for _, pat := range st.Agents.Tools[role].Disabled {
+			if ok, _ := path.Match(pat, "skill__load"); ok {
+				skillsOff = true
+			}
+		}
+		if cat := sk.Catalogue(); cat != "" && !skillsOff {
+			b.WriteString("\n" + cat)
+		}
+	}
+	return b.String()
+}
+
+// DefaultPrompts are the built-in instructions by role. The reporter's are
+// what it adds to the reply instructions.
+func DefaultPrompts() map[string]string {
+	return map[string]string{"planner": plannerPrompt, "worker": workerPrompt, "reporter": reporterAddendum, "chat": chatPrompt}
 }
 
 // progress turns a model's progress into activity.
@@ -431,7 +506,7 @@ func (r *run) plan() error {
 	prompt := r.prep.Brief + "\n\n---\n\n" + r.state() +
 		"\n\nDecide the next step of the investigation, using the case__ tools to record it."
 	resp, err := c.Chat(r.ctx, llm.Request{
-		System:   r.system(plannerPrompt),
+		System:   r.system("planner", ""),
 		Prompt:   prompt,
 		Tools:    r.tools("planner", 0, r.plannerTools()),
 		MaxSteps: steps,
@@ -503,7 +578,7 @@ func (r *run) work(name string, id int64) {
 	prompt := r.prep.Brief + "\n\n---\n\n" + r.state() +
 		fmt.Sprintf("\n\n---\n\n# Your intent: I%d\n\n%s\n\n%s\n%s", id, n.Title, n.Body, hyp)
 	resp, err := c.Chat(r.ctx, llm.Request{
-		System:   r.system(workerPrompt),
+		System:   r.system("worker", ""),
 		Prompt:   prompt,
 		Tools:    r.tools(name, id, r.workerTools(id)),
 		MaxSteps: steps,
@@ -569,7 +644,7 @@ func (r *run) report(instructions string) {
 		prompt += "\n\n---\n\n# The engineer's instructions for this draft\n\n" + instructions + "\n"
 	}
 	req := llm.Request{
-		System:   r.system(r.prep.ReplySystem + reporterAddendum),
+		System:   r.system("reporter", r.prep.ReplySystem),
 		Prompt:   prompt,
 		Tools:    r.tools("reporter", 0, []llm.Tool{r.stateTool()}),
 		Progress: r.progress("reporter", 0),

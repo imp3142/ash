@@ -37,7 +37,8 @@ func loadConfig(o *options) (*config.Config, error) {
 	return config.Load(o.configPath)
 }
 
-// client builds the LLM client for this invocation.
+// client builds the LLM client for this invocation: the chosen provider,
+// with its fallbacks behind it.
 func client(o *options, cfg *config.Config, prefer string) (llm.Client, *config.Provider, error) {
 	name := o.provider
 	if name == "" {
@@ -47,11 +48,41 @@ func client(o *options, cfg *config.Config, prefer string) (llm.Client, *config.
 	if err != nil {
 		return nil, nil, err
 	}
+	c, err := oneClient(o, cfg, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	var others []llm.Client
+	for _, f := range p.Fallback {
+		fp, ok := cfg.Providers[f]
+		if !ok {
+			continue
+		}
+		// A fallback that cannot be built is skipped: the primary may well
+		// be all this run needs, and failing over to a model with no key
+		// would only fail again.
+		if fc, err := oneClient(o, cfg, fp); err == nil {
+			others = append(others, fc)
+		}
+	}
+	out := llm.WithFallback(c, others...)
+	if f, ok := out.(*llm.Fallback); ok {
+		f.Note = func(msg string) { fmt.Fprintln(os.Stderr, "model fallback: "+msg) }
+	}
+	return out, p, nil
+}
+
+// oneClient builds one provider's client.
+func oneClient(o *options, cfg *config.Config, p *config.Provider) (llm.Client, error) {
 	key, ok := p.APIKey()
 	if !ok && p.BaseURL == "" {
 		// A hosted endpoint with no key will fail on the first request with
 		// something less helpful than this.
-		return nil, nil, fmt.Errorf("provider %q has no credentials: set %s", p.Name, p.KeyEnv())
+		return nil, fmt.Errorf("provider %q has no credentials: set %s (or store it in Settings → Models)", p.Name, p.KeyEnv())
+	}
+	hc, err := cfg.HTTPClient(p.Proxy, 0, false)
+	if err != nil {
+		return nil, fmt.Errorf("provider %q: %w", p.Name, err)
 	}
 	opts := llm.Options{
 		MaxTokens:   p.MaxTokens,
@@ -60,12 +91,13 @@ func client(o *options, cfg *config.Config, prefer string) (llm.Client, *config.
 		Temperature: p.Temperature,
 		Headers:     p.Headers,
 		Timeout:     time.Duration(o.timeout) * time.Second,
+		HTTPClient:  hc,
+		Retries:     p.Retries,
 	}
 	if o.maxTokens > 0 {
 		opts.MaxTokens = o.maxTokens
 	}
-	c, err := llm.New(p.Kind, p.Name, p.Model, p.BaseURL, key, opts)
-	return c, p, err
+	return llm.New(p.Kind, p.Name, p.Model, p.BaseURL, key, opts)
 }
 
 // ---------------------------------------------------------------------------
@@ -783,6 +815,9 @@ func systemPrompt(cfg *config.Config, o *options) (string, error) {
 	rule, err := brief.BrevityRule(level)
 	if err != nil {
 		return "", err
+	}
+	if cfg.Language != "" {
+		prompt = strings.TrimRight(prompt, "\n") + fmt.Sprintf("\n\nWrite the reply in %s. Keep commands, configuration, metric and rule names, queries and log lines exactly as they are.\n", cfg.Language)
 	}
 	if rule != "" {
 		prompt = strings.TrimRight(prompt, "\n") + "\n\n" + rule + "\n"
