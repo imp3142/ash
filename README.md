@@ -1738,6 +1738,111 @@ notek/               reference pt-stalk collection used by the tests
 6. **Measure accuracy.** Replay resolved tickets with each held out, and turn
    the cut-offs from judgement into measurement.
 
+## Cases: stage #5 worked by agents
+
+`ashx solve` asks one model for one reply. A **case** works the same ticket
+the way an engineer does. Stages #1 to #4 run exactly as before, and then
+several agents take turns:
+
+```sh
+./ashx serve -db cases.db                         # Cases tab: new case, live view, chat, draft
+./ashx investigate -db cases.db -ticket CS0048820 CS0048820_db01.tar.gz CS0048820_mysqld.err
+```
+
+* **Planner.** Reads the brief and the case state. It forms *hypotheses*
+  grounded in the clusters, verdicts, obvious actions and precedents. For
+  each one it assigns *intents*: bounded checks with a stated confirm or
+  refute condition. It wakes whenever the case graph changes, and each wake
+  is a fresh session. A todo list kept in the case carries a dependent
+  sequence of checks across wakes, so the planner assigns one step at a time.
+  When the hypotheses are settled, or can't be settled with the data at
+  hand, it concludes.
+* **Workers** (`agents.workers`, default 3). Each carries out one intent with
+  ASH's own tools (`analyse_series`, `evaluate`, `correlate`, verdicts,
+  cluster explanations, the catalogue) and records **facts** with their
+  evidence, plus **findings** that confirm, refute or leave a hypothesis
+  open. When the deciding evidence is not in the attachments, a worker
+  proposes a **data request** saying exactly what to collect and how.
+  Workers can search each other's traces before repeating work.
+* **Reporter.** Drafts the customer reply from the brief and the
+  investigation, under the same instructions and the same rule-name check as
+  `solve`. Open data requests become the "what we need from you" part.
+* **Assistant.** The case's chat. You ask it questions, and it can turn your
+  direction into a **hint** that outranks the planner's own plan, assign a
+  check, restart the investigation, or have the draft rewritten.
+
+A stage #4 decline still stops the case before any model is called. *Investigate
+anyway* overrides it, and the draft then rests only on what the agents
+measured. ASH **never posts**: the draft is for the engineer to review and
+send.
+
+Everything is a graph per case (goal → hypothesis → intent → fact /
+finding, plus hints, data requests and drafts). Every model turn and tool
+call is kept as activity. Both live in a separate SQLite file
+(`-cases`, `agents.cases_db`, default `ash-cases.db`). The page follows a case
+live over server-sent events. A case left mid-run by a restart is marked
+stopped and resumes from where it was.
+
+### The approval gate
+
+MCP tools reach the agents through a gate. ASH's own tools (`ash__`,
+`skill__`, `case__`) are never gated; MCP servers may not use those names.
+
+| policy | applies to, unless `agents.approval` says otherwise |
+|---|---|
+| allow | the ticket tool, already restricted to this case's ticket and its precedents |
+| deny  | MCP tools whose names read like writes: create, update, comment, work_note, close, resolve, assign, send, delete… |
+| ask   | every other MCP tool: the call waits in the case view (*Allow once*, *Allow for this case*, *Deny*) and is denied after `approval_timeout_seconds` |
+
+`agents.approval` maps globs on `<server>__<tool>` to a policy, and the most
+specific match wins. **Settings → MCP servers → Test** lists every tool with the
+policy it would get.
+
+### Skills
+
+A skill is a folder with a `SKILL.md`, the format used by Claude Code and the
+Agent Skills repositories. Its front matter gives a `name` and a one-line
+`description` of when it applies. Agents see every enabled skill's
+description and load the body (`skill__load`) and its reference files
+(`skill__read_file`) only when a case calls for one. Skills are Percona's
+know-how about gathering and reading data. They are guidance, not evidence,
+and ASH runs none of their scripts.
+
+```sh
+./ashx skills install percona/support-skills/mysql@main   # owner/repo[/path][@ref] or a github.com URL
+./ashx skills install https://github.com/anthropics/skills/tree/main/skills/pdf
+./ashx skills list
+./ashx skills disable some-skill
+./ashx skills new galera-sst-triage -summary "Diagnose a PXC node that fails to join through SST"
+```
+
+Skills are looked up in `skills.dirs` (default `./skills`, then
+`~/.config/ash/skills`), and installs go to the first. A private repository
+needs `GITHUB_TOKEN`. An install unpacks defensively: no links, nothing
+outside the folder, size limits. Nothing is written unless every `SKILL.md`
+in the archive parses.
+
+### Settings in the browser
+
+**Settings** edits `ash.json`: models and the provider for each role
+(planner, workers, reporter, chat), MCP servers (paste a Claude Desktop
+definition, test it, log in with OAuth), the ticket tool, agent limits,
+approval rules and skills. The previous file is kept as `ash.json.bak`, and
+the new one is written with mode 0600. Secrets never reach the page: API keys
+stay in environment variables, and MCP header values, env values and client
+secrets are shown masked. A masked value sent back means "keep it". Editing
+is refused when `serve` listens beyond loopback.
+
+```json
+"agents": {
+  "workers": 3,
+  "planner": "claude", "worker": "claude-fast", "reporter": "claude", "chat": "claude",
+  "max_intents": 24,
+  "approval": { "tickets__search_*": "allow", "kb__*": "ask" }
+},
+"skills": { "dirs": ["skills"], "disabled": [] }
+```
+
 ## Known limits
 
 * The web interface shows a reply when it is complete, not as it is written:

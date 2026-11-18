@@ -9,16 +9,21 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#/analyse" aria-label="ASH"><img src="logo.svg" alt="ASH" width="58" height="32"></a>
+  <a class="brand" href="#/cases" aria-label="ASH"><img src="logo.svg" alt="ASH" width="58" height="32"></a>
   <nav>
+    <a href="#/cases" data-nav="cases">Cases</a>
     <a href="#/analyse" data-nav="analyse">Analyse</a>
     <a href="#/tickets" data-nav="tickets">Tickets</a>
     <a href="#/catalogue" data-nav="catalogue">Rule catalogue</a>
+    <a href="#/settings" data-nav="settings">Settings</a>
   </nav>
+  <span id="approvals-badge"></span>
   <span id="mcp-auth"></span>
 </header>
 <main id="main"></main>
 <dialog id="dialog"></dialog>
+<script src="cases.js"></script>
+<script src="settings.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

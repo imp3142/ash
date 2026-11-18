@@ -21,6 +21,7 @@ import (
 	"ash/internal/action"
 	"ash/internal/archive"
 	"ash/internal/brief"
+	"ash/internal/casework"
 	"ash/internal/classify"
 	"ash/internal/cluster"
 	"ash/internal/config"
@@ -28,6 +29,7 @@ import (
 	"ash/internal/explain"
 	"ash/internal/extract"
 	"ash/internal/feature"
+	"ash/internal/guard"
 	"ash/internal/llm"
 	"ash/internal/mcpx"
 	"ash/internal/selection"
@@ -67,6 +69,12 @@ type server struct {
 	mu    sync.Mutex
 	cache map[string]*analysed
 	order []string
+
+	// cases works support cases with agents; gate holds their tool calls
+	// waiting for approval and bus carries case events to the page.
+	cases *casework.Engine
+	gate  *guard.Gate
+	bus   *casework.Bus
 }
 
 // analysed is one collection after stages #1 to #3.
@@ -100,6 +108,10 @@ func cmdServe(o *options) error {
 	if err != nil {
 		return err
 	}
+	if err := s.openCases(); err != nil {
+		return fmt.Errorf("case database: %w", err)
+	}
+	defer s.cases.Store.Close()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
 	mux.HandleFunc("GET /api/catalogue", s.handleCatalogue)
@@ -116,6 +128,17 @@ func cmdServe(o *options) error {
 	mux.HandleFunc("POST /api/mcp/login", s.handleMCPLogin)
 	mux.HandleFunc("POST /api/store", s.handleStore)
 	mux.HandleFunc("POST /api/ticket/delete", s.handleDeleteTicket)
+	mux.HandleFunc("GET /api/cases", s.handleCases)
+	mux.HandleFunc("POST /api/cases", s.handleCaseCreate)
+	mux.HandleFunc("GET /api/case", s.handleCase)
+	mux.HandleFunc("GET /api/case/activity", s.handleCaseActivity)
+	mux.HandleFunc("GET /api/case/events", s.handleCaseEvents)
+	for _, a := range []string{"investigate", "stop", "delete", "hint", "revise", "chat", "node"} {
+		mux.HandleFunc("POST /api/case/"+a, s.handleCaseAction(a))
+	}
+	mux.HandleFunc("GET /api/approvals", s.handleApprovals)
+	mux.HandleFunc("POST /api/approve", s.handleApprove)
+	s.settingsRoutes(mux)
 	mux.Handle("/mcp", s.mcpHandler())
 	mux.Handle("/", http.FileServerFS(static))
 

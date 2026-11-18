@@ -138,7 +138,7 @@ const state = {
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-  return { page: parts[0] || 'analyse', a: parts[1] || '', b: parts.slice(2).join('/') };
+  return { page: parts[0] || 'cases', a: parts[1] || '', b: parts.slice(2).join('/') };
 }
 const go = (...parts) => { location.hash = '#/' + parts.map(encodeURIComponent).join('/'); };
 
@@ -148,7 +148,7 @@ function render() {
   const main = $('#main');
   const keep = window.scrollY, listAt = $('.cat-list')?.scrollTop;
   const hmAt = $('.hm-wrap')?.scrollLeft;
-  const view = { catalogue: viewCatalogue, tickets: viewTickets }[r.page] || viewAnalyse;
+  const view = { catalogue: viewCatalogue, tickets: viewTickets, cases: viewCases, settings: viewSettings }[r.page] || viewAnalyse;
   main.replaceChildren(view(r));
   window.scrollTo(0, keep);
   if (hmAt != null && $('.hm-wrap')) $('.hm-wrap').scrollLeft = hmAt;
@@ -2440,6 +2440,8 @@ window.addEventListener('hashchange', render);
   state.db = m.db !== 'ash.db' ? m.db : saved.db || m.db;
   render();
   refreshAuth();
+  refreshApprovals();
+  connectEvents();
   try {
     const cat = await api('/api/catalogue');
     indexCatalogue(cat);

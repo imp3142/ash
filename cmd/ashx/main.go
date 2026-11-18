@@ -121,7 +121,8 @@ type options struct {
 	timeout    int
 
 	// the web interface
-	listen string
+	listen  string
+	casesDB string
 
 	// archives and PMM dumps
 	unpackDir string
@@ -206,6 +207,7 @@ func run(args []string) error {
 	fl.IntVar(&o.maxSteps, "max-steps", 0, "ask/solve: cap the tool-calling loop (default 12)")
 	fl.IntVar(&o.maxTokens, "max-tokens", 0, "ask/solve: cap the reply length (default 16000)")
 	fl.IntVar(&o.timeout, "timeout", 0, "ask/solve: per-request timeout in seconds (default 600)")
+	fl.StringVar(&o.casesDB, "cases", "", "serve/investigate: SQLite file cases are kept in (default agents.cases_db, else ash-cases.db)")
 	fl.StringVar(&o.listen, "listen", "127.0.0.1:8347", "serve: address the web interface listens on")
 	fl.StringVar(&o.service, "service", "", "extract/classify/info: the MySQL service to read from a pmm-dump that holds several")
 	fl.StringVar(&o.attach, "attachment", "", "extract/classify/info: which attachment to read when -dir holds several (a part of its name)")
@@ -271,6 +273,10 @@ func run(args []string) error {
 		return cmdAsk(&o, fl.Args())
 	case "solve":
 		return cmdSolve(&o, fl.Args())
+	case "skills":
+		return cmdSkills(&o, fl.Args())
+	case "investigate":
+		return cmdInvestigate(&o, fl.Args())
 	case "serve", "web":
 		return cmdServe(&o)
 	case "mcp-server":
@@ -370,8 +376,24 @@ stage #5, asking a model to draft the reply:
   and the reply are stored in -db (unless -no-store), so that once its
   resolution is recorded it becomes a precedent.
 
-the web interface (analyse a collection, browse the rule catalogue, draft a reply):
-  ashx serve     [-listen 127.0.0.1:8347] [-db cases.db] [-dir <collection>]
+cases worked by agents (planner, workers, reporter; the engineer steers):
+  ashx investigate <attachment>... [question] [-ticket CS0012345] [-ticket-file f]
+                 [-anyway] [-cases ash-cases.db] [-v]
+
+  investigate runs stages #1 to #4, then a planner forms hypotheses and
+  assigns checks to workers (agents.workers at once), which measure with
+  ASH's tools and record facts and findings; a reporter drafts the reply from
+  what was established. MCP tools pass the approval gate: ASH's own tools and
+  the ticket tool run, tools that look like writes are denied, the rest are
+  asked on the terminal (agents.approval overrides). Nothing is posted.
+
+skills (Percona know-how the agents load on demand; SKILL.md folders):
+  ashx skills    [list|show <name>|remove <name>|enable <name>|disable <name>]
+  ashx skills    install owner/repo[/path][@ref] [-replace]   (GITHUB_TOKEN for private repos)
+  ashx skills    new <name> -summary "when it applies" [-notes "body"]
+
+the web interface (cases, analysis, the rule catalogue, settings):
+  ashx serve     [-listen 127.0.0.1:8347] [-db cases.db] [-cases ash-cases.db] [-dir <collection>]
 
 ASH as tools for Claude (Claude Code, Claude Desktop, any MCP host):
   ashx mcp-server [-db cases.db]

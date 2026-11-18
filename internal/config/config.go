@@ -35,6 +35,13 @@ type Config struct {
 	// Solve holds defaults for the solve command.
 	Solve Solve `json:"solve,omitempty"`
 
+	// Skills says where skills live and which are switched off.
+	Skills Skills `json:"skills,omitempty"`
+
+	// Agents configures case work: the planner, its workers, the reporter
+	// and the gate their tool calls pass through.
+	Agents Agents `json:"agents,omitempty"`
+
 	// Path records where this config was read from, for error messages.
 	Path string `json:"-"`
 }
@@ -220,6 +227,117 @@ type Solve struct {
 	Brevity string `json:"brevity,omitempty"`
 }
 
+// Skills locates skills on disk.
+type Skills struct {
+	// Dirs are searched in order; the first holds installed skills. Empty:
+	// ./skills, then ~/.config/ash/skills.
+	Dirs []string `json:"dirs,omitempty"`
+	// Disabled names skills that exist but are not offered to agents.
+	Disabled []string `json:"disabled,omitempty"`
+}
+
+// SkillDirs are the skill directories, defaulted.
+func (s Skills) SkillDirs() []string {
+	if len(s.Dirs) > 0 {
+		return s.Dirs
+	}
+	out := []string{"skills"}
+	if home, err := os.UserHomeDir(); err == nil {
+		out = append(out, filepath.Join(home, ".config", "ash", "skills"))
+	}
+	return out
+}
+
+// Agents configures a case's agents.
+type Agents struct {
+	// Workers is how many workers run a case's intents at once. Default 3.
+	Workers int `json:"workers,omitempty"`
+	// Planner, Worker, Reporter and Chat name the provider each role uses;
+	// empty falls back to solve.provider, then the default.
+	Planner  string `json:"planner,omitempty"`
+	Worker   string `json:"worker,omitempty"`
+	Reporter string `json:"reporter,omitempty"`
+	Chat     string `json:"chat,omitempty"`
+	// PlannerSteps and WorkerSteps bound each role's tool loop.
+	PlannerSteps int `json:"planner_steps,omitempty"`
+	WorkerSteps  int `json:"worker_steps,omitempty"`
+	// MaxIntents bounds how many intents one case may run in all, so a
+	// planner that keeps finding directions cannot spend without end.
+	// Default 24.
+	MaxIntents int `json:"max_intents,omitempty"`
+	// Approval maps tool-name patterns (globs on "<server>__<tool>") to
+	// allow, ask or deny. The first match by specificity wins; see the
+	// guard package for the defaults, which deny anything that looks like
+	// a write to a ticket.
+	Approval map[string]string `json:"approval,omitempty"`
+	// ApprovalTimeoutSeconds is how long a call waits for a person before
+	// it is denied. Default 900.
+	ApprovalTimeoutSeconds int `json:"approval_timeout_seconds,omitempty"`
+	// CasesDB is the SQLite file cases are kept in. Default ash-cases.db.
+	CasesDB string `json:"cases_db,omitempty"`
+}
+
+// Role resolves the provider for an agent role.
+func (c *Config) Role(role string) string {
+	var p string
+	switch role {
+	case "planner":
+		p = c.Agents.Planner
+	case "worker":
+		p = c.Agents.Worker
+	case "reporter":
+		p = c.Agents.Reporter
+	case "chat":
+		p = c.Agents.Chat
+	}
+	if p == "" {
+		p = c.Solve.Provider
+	}
+	return p
+}
+
+// Save writes the config back to its file, atomically and readable only by
+// its owner: the file can hold MCP headers and client secrets. The previous
+// version is kept beside it as <file>.bak.
+func (c *Config) Save() error {
+	if c.Path == "" {
+		c.Path = Filename
+	}
+	if err := c.check(); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if old, err := os.ReadFile(c.Path); err == nil {
+		if err := os.WriteFile(c.Path+".bak", old, 0o600); err != nil {
+			return err
+		}
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(c.Path), ".ash-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), c.Path)
+}
+
+// Check validates a config built in memory, as Load validates a file.
+func (c *Config) Check() error { return c.check() }
+
 // Filename is the name looked for in the working directory.
 const Filename = "ash.json"
 
@@ -314,7 +432,32 @@ func (c *Config) check() error {
 			return fmt.Errorf("solve.provider %q is not defined", c.Solve.Provider)
 		}
 	}
+	for _, r := range []struct{ k, v string }{{"planner", c.Agents.Planner}, {"worker", c.Agents.Worker},
+		{"reporter", c.Agents.Reporter}, {"chat", c.Agents.Chat}} {
+		if r.v != "" {
+			if _, ok := c.Providers[r.v]; !ok {
+				return fmt.Errorf("agents.%s %q is not a defined provider", r.k, r.v)
+			}
+		}
+	}
+	for pat, pol := range c.Agents.Approval {
+		switch pol {
+		case "allow", "ask", "deny":
+		default:
+			return fmt.Errorf("agents.approval %q: %q is not allow, ask or deny", pat, pol)
+		}
+	}
+	if c.Agents.Workers < 0 || c.Agents.Workers > 16 {
+		return fmt.Errorf("agents.workers %d: want 1 to 16", c.Agents.Workers)
+	}
 	for name, s := range c.MCPServers {
+		switch name {
+		case "ash", "skill", "case":
+			return fmt.Errorf("mcp server name %q is reserved for ASH's own tools", name)
+		}
+		if strings.Contains(name, "__") {
+			return fmt.Errorf("mcp server name %q may not contain __", name)
+		}
 		if (s.Command == "") == (s.URL == "") {
 			return fmt.Errorf("mcp server %q needs exactly one of command or url", name)
 		}
