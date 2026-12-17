@@ -839,6 +839,8 @@ func (s *server) buildBrief(a *analysed, req *solveRequest, sel *selection.Selec
 		Actions:     p.actions,
 		Captures:    p.captureNames(),
 		ClusterFrom: p.clusterFrom,
+		Seen:        p.seenPerCapture(),
+		Asked:       p.askedAbout(ticketText + "\n" + req.Question),
 		Explain: func(name string) *explain.Explanation {
 			x, err := p.explainCluster(name)
 			if err != nil {

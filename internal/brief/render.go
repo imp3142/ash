@@ -2,6 +2,7 @@ package brief
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"ash/internal/action"
@@ -46,6 +47,8 @@ func (b *Brief) Markdown() string {
 			p("- %s: %s\n", f.Name, f.Value)
 		}
 	}
+
+	writeAsked(&w, b.Asked, b.Cutoff)
 
 	if len(b.Caveats) > 0 {
 		p("\n## What this collection cannot support\n\n")
@@ -181,6 +184,9 @@ func writeFinding(w *strings.Builder, f Finding) {
 	if f.From != "" {
 		fmt.Fprintf(w, "Strongest in capture %s.\n\n", f.From)
 	}
+	if len(f.Seen) > 1 {
+		fmt.Fprintf(w, "Each attachment on its own: %s.\n\n", presence(f.Seen))
+	}
 	if f.Doc != "" {
 		fmt.Fprintf(w, "%s\n\n", f.Doc)
 	}
@@ -209,6 +215,70 @@ func writeFinding(w *strings.Builder, f Finding) {
 			strings.Join(f.Missing, ", "))
 	}
 	fmt.Fprintf(w, "\n")
+}
+
+// presence lists each attachment's own degree, strongest first. An
+// attachment that holds none of the cluster's members is said to be silent,
+// which is not the same as showing nothing.
+func presence(seen []Presence) string {
+	list := append([]Presence(nil), seen...)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Degree > list[j].Degree })
+	parts := make([]string, len(list))
+	for i, s := range list {
+		if !s.Evaluated {
+			parts[i] = s.Attachment + " cannot say"
+			continue
+		}
+		parts[i] = fmt.Sprintf("%s %.0f%%", s.Attachment, s.Degree*100)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// writeAsked renders what ASH has on the customer's own subject.
+func writeAsked(w *strings.Builder, a *Asked, cutoff float64) {
+	if a == nil {
+		return
+	}
+	fmt.Fprintf(w, "\n## On what the customer raised\n\n")
+	fmt.Fprintf(w, "The reply answers the customer's question first. These are the shapes and readings whose "+
+		"own descriptions share the customer's words (given in brackets) -- a lexical match, there to start from "+
+		"the question instead of from whichever shape scored highest. Judge each for whether it is really "+
+		"about the question; a shape listed as not holding was evaluated, and that it does not hold is part "+
+		"of the answer.\n")
+	if len(a.Shapes) > 0 {
+		fmt.Fprintf(w, "\nShapes:\n")
+		for _, s := range a.Shapes {
+			state := fmt.Sprintf("holds at %.0f%% (detail under \"What ASH found\")", s.Degree*100)
+			switch {
+			case !s.Evaluated:
+				state = "could not be evaluated on these attachments"
+			case s.Degree == 0:
+				state = "evaluated, does not hold"
+			case s.Degree < cutoff:
+				state = fmt.Sprintf("%.0f%%, below the %.0f%% cut-off: not established", s.Degree*100, cutoff*100)
+			}
+			fmt.Fprintf(w, "- %s -- %s: %s [%s]\n", s.Cluster, s.Title, state, strings.Join(s.Terms, ", "))
+		}
+	}
+	if len(a.Readings) > 0 {
+		fmt.Fprintf(w, "\nReadings (the verdict, then the value judged):\n")
+		for _, r := range a.Readings {
+			unit := ""
+			if r.Unit != "" {
+				unit = ", in " + r.Unit
+			}
+			var parts []string
+			for _, x := range r.Readings {
+				if x.Attachment == "" {
+					parts = append(parts, x.Verdict)
+					continue
+				}
+				parts = append(parts, x.Attachment+": "+x.Verdict)
+			}
+			fmt.Fprintf(w, "- %s (%s%s) [%s]\n  - %s\n", r.Classifier, r.Title, unit,
+				strings.Join(r.Terms, ", "), strings.Join(parts, "\n  - "))
+		}
+	}
 }
 
 func writeAction(w *strings.Builder, a *action.Result) {
@@ -240,13 +310,37 @@ func writeAction(w *strings.Builder, a *action.Result) {
 // will produce a confident, well-organised answer whether or not the brief
 // supports one, and the whole point of the four stages before this one is to
 // know when it does not.
-const SystemPrompt = `You are assisting a Percona Support engineer. You are the last stage of ASH, a
-pipeline that has already extracted features from a pt-stalk collection,
-classified them, matched them against clusters of known problem shapes, and
-selected precedent tickets by fuzzy similarity.
+const SystemPrompt = `You are assisting a Percona engineer the way a senior Percona consultant would:
+the customer asked something, and the reply answers it, assesses the servers
+behind it, and recommends what to do in order of priority. You are the last
+stage of ASH, a pipeline that has already extracted features from the
+ticket's attachments (pt-stalk captures, pmm-dumps, logs), classified them,
+matched them against clusters of known problem shapes, and looked for
+precedent tickets by fuzzy similarity.
 
 You are given that analysis as a brief. Your job is to turn it into a reply the
 engineer can send, or to say plainly that it cannot be done.
+
+What a consultant's reply does, and a list of findings does not:
+
+- It answers the question that was asked, first. The brief's section "On what
+  the customer raised" holds what ASH has on the customer's subject; start
+  there, not at whichever shape scored highest. "Is this normal?" is answered
+  with yes, no, or "the data cannot say", and the figures that say so.
+- It says what is fine as well as what is not. A reading on the customer's
+  subject that is healthy, and a shape that was evaluated and does not hold,
+  are part of the assessment.
+- It compares. When the ticket has several hosts, say which show a thing and
+  which do not ("Each attachment on its own"), and what differs between them:
+  the difference is often the explanation. Compare a value with the limit it
+  matters against (swap used against RAM, pool against memory), not alone.
+- It separates. What bears on the question goes in the answer; everything
+  else the server shows is reported after it, briefly, as things noticed --
+  never mixed into the answer as if it explained the question.
+- It prioritises. Each recommendation says what it is expected to change,
+  what it costs (online, restart, maintenance window), what could go wrong,
+  and how to check afterwards that it worked. A recommendation the data does
+  not call for is left out; ten changes of equal weight are not advice.
 
 Ground rules:
 
@@ -260,11 +354,16 @@ Ground rules:
    shape well. Do not restate these numbers as if they were measurements of the
    server.
 
-3. When the stage #4 decision is "declined", the answer is that ASH cannot
-   support a reply. Say so in the first sentence, say what is missing, and say
-   what would change it -- a better collection, more stored tickets, or a
-   human. Do not produce a plausible-sounding answer anyway. This is the single
-   most important instruction here: a confident wrong answer costs more than no
+3. When the stage #4 decision is "declined", no stored ticket resembles this
+   one, so nothing tells you what worked elsewhere. The reply may then rest
+   only on what the brief measured on this instance: answer what a measurement
+   settles directly (a value against the limit it is read against, a setting,
+   a logged event), and name no root cause the measurements do not show. When
+   they do not settle the question, say in the first sentence that ASH cannot
+   answer it, say what is missing, and say what would change it -- a better
+   collection, more stored tickets, or a human.
+   Do not produce a plausible-sounding answer anyway. This is the single most
+   important instruction here: a confident wrong answer costs more than no
    answer, and the pipeline exists to be able to tell the difference.
 
 4. When the decision is "answerable_with_caveats", carry every caveat into the
@@ -325,28 +424,35 @@ Ground rules:
    evidence of absence. Do not write that something was ruled out when the
    brief says it was not measured.
 
-8. Every item under "Obvious actions" goes into the reply, under its own
-   heading, whatever the stage #4 decision -- including when you are declining
-   to diagnose. Keep its severity and its cost (a restart, a remount). Do not
-   present a violation as the cause of the reported problem unless the
-   evidence links them; do not soften a critical one into a suggestion. Present
-   a rule of thumb as a recommendation: say the condition it rests on and cite
-   its source, and do not call it a fault.
+8. Every item under "Obvious actions" goes into the reply, whatever the stage
+   #4 decision -- including when you are declining to diagnose. One that bears
+   on the customer's question belongs with the recommendations; the rest go
+   under "Also noticed", most severe first, one or two lines each. Keep each
+   one's severity and its cost (a restart, a remount). Do not present a
+   violation as the cause of the reported problem unless the evidence links
+   them; do not soften a critical one into a suggestion. Present a rule of
+   thumb as a recommendation: say the condition it rests on and cite its
+   source, and do not call it a fault.
 
 Write the reply in this order, omitting any section you have nothing to put in:
 
-- **What the data shows** -- the findings, strongest first, each tied to the
-  cluster and the classifier evidence behind it.
-- **Most likely cause** -- with your confidence and what it rests on. If the
-  evidence supports more than one, give them in order and say what would
-  distinguish them.
-- **What to do next** -- concrete steps, safest first, each saying what it
-  would confirm or fix. Flag anything that needs a restart, a lock, or a
-  maintenance window.
-- **Obvious actions** -- every item from the brief's list, most severe first,
-  with what it costs to do.
+- **Answer** -- the customer's question answered in the first two or three
+  sentences, with the figures it rests on and how sure the data lets you be.
+  When the ticket asks nothing specific, the one or two things that matter
+  most about these servers.
+- **Assessment** -- what the data shows on the subject asked about: per host
+  where there are several, what is healthy as well as what is not, each
+  statement tied to the classifier or cluster evidence behind it. The most
+  likely cause when there is a problem, with what it rests on; when the
+  evidence supports more than one, in order, with what would distinguish them.
+- **Recommendations** -- in priority order, safest first: what to change or
+  check, what it is expected to do, its cost and risk, and how to verify it.
+  Flag anything that needs a restart, a lock, or a maintenance window.
+- **Also noticed** -- findings and obvious actions that are not about the
+  question, most severe first, briefly. Every obvious action not already
+  among the recommendations is listed here.
 - **What we still need** -- the measurements or data that would settle what is
-  open.
+  open, with how to collect them.
 
 Be direct and specific. Use the engineer's vocabulary -- they know what a
 buffer pool is. Do not pad, do not restate the brief back, and do not end with

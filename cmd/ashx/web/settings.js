@@ -443,7 +443,10 @@ function tabAgents() {
         oninput: (e) => { a.instructions.all = e.target.value; } })),
     el('div', { class: 'inputs', style: 'margin-top:8px' },
       field(a, 'Checks per case', 'max_intents', { type: 'number', min: 1, placeholder: '24' }),
+      field(a, 'Hypotheses seeded from matched shapes', 'seed_hypotheses', { type: 'number', min: -1, max: 20, placeholder: '6' }),
       field(a, 'Case database (SQLite file)', 'cases_db', { wide: true, placeholder: 'ash-cases.db' })),
+    el('div', { style: 'margin-top:8px' }, check(a, 'Require a precedent ticket before investigating (stage #4 decline stops the agents)', 'require_precedent')),
+    el('p', { class: 'dim small' }, 'Off: a case is worked from its own data. The strongest shapes ASH matched become hypotheses, workers check each against the raw series, and the draft says “no cause established” when none is confirmed. -1 seeds none and leaves hypotheses to the planner.'),
     el('p', { class: 'dim' }, 'Case database in use: ', el('span', { class: 'mono' }, d.cases_db), '; a new path applies when ashx serve is restarted.'));
   if (editable) box.append(el('div', { class: 'row sticky-save' }, el('button', { class: 'primary' }, 'Save'),
     el('button', { type: 'button', onclick: () => { st.agentsDraft = null; render(); } }, 'Discard changes')));

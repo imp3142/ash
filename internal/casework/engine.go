@@ -33,10 +33,17 @@ type Prepared struct {
 	TicketText string
 	// ReplySystem is the reply instructions the reporter drafts under.
 	ReplySystem string
-	// Declined is stage #4 finding nothing to reason from; Reasons say why.
+	// Declined is stage #4 finding no precedent; Reasons say why. It stops
+	// the agents only when the settings require a precedent, or when there
+	// are no leads either.
 	Declined bool
 	Decision string
 	Reasons  []string
+	// Leads are the problem shapes stage #3 matched on this case's own
+	// data, strongest first. They seed the hypotheses.
+	Leads []Lead
+	// Precedents is how many stored tickets stage #4 selected.
+	Precedents int
 	// Analysis are ASH's tools over this case's attachments.
 	Analysis []llm.Tool
 	// MCP are the configured servers' tools, the ticket tool already
@@ -48,6 +55,26 @@ type Prepared struct {
 	Draft func(ctx context.Context, c llm.Client, req llm.Request, note func(string)) (*Drafted, error)
 	// Close releases what Prepare opened (MCP connections).
 	Close func()
+}
+
+// Lead is one shape ASH matched on the case's data: a candidate for a
+// hypothesis, not a finding.
+type Lead struct {
+	Cluster string  `json:"cluster"`
+	Title   string  `json:"title"`
+	Doc     string  `json:"doc,omitempty"`
+	Degree  float64 `json:"degree"`
+	// Context marks a fact about the configuration rather than a symptom.
+	Context bool `json:"context,omitempty"`
+	// Basis are the members that held, e.g. "classifier.io_saturation 92%".
+	Basis []string `json:"basis,omitempty"`
+	// Asked are the customer's own words this shape's description shares:
+	// set when the shape is about what the ticket raises. Such a lead is
+	// checked first, and at any strength above the cut-off.
+	Asked []string `json:"asked,omitempty"`
+	// Where is each attachment's own degree, when the case has several:
+	// which hosts show the shape.
+	Where []string `json:"where,omitempty"`
 }
 
 // Drafted is a checked draft.
@@ -89,7 +116,10 @@ const (
 	defaultPlannerSteps = 14
 	defaultWorkerSteps  = 20
 	defaultMaxIntents   = 24
-	debounce            = 1200 * time.Millisecond
+	defaultSeeds        = 6
+	// minSeedDegree is the weakest match worth a worker's time.
+	minSeedDegree = 0.5
+	debounce      = 1200 * time.Millisecond
 )
 
 // NewEngine builds an engine over a store.

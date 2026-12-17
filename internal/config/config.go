@@ -299,6 +299,15 @@ type Agents struct {
 	// planner that keeps finding directions cannot spend without end.
 	// Default 24.
 	MaxIntents int `json:"max_intents,omitempty"`
+	// RequirePrecedent keeps stage #4's decline in front of the agents: a
+	// case with no stored ticket like it is not investigated. Off by
+	// default -- a case is worked from its own evidence, the shapes ASH
+	// matched become hypotheses the workers check against the raw data,
+	// and the draft declines when none is confirmed.
+	RequirePrecedent bool `json:"require_precedent,omitempty"`
+	// SeedHypotheses is how many of the strongest matched shapes become
+	// hypotheses when the investigation starts. Default 6; -1 seeds none.
+	SeedHypotheses int `json:"seed_hypotheses,omitempty"`
 	// Approval maps tool-name patterns (globs on "<server>__<tool>") to
 	// allow, ask or deny. The first match by specificity wins; see the
 	// guard package for the defaults, which deny anything that looks like

@@ -3,7 +3,9 @@
 package extract
 
 import (
+	"bufio"
 	"fmt"
+	"math"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"ash/internal/parse"
 )
 
 // tsPrefix matches the "2026_09_10_10_16_20-" prefix pt-stalk puts on every
@@ -59,6 +63,9 @@ type Collection struct {
 	Day      time.Time // date of the first iteration, anchors HH:MM:SS clocks
 	// Service is the MySQL service a PMM capture is about; empty for pt-stalk.
 	Service string
+	// Zone is the captured host's time zone as a fixed offset, read from a
+	// TS marker; time.Local when no marker says (see HostZone).
+	Zone *time.Location
 
 	byKind map[string][]*File
 	pmm    *pmmDump  // set when the collection is a pmm-dump
@@ -130,9 +137,6 @@ func Open(dir string) (*Collection, error) {
 		if m := tsPrefix.FindStringSubmatch(filepath.Base(rel)); m != nil {
 			f.Prefix = m[1]
 			f.Kind = m[2]
-			if t, perr := time.ParseInLocation("2006_01_02_15_04_05", m[1], time.Local); perr == nil {
-				f.Time = t
-			}
 			if !seen[f.Prefix] {
 				seen[f.Prefix] = true
 				c.Prefixes = append(c.Prefixes, f.Prefix)
@@ -143,6 +147,18 @@ func Open(dir string) (*Collection, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	// File-name prefixes are the captured host's wall clock. Read in the
+	// zone of the machine running ASH they would sit hours away from the
+	// TS-dated captures of the same iteration whenever the zones differ.
+	c.Zone = HostZone(c.Files)
+	for _, f := range c.Files {
+		if f.Prefix == "" {
+			continue
+		}
+		if t, perr := time.ParseInLocation("2006_01_02_15_04_05", f.Prefix, c.Zone); perr == nil {
+			f.Time = t
+		}
 	}
 	sort.Strings(c.Prefixes)
 	sort.Slice(c.Files, func(i, j int) bool {
@@ -155,7 +171,7 @@ func Open(dir string) (*Collection, error) {
 		c.byKind[f.Kind] = append(c.byKind[f.Kind], f)
 	}
 	if len(c.Prefixes) > 0 {
-		if t, perr := time.ParseInLocation("2006_01_02_15_04_05", c.Prefixes[0], time.Local); perr == nil {
+		if t, perr := time.ParseInLocation("2006_01_02_15_04_05", c.Prefixes[0], c.Zone); perr == nil {
 			c.Day = t
 		}
 	}
@@ -240,4 +256,68 @@ func (c *Collection) Interval() float64 {
 		}
 	}
 	return 1
+}
+
+// HostZone is the captured host's UTC offset. A pt-stalk TS marker carries
+// the same instant twice -- "TS 1686296794.805 2023-06-09 07:46:34", the
+// epoch and the host's wall clock -- so their difference is the host's
+// offset, rounded to the quarter hour every real zone keeps to. Without a
+// marker the offset is unknown and the local zone is the fallback.
+func HostZone(files []*File) *time.Location {
+	for _, f := range files {
+		if f.Prefix == "" || f.path == "" {
+			continue
+		}
+		if off, ok := tsOffset(f.path); ok {
+			if off == 0 {
+				return time.UTC
+			}
+			return time.FixedZone(zoneName(off), off)
+		}
+	}
+	return time.Local
+}
+
+// tsOffset reads the first TS marker near the top of a file.
+func tsOffset(path string) (int, bool) {
+	fh, err := os.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer fh.Close()
+	sc := bufio.NewScanner(fh)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for n := 0; n < 5 && sc.Scan(); n++ {
+		line := sc.Text()
+		at, ok := parse.IsTSLine(line)
+		if !ok {
+			continue
+		}
+		wall, ok := parse.TSWall(line)
+		if !ok {
+			return 0, false
+		}
+		off := int(math.Round(wall.Sub(at).Seconds()/900)) * 900
+		if off > 14*3600 || off < -12*3600 {
+			return 0, false
+		}
+		return off, true
+	}
+	return 0, false
+}
+
+func zoneName(off int) string {
+	sign := '+'
+	if off < 0 {
+		sign, off = '-', -off
+	}
+	return fmt.Sprintf("UTC%c%02d:%02d", sign, off/3600, off%3600/60)
+}
+
+// HostLoc is the zone to read the captured host's wall-clock text in.
+func (c *Collection) HostLoc() *time.Location {
+	if c == nil || c.Zone == nil {
+		return time.Local
+	}
+	return c.Zone
 }

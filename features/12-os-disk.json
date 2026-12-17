@@ -350,6 +350,7 @@
         {
           "kind": "vm",
           "metric": "node_disk_io_time_seconds_total",
+          "rate_max": 1,
           "labels": {
             "device": "nvme\\d+n\\d+|sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|dasd[a-z]+|mmcblk\\d+"
           },
@@ -488,6 +489,7 @@
         {
           "kind": "vm",
           "metric": "node_disk_io_time_seconds_total",
+          "rate_max": 1,
           "instance_label": "device",
           "rate": true,
           "scale": 100
@@ -750,6 +752,7 @@
         {
           "kind": "vm",
           "metric": "node_disk_io_time_seconds_total",
+          "rate_max": 1,
           "instance_label": "device",
           "scale": 1000
         }

@@ -314,9 +314,9 @@
     {
       "name": "wsrep.membership_changes",
       "title": "Galera Membership Changes",
-      "doc": "Membership views during the capture: how many times wsrep_cluster_conf_id changed. Read from the status variable itself, so it works without an error log. Absolute on purpose: the healthy count during a capture is zero on any cluster. Each view change stops writes for the reconfiguration; several in minutes is a flapping node or network.",
+      "doc": "Membership views during the capture: the most times wsrep_cluster_conf_id changed within any ten minutes. Read from the status variable itself, so it works without an error log. Counted over the densest ten minutes rather than the whole capture, so a long dump that holds a few planned restarts is not read as a node flapping: seven changes in a minute and seven across a day and a half are different things. Absolute on purpose: the healthy count is zero on any cluster. Each view change stops writes for the reconfiguration; several in minutes is a flapping node or network.",
       "tags": ["galera", "pxc", "availability"],
-      "metric": "{galera.ws.view_changes}",
+      "metric": "{galera.ws.view_change_burst}",
       "unit": "view_changes",
       "applies_when": "{mysql.var.wsrep_provider_loaded}",
       "groups": [

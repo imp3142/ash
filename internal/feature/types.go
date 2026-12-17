@@ -223,7 +223,14 @@ type Source struct {
 	InstanceLabel string            `json:"instance_label,omitempty"`
 	ValueLabel    string            `json:"value_label,omitempty"`
 	Rate          bool              `json:"rate,omitempty"`
-	Per           *Source           `json:"per,omitempty"`
+	// RateMax is the most the counter can gain per second, in its own unit
+	// before Scale: 1 for a counter of seconds spent (a device cannot be busy
+	// for more than a second per second). Some counters are kept lazily --
+	// device-mapper's io time stands still and then gains many seconds at
+	// once -- and a gain the interval cannot hold is spread back over the
+	// stretch in which the counter stood still, which is when it accrued.
+	RateMax float64 `json:"rate_max,omitempty"`
+	Per     *Source `json:"per,omitempty"`
 
 	// post-processing
 	Scale     float64  `json:"scale,omitempty"`

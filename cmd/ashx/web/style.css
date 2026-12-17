@@ -70,6 +70,8 @@ label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 14p
 
 .note { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 12px 0; background: var(--surface-2); }
 .note.err { border-color: var(--critical); }
+.note.ok { border-color: var(--good); }
+.note.warn { border-color: var(--warning); }
 .note ul { margin: 4px 0; padding-left: 20px; }
 .empty { color: var(--text-2); padding: 40px 0; max-width: 760px; }
 .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--series); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }

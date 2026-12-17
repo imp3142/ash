@@ -93,6 +93,11 @@ A.slope   (least-squares first derivative, per second)
 A.d_max A.d_min   (largest single-sample jump up / down)
 A.nonzero_ratio  A.zero_ratio  A.span_s  A.integral
 A.pNN     (any percentile: p50, p95, p99, p99.9)
+A.shards  (contiguous stretches: a gap over 5 sampling steps and 10 s splits)
+A.coverage    (share of the wall-clock span actually sampled)
+A.shard_hit   (share of shards where the series is non-zero at least once)
+A.shard_cv    (CV of the shards' means: how much the level moves between them)
+A.longest_run (longest non-zero stretch in seconds, never across a gap)
 A.diff  A.per_s   (series-valued: per-sample derivative)
 ```
 
@@ -220,7 +225,9 @@ means.
 Functions: every accessor as a reducer (`avg`, `min`, `max`, `sum`, `first`,
 `last`, `count`, `median`, `stddev`, `variance`, `range`, `cv`, `delta`,
 `rate`, `slope`, `d_max`, `d_min`, `nonzero_ratio`, `zero_ratio`, `span_s`,
-`integral`), plus `p(series, q)`, `diff(series)`, `corr(a, b)`, `cov(a, b)`,
+`integral`), plus `p(series, q)`, `diff(series)`, `within(series, seconds)`
+(the most the series adds up to in any stretch of that length: an event count
+that reads the same whether the capture is a minute or a day), `corr(a, b)`, `cov(a, b)`,
 `abs`, `sqrt`, `ln`, `log10`, `pow`, `round`, `floor`, `ceil`, `sign`,
 `clamp(x, lo, hi)`, `div(a, b [, fallback])`, `if(cond, a, b)`,
 `coalesce(...)`, `nz(x)`, `defined(x)`. `min`/`max`/`sum`/`avg` also take
@@ -242,6 +249,20 @@ coarse step. A 1 s series against a 5 s one gives the 5 s timeline, and nothing
 is invented between samples or across a gap. Series without timestamps pair by
 position, and so do series whose snapshots share one, such as the two
 `innodbstatus` captures of a pt-stalk iteration.
+
+#### Short and sharded captures
+
+A capture of a few samples, or one made of several short stretches, defeats
+the algorithms that need a dozen points and reads its gaps as steps. Two
+patterns still decide there (`88-short-window.json`):
+
+* **A condition series** -- `{x} > threshold` declared as a `timeseries`
+  expr -- is 0/1 per sample, and the shard accessors come free on it:
+  `.longest_run` says sustained or blip, `.shard_hit` says chronic or
+  episodic, `.nonzero_ratio` says how much of the time.
+* **A census** pools thread-samples over snapshots (`sum(class) /
+  sum(active)`): one processlist of fifty busy threads is fifty
+  observations, so the profile does not need a series at all.
 
 ### `sessions` — who is doing what
 `key` (one of the measures in `internal/sessions`, `sessions.Keys`), `file`

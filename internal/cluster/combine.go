@@ -18,7 +18,8 @@ import (
 // other kinds -- one attachment of each kind, each classifier whole from one
 // supplier. Two attachments of the same kind (two nodes, before and
 // during) measured the same things; they are never mixed, so node 1's CPU
-// is not combined with node 2's storage. An error log can complete a
+// is not combined with node 2's storage. Nor are two attachments that name
+// different hosts, whatever their kinds. An error log can complete a
 // pt-stalk capture with the crash it logged, and a pmm-dump can complete an
 // error log with the saturation it measured.
 //
@@ -28,9 +29,31 @@ import (
 
 // Attachment is one analysed attachment of a ticket.
 type Attachment struct {
-	Name   string
-	Kind   string // pt-stalk, pmm-dump, error-log
+	Name string
+	Kind string // pt-stalk, pmm-dump, error-log
+	// Host is the server the attachment is about, when it says so; empty
+	// when it does not (an error log, a renamed file). Two attachments that
+	// name different hosts are never read together: a ticket about a cluster
+	// brings a capture from one node and a dump of all of them, and node 1's
+	// swap must not be completed with node 4's disks.
+	Host   string
 	Vector Vector
+}
+
+// SameHost reports whether two host names may be the same server. Unknown
+// names may: only two names that are both known and differ are told apart.
+// A fully qualified name and its short form are one host, and so is a name
+// carrying a suffix after a separator, as a PMM node or service name does
+// ("db1" and "db1-mysql").
+func SameHost(a, b string) bool {
+	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))
+	if a == "" || b == "" || a == b {
+		return true
+	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	return strings.HasPrefix(b, a) && strings.ContainsRune(".-_", rune(b[len(a)]))
 }
 
 // Combination is one way of reading a ticket: a base attachment, completed
@@ -117,7 +140,7 @@ func combinationsFrom(atts []Attachment, base int) []*Combination {
 	byKind := map[string][]int{}
 	var kinds []string
 	for j, a := range atts {
-		if a.Kind == atts[base].Kind {
+		if a.Kind == atts[base].Kind || !SameHost(a.Host, atts[base].Host) {
 			continue
 		}
 		if _, ok := byKind[a.Kind]; !ok {

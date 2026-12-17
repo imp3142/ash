@@ -243,6 +243,14 @@
       "doc": "Membership views during the capture: the number of times wsrep_cluster_conf_id changed. Counted as changes rather than as a difference, because a node that leaves the primary component reports -1 and a re-bootstrap restarts the id.",
       "tags": ["mysql", "derived", "galera", "pxc", "availability"],
       "source": { "kind": "expr", "expr": "sum(diff({mysql.status.wsrep_cluster_conf_id}) != 0)" }
+    },
+    {
+      "name": "galera.ws.view_change_burst",
+      "type": "numeric",
+      "unit": "view_changes",
+      "doc": "The most membership views within any ten minutes of the capture. The count over the whole capture grows with its length -- a dump of a day and a half collects every restart in it -- while this reads the same on a one-minute capture and a long dump: one is a node leaving or joining, two a restart, more a node or a network that cannot stay in.",
+      "tags": ["mysql", "derived", "galera", "pxc", "availability"],
+      "source": { "kind": "expr", "expr": "within(diff({mysql.status.wsrep_cluster_conf_id}) != 0, 600)" }
     }
   ]
 }

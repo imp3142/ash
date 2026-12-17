@@ -25,6 +25,9 @@ var Accessors = []string{
 	"span_s", "integral", "p50", "p90", "p95", "p99",
 	// restarts of a counter inside the capture
 	"resets",
+	// sharded captures: pt-stalk iterations separated by --sleep, several
+	// short collections of one ticket (see Shards)
+	"shards", "coverage", "shard_hit", "shard_cv", "longest_run",
 	// series-valued accessors
 	"diff", "per_s",
 }
@@ -54,9 +57,13 @@ func AccessorUnit(unit, acc string) string {
 			return "per_s"
 		}
 		return unit + "/s"
-	case "span_s":
+	case "span_s", "longest_run":
 		return "s"
-	case "cv", "nonzero_ratio", "zero_ratio":
+	case "shards":
+		return "shards"
+	case "coverage", "shard_hit":
+		return "ratio"
+	case "cv", "nonzero_ratio", "zero_ratio", "shard_cv":
 		return "ratio"
 	case "integral":
 		if unit == "" {
@@ -138,6 +145,16 @@ func Apply(pts []feature.Point, acc string, interval float64) (float64, error) {
 		return float64(n) / float64(len(vals)), nil
 	case "span_s":
 		return Span(pts, interval), nil
+	case "shards":
+		return float64(len(Shards(pts, interval))), nil
+	case "coverage":
+		return Coverage(pts, interval), nil
+	case "shard_hit":
+		return ShardHit(pts, interval), nil
+	case "shard_cv":
+		return ShardCV(pts, interval), nil
+	case "longest_run":
+		return LongestRun(pts, interval), nil
 	case "integral":
 		step := interval
 		if step <= 0 {
@@ -364,6 +381,162 @@ func Diff(pts []feature.Point, interval float64) []feature.Point {
 		out = append(out, feature.Point{I: pts[i].I, T: pts[i].T, V: (pts[i].V - pts[i-1].V) / dt})
 	}
 	return out
+}
+
+// Shards splits a series into its contiguous stretches. A capture is often
+// several short ones: pt-stalk iterations separated by --sleep, or a ticket's
+// collections taken minutes apart. A gap longer than five sampling steps
+// (and at least ten seconds) starts a new shard, so a command that ran late
+// on a loaded server does not split a capture, and the next iteration of a
+// pt-stalk run with no sleep does not either. A series without timestamps is
+// one shard: there is nothing to measure a gap with.
+func Shards(pts []feature.Point, interval float64) [][]feature.Point {
+	if len(pts) == 0 {
+		return nil
+	}
+	// Snapshots may share a timestamp -- some pt-stalk versions stamp every
+	// processlist snapshot of an iteration with the iteration's TS -- so
+	// only an undated or backwards series is taken as one shard.
+	for i, p := range pts {
+		if p.T.IsZero() || (i > 0 && p.T.Before(pts[i-1].T)) {
+			return [][]feature.Point{pts}
+		}
+	}
+	step := Step(pts)
+	if step <= 0 {
+		step = interval
+	}
+	if step <= 0 {
+		step = 1
+	}
+	gap := math.Max(5*step, 10)
+	var out [][]feature.Point
+	start := 0
+	for i := 1; i < len(pts); i++ {
+		if pts[i].T.Sub(pts[i-1].T).Seconds() > gap {
+			out = append(out, pts[start:i])
+			start = i
+		}
+	}
+	return append(out, pts[start:])
+}
+
+// shardStep is the sampling step used to give each sample a width.
+func shardStep(pts []feature.Point, interval float64) float64 {
+	if s := Step(pts); s > 0 {
+		return s
+	}
+	if interval > 0 {
+		return interval
+	}
+	return 1
+}
+
+// Coverage is the share of the capture's wall-clock span that was sampled:
+// 1 for one continuous stretch, small for a few short shards spread over an
+// hour. Each sample stands for one step of time.
+func Coverage(pts []feature.Point, interval float64) float64 {
+	if len(pts) < 2 {
+		return 1
+	}
+	step := shardStep(pts, interval)
+	sampled := 0.0
+	for _, s := range Shards(pts, interval) {
+		sampled += Span(s, interval) + step
+	}
+	total := Span(pts, interval) + step
+	if total <= 0 {
+		return 1
+	}
+	return math.Min(1, sampled/total)
+}
+
+// ShardHit is the share of shards in which the series is non-zero at least
+// once. Over a condition -- {threads} > {cores} -- it separates a problem
+// seen in every shard from an episode caught in one.
+func ShardHit(pts []feature.Point, interval float64) float64 {
+	shards := Shards(pts, interval)
+	if len(shards) == 0 {
+		return 0
+	}
+	hit := 0
+	for _, s := range shards {
+		for _, p := range s {
+			if p.V != 0 && !math.IsNaN(p.V) {
+				hit++
+				break
+			}
+		}
+	}
+	return float64(hit) / float64(len(shards))
+}
+
+// ShardCV is the coefficient of variation of the shards' means: how much the
+// level moves between shards, with what happens inside each averaged away.
+// One shard gives 0.
+func ShardCV(pts []feature.Point, interval float64) float64 {
+	shards := Shards(pts, interval)
+	if len(shards) < 2 {
+		return 0
+	}
+	means := make([]float64, len(shards))
+	for i, s := range shards {
+		means[i] = mean(pointVals(s))
+	}
+	m := mean(means)
+	if m == 0 {
+		return 0
+	}
+	return math.Sqrt(variance(means)) / math.Abs(m)
+}
+
+// LongestRun is the longest stretch, in seconds, over which the series stays
+// non-zero without leaving its shard. Over a condition it tells a sustained
+// state from blips, and needs only a few samples to do it: ten seconds of
+// pile-up in a thirty-second capture is already sustained.
+func LongestRun(pts []feature.Point, interval float64) float64 {
+	step := shardStep(pts, interval)
+	best := 0.0
+	for _, s := range Shards(pts, interval) {
+		run := -1
+		for i, p := range s {
+			on := p.V != 0 && !math.IsNaN(p.V)
+			if on && run < 0 {
+				run = i
+			}
+			if !on || i == len(s)-1 {
+				end := i - 1
+				if on {
+					end = i
+				}
+				if run >= 0 {
+					best = math.Max(best, Span(s[run:end+1], interval)+step)
+				}
+				run = -1
+			}
+		}
+	}
+	return best
+}
+
+// Within is the largest sum of a series over any stretch of at most the
+// given number of seconds, by the samples' own times.
+func Within(pts []feature.Point, length, interval float64) float64 {
+	if len(pts) == 0 {
+		return 0
+	}
+	xs := seconds(pts, interval)
+	best, sum := math.Inf(-1), 0.0
+	lo := 0
+	for hi := range pts {
+		sum += pts[hi].V
+		for xs[hi]-xs[lo] >= length {
+			sum -= pts[lo].V
+			lo++
+		}
+		best = math.Max(best, sum)
+	}
+	return best
 }
 
 // Ramp is the standard fuzzy shoulder: membership 0 at a, 1 at b, linear in

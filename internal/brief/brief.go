@@ -52,11 +52,59 @@ type Brief struct {
 	Cutoff   float64 `json:"cutoff"`
 	// Captures names the new problem's captures when there are several.
 	Captures []string `json:"captures,omitempty"`
+	// Asked is what ASH has on the customer's own subject: the shapes and
+	// readings whose descriptions share the customer's words.
+	Asked *Asked `json:"asked,omitempty"`
 	// TicketTool is the tool the model reads tickets with, as it is named to
 	// the model, and AllowedTickets are the only tickets it may read: this
 	// one and the selected precedents.
 	TicketTool     string   `json:"ticket_tool,omitempty"`
 	AllowedTickets []string `json:"allowed_tickets,omitempty"`
+}
+
+// Asked puts the question before the ranking. The shapes ASH matched are
+// ordered by how strongly they hold, which is not the order of what the
+// customer wants to know; these are the ones about the customer's subject,
+// matched or not -- "evaluated, and it does not hold" answers a question as
+// much as a match does.
+type Asked struct {
+	Shapes   []AskedShape   `json:"shapes,omitempty"`
+	Readings []AskedReading `json:"readings,omitempty"`
+}
+
+// AskedShape is a cluster about the customer's subject.
+type AskedShape struct {
+	Cluster   string  `json:"cluster"`
+	Title     string  `json:"title"`
+	Degree    float64 `json:"degree"`
+	Evaluated bool    `json:"evaluated"`
+	// Terms are the customer's words the cluster's description shares.
+	Terms []string `json:"terms,omitempty"`
+}
+
+// AskedReading is a classifier about the customer's subject, with what each
+// attachment says on it.
+type AskedReading struct {
+	Classifier string    `json:"classifier"`
+	Title      string    `json:"title"`
+	Unit       string    `json:"unit,omitempty"`
+	Terms      []string  `json:"terms,omitempty"`
+	Readings   []Reading `json:"readings"`
+}
+
+// Reading is one attachment's verdict.
+type Reading struct {
+	Attachment string `json:"attachment,omitempty"`
+	Verdict    string `json:"verdict"`
+}
+
+// Presence is how strongly one attachment, read on its own, shows a cluster.
+type Presence struct {
+	Attachment string  `json:"attachment"`
+	Degree     float64 `json:"degree"`
+	// Evaluated is false when the attachment holds none of the cluster's
+	// members: silence, not absence.
+	Evaluated bool `json:"evaluated"`
 }
 
 // Fact is one plain statement about the instance.
@@ -78,6 +126,10 @@ type Finding struct {
 	Missing []string `json:"missing,omitempty"`
 	// From is the capture this membership came from, when there are several.
 	From string `json:"from,omitempty"`
+	// Seen is each attachment's own reading of the cluster, when there are
+	// several: on a ticket about several hosts, which have it and which do
+	// not is often the finding.
+	Seen []Presence `json:"seen,omitempty"`
 	// Why is the data behind the membership, member by member: the value
 	// each classifier judged and when its condition held.
 	Why []string `json:"why,omitempty"`
@@ -133,6 +185,10 @@ type Input struct {
 	// their names, and which one each cluster membership came from.
 	Captures    []string
 	ClusterFrom map[string]string
+	// Seen is each attachment's own degree per cluster, and Asked what bears
+	// on the customer's subject; both optional.
+	Seen  map[string][]Presence
+	Asked *Asked
 	// TicketTool is the ticket-reading tool as the model will see it; empty
 	// when the model has none.
 	TicketTool string
@@ -152,6 +208,7 @@ func Build(in Input) *Brief {
 		Actions:    action.Fired(in.Actions),
 		Captures:   in.Captures,
 		TicketTool: in.TicketTool,
+		Asked:      in.Asked,
 	}
 	if in.Selection != nil {
 		b.Decision = in.Selection.Decision
@@ -171,6 +228,7 @@ func Build(in Input) *Brief {
 	for _, m := range in.Memberships {
 		f := finding(m, in.Clusters)
 		f.From = in.ClusterFrom[m.Cluster]
+		f.Seen = in.Seen[m.Cluster]
 		if in.Explain != nil && m.Degree >= b.Cutoff {
 			if x := in.Explain(m.Cluster); x != nil {
 				f.Why = whyLines(x)

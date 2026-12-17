@@ -570,7 +570,8 @@ func (r *Resolver) call(name string, args []Val) (Val, error) {
 	switch name {
 	case "avg", "mean", "min", "max", "sum", "first", "last", "count", "median",
 		"stddev", "variance", "range", "cv", "delta", "rate", "slope", "d_max",
-		"d_min", "nonzero_ratio", "zero_ratio", "span_s", "integral":
+		"d_min", "nonzero_ratio", "zero_ratio", "span_s", "integral",
+		"shards", "coverage", "shard_hit", "shard_cv", "longest_run":
 		if len(args) == 1 {
 			if !args[0].IsSeries {
 				return args[0], nil // reducing a scalar is the scalar
@@ -635,6 +636,23 @@ func (r *Resolver) call(name string, args []Val) (Val, error) {
 			return Val{Missing: true, Note: "series too short to differentiate"}, nil
 		}
 		return series(d), nil
+	case "within":
+		// The most a series adds up to in any stretch of the given length:
+		// within(events, 600) is "the most events in any ten minutes". A
+		// count over the whole capture grows with the capture, so seven
+		// events in a minute and seven in a day and a half read alike; the
+		// densest stretch reads the same at any length.
+		if err := need(2); err != nil {
+			return Val{}, err
+		}
+		if !args[0].IsSeries {
+			return args[0], nil
+		}
+		w, err := args[1].scalarOr(r.Interval, "avg")
+		if err != nil || w <= 0 {
+			return Val{Missing: true, Note: "within() needs a positive length in seconds"}, nil
+		}
+		return scalar(Within(args[0].Points, w, r.Interval)), nil
 	case "corr":
 		if err := need(2); err != nil {
 			return Val{}, err

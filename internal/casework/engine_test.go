@@ -302,3 +302,102 @@ func TestComposeSystem(t *testing.T) {
 		}
 	}
 }
+
+// seedModel concludes at once, finds each seeded check inconclusive, and
+// records the reporter's prompt.
+type seedModel struct {
+	role   string
+	mu     *sync.Mutex
+	report *string
+}
+
+func (f *seedModel) Name() string  { return "fake" }
+func (f *seedModel) Model() string { return "fake-1" }
+func (f *seedModel) Chat(ctx context.Context, req llm.Request) (*llm.Response, error) {
+	switch f.role {
+	case "planner":
+		call(ctx, req, "case__conclude", `{"reason":"the seeded checks are enough"}`)
+	case "worker":
+		var h int64
+		fmt.Sscanf(req.Prompt[strings.LastIndex(req.Prompt, "finding on H"):], "finding on H%d", &h)
+		if _, err := call(ctx, req, "case__record_finding", fmt.Sprintf(`{"hypothesis_id":%d,"verdict":"inconclusive","summary":"12 samples"}`, h)); err != nil {
+			return nil, err
+		}
+	case "reporter":
+		f.mu.Lock()
+		*f.report = req.Prompt
+		f.mu.Unlock()
+		return &llm.Response{Text: "The data so far does not establish the cause.", Model: "fake-1"}, nil
+	}
+	return &llm.Response{Text: "ok"}, nil
+}
+
+type seedBackend struct {
+	mu     sync.Mutex
+	report string
+}
+
+func (b *seedBackend) Prepare(context.Context, *Case, func(string)) (*Prepared, error) {
+	return &Prepared{
+		Brief: "# Brief", ReplySystem: "Write a reply.", Decision: "declined", Declined: true,
+		Reasons: []string{"no stored ticket reaches 50% relevance"},
+		Leads: []Lead{
+			{Cluster: "cluster.deadlocks", Title: "Deadlocks", Degree: 1},
+			{Cluster: "cluster.thp", Title: "THP on", Degree: 1, Context: true},
+			{Cluster: "cluster.storage_slow", Title: "Storage slower than its load", Degree: 0.8, Basis: []string{"classifier.io_await 90%"}},
+			{Cluster: "cluster.healthy", Title: "Nothing wrong", Degree: 0.7},
+			{Cluster: "cluster.numa", Title: "NUMA imbalance", Degree: 0.4},
+			// Weak, but about what the customer wrote: checked all the same.
+			{Cluster: "cluster.swap", Title: "Database is swapping", Degree: 0.4, Asked: []string{"swap"}},
+		},
+	}, nil
+}
+
+func (b *seedBackend) Client(role string) (llm.Client, error) {
+	return &seedModel{role: role, mu: &b.mu, report: &b.report}, nil
+}
+
+func TestWorkedWithoutPrecedent(t *testing.T) {
+	for _, require := range []bool{false, true} {
+		st, _ := Open(filepath.Join(t.TempDir(), "cases.db"))
+		be := &seedBackend{}
+		e := NewEngine(st, be, guard.NewGate(time.Second), NewBus(), func() Settings {
+			return Settings{Agents: config.Agents{RequirePrecedent: require}}
+		})
+		c := &Case{Dir: "/x"}
+		st.CreateCase(c)
+		if err := e.Investigate(c.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		if require {
+			waitFor(t, "the decline", func() bool { got, _ := st.Case(c.ID); return got.Status == StatusDeclined })
+			time.Sleep(100 * time.Millisecond)
+			if hyps, _ := st.Nodes(c.ID, KindHypothesis); len(hyps) != 0 {
+				t.Fatalf("a declined case was seeded: %+v", hyps)
+			}
+			e.Stop(c.ID)
+			st.Close()
+			continue
+		}
+		waitFor(t, "the draft", func() bool { got, _ := st.Case(c.ID); return got.Status == StatusDrafted })
+		hyps, _ := st.Nodes(c.ID, KindHypothesis)
+		var titles []string
+		for _, h := range hyps {
+			titles = append(titles, h.Title+"="+h.Status)
+		}
+		if strings.Join(titles, ",") != "Deadlocks=inconclusive,Storage slower than its load=inconclusive,Database is swapping=inconclusive" {
+			t.Fatalf("seeded %v", titles)
+		}
+		got, _ := st.Case(c.ID)
+		if got.DraftMeta == nil || got.DraftMeta.Basis != "no_diagnosis" {
+			t.Fatalf("draft meta %+v", got.DraftMeta)
+		}
+		be.mu.Lock()
+		if !strings.Contains(be.report, "confirmed no hypothesis") {
+			t.Errorf("the reporter was not told nothing was confirmed:\n%s", be.report)
+		}
+		be.mu.Unlock()
+		e.Stop(c.ID)
+		st.Close()
+	}
+}

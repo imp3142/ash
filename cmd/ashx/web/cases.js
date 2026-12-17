@@ -236,7 +236,7 @@ function viewCase(id) {
     el('div', { class: 'row' }, caseButtons(c))));
   if (c.error) root.append(el('div', { class: 'note err' }, c.error));
   if (c.status === 'declined') {
-    root.append(el('div', { class: 'note' }, el('strong', {}, 'Stage #4 declined: '), 'there is nothing in the history to reason from. ',
+    root.append(el('div', { class: 'note' }, el('strong', {}, 'Not investigated: '), 'ASH found nothing to reason from (no matched shape, or the settings require a precedent ticket). ',
       (c.reasons || []).length ? el('ul', {}, c.reasons.map((x) => el('li', {}, x))) : '',
       el('p', {}, 'That is a safe answer: this case may need Organic Intelligence. You can still talk to it, or investigate anyway — the draft will rest only on what the agents measure.')));
   }
@@ -431,6 +431,8 @@ function tabDraft(c, nodes) {
   const m = c.draft_meta || {};
   box.append(el('div', { class: 'note' }, '✉ A draft for you to review. ASH posts nothing to the ticket. ',
     el('span', { class: 'dim' }, [m.model, m.revisions ? m.revisions + ' revision(s) by ASH\'s check' : '', m.tokens ? m.tokens.toLocaleString() + ' tokens' : ''].filter(Boolean).join(' · '))));
+  if (m.basis === 'diagnosis') box.append(el('div', { class: 'note ok' }, el('strong', {}, 'Rests on confirmed findings: '), (m.confirmed || []).join('; ')));
+  if (m.basis === 'no_diagnosis') box.append(el('div', { class: 'note warn' }, el('strong', {}, 'No cause established. '), 'No hypothesis was confirmed against the data, so the draft names no cause and asks for what would decide it.'));
   if ((m.unresolved || []).length) box.append(el('div', { class: 'note err' }, 'The draft names rules without a basis in the brief or a tool result: ', m.unresolved.join(', ')));
   if (m.truncated) box.append(el('div', { class: 'note err' }, 'The reporter ran out of steps; the draft may be incomplete.'));
   box.append(el('div', { class: 'card draft' }, markdown(c.draft)));

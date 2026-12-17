@@ -135,10 +135,15 @@ func (r *run) main() {
 	if prep.TicketText != "" {
 		c.TicketText = prep.TicketText
 	}
+	gated := prep.Declined && (r.settings.Agents.RequirePrecedent || len(prep.Leads) == 0)
 	switch {
-	case prep.Declined && !c.Anyway:
+	case gated && !c.Anyway:
 		c.Status = StatusDeclined
-		r.say("system", "declined", "stage #4 found nothing to reason from: "+strings.Join(prep.Reasons, "; "))
+		why := strings.Join(prep.Reasons, "; ")
+		if len(prep.Leads) == 0 {
+			why = "nothing in the data matched a known problem shape" + map[bool]string{true: "; " + why, false: ""}[why != ""]
+		}
+		r.say("system", "declined", "ASH has nothing to reason from: "+why)
 	case prior == StatusDrafted:
 		c.Status = StatusDrafted
 	default:
@@ -147,6 +152,9 @@ func (r *run) main() {
 	c.Error = ""
 	r.e.saveCase(c)
 	r.ensureGoal(c)
+	if prep.Declined && !gated {
+		r.say("system", "status", fmt.Sprintf("no stored ticket resembles this one; the case is worked from its own data (%d shape(s) matched)", len(prep.Leads)))
+	}
 	close(r.ready)
 
 	workers, _, _, _ := r.agents()
@@ -255,7 +263,84 @@ func (r *run) startInvestigating() {
 			r.enqueue(n.ID)
 		}
 	}
+	r.seed()
 	r.poke()
+}
+
+// seed turns the strongest shapes ASH matched into hypotheses, each with a
+// check against the raw data, when the case has no hypotheses yet. A match
+// is where to look, not what was found: with a short capture, a shape can
+// hold for a few samples by chance, and only a worker reading the series
+// can tell.
+func (r *run) seed() {
+	if r.prep == nil {
+		return
+	}
+	max := r.settings.Agents.SeedHypotheses
+	if max == 0 {
+		max = defaultSeeds
+	}
+	if max < 0 {
+		return
+	}
+	if hyps, _ := r.e.Store.Nodes(r.id, KindHypothesis); len(hyps) > 0 {
+		return
+	}
+	n := 0
+	for _, l := range r.prep.Leads {
+		if n >= max {
+			break
+		}
+		// A shape about what the customer raised is worth a check at any
+		// strength that cleared the cut-off; another has to be strong.
+		weak := l.Degree < minSeedDegree && len(l.Asked) == 0
+		if l.Context || weak || strings.HasSuffix(l.Cluster, ".healthy") {
+			continue
+		}
+		h := &Node{Case: r.id, Kind: KindHypothesis, Title: l.Title, Body: leadRationale(l), Status: "open",
+			Parent: r.e.goalID(r.id), Author: "ash", Data: mustJSON(l)}
+		if err := r.e.addNode(h); err != nil {
+			continue
+		}
+		if _, err := r.assign("Check against the raw data: "+l.Title, verifyInstructions(l, h.ID), h.ID, 0, "ash"); err != nil {
+			r.say("system", "status", "could not queue the check of H"+fmt.Sprint(h.ID)+": "+err.Error())
+			break
+		}
+		n++
+	}
+	if n > 0 {
+		r.say("system", "status", fmt.Sprintf("seeded %d hypothesis(es) from the shapes ASH matched; a worker checks each against the raw data", n))
+	}
+}
+
+func leadRationale(l Lead) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "ASH matched %s at %.0f%% on this case's data.", l.Cluster, l.Degree*100)
+	if l.Doc != "" {
+		b.WriteString(" " + oneLine(clipText(l.Doc, 400)))
+	}
+	if len(l.Basis) > 0 {
+		b.WriteString("\nHeld: " + strings.Join(l.Basis, "; ") + ".")
+	}
+	if len(l.Where) > 0 {
+		b.WriteString("\nBy attachment: " + strings.Join(l.Where, "; ") + ".")
+	}
+	if len(l.Asked) > 0 {
+		b.WriteString("\nAbout what the customer raised (shares: " + strings.Join(l.Asked, ", ") + ").")
+	}
+	b.WriteString("\nA match is where to look, not a finding: confirm it in the raw series and tie it to the customer's complaint.")
+	return b.String()
+}
+
+func verifyInstructions(l Lead, hyp int64) string {
+	return fmt.Sprintf(`ASH's stage #3 matched %[1]s ("%[2]s") at %.0[3]f%%. Decide whether it really holds in this case's data, and whether it bears on what the customer reports.
+
+1. ash__explain_cluster %[1]s: which members held, how strongly, from which attachment, and in which stretches of the capture.
+2. For the member that set the score, read its series with ash__analyse_series (level, step change, outliers, time above threshold). Note how many samples and what time span it rests on.
+3. Relate it to the symptom in the ticket (Threads_running, latency, the error reported) with ash__correlate: does it move first, together, or after? A consequence is not a cause.
+4. Record each observation with case__record_fact, with the figures.
+5. Record case__record_finding on H%[4]d: confirmed (clear in the data and linked to the complaint), refuted (it does not hold, or only as a side effect of something else), or inconclusive (too few samples, or the deciding data is not attached -- then case__propose_data_request for it).`,
+		l.Cluster, l.Title, l.Degree*100, hyp)
 }
 
 func (r *run) enqueue(id int64) {
@@ -636,7 +721,8 @@ func (r *run) report(instructions string) {
 		r.setStatus(StatusFailed, "reporter: "+err.Error())
 		return
 	}
-	prompt := r.prep.Brief + "\n\n---\n\n" + r.state()
+	basis, confirmed := r.basis()
+	prompt := r.prep.Brief + "\n\n---\n\n" + r.state() + "\n\n---\n\n" + basisSection(basis, confirmed)
 	if cs, err := r.e.Store.Case(r.id); err == nil && cs.Draft != "" && instructions != "" {
 		prompt += "\n\n---\n\n# The current draft\n\n" + cs.Draft
 	}
@@ -677,7 +763,8 @@ func (r *run) report(instructions string) {
 	}
 	cs.Draft = strings.TrimSpace(resp.Text)
 	cs.DraftMeta = &DraftMeta{Provider: resp.Provider, Model: resp.Model, Revisions: d.Revisions, Unresolved: d.Unresolved,
-		Tokens: resp.Usage.InputTokens + resp.Usage.OutputTokens, At: time.Now().UTC(), Truncated: resp.Truncated}
+		Tokens: resp.Usage.InputTokens + resp.Usage.OutputTokens, At: time.Now().UTC(), Truncated: resp.Truncated,
+		Basis: basis, Confirmed: confirmed}
 	cs.Status, cs.Error = StatusDrafted, ""
 	r.e.saveCase(cs)
 	title := "Draft reply"
@@ -687,4 +774,30 @@ func (r *run) report(instructions string) {
 	r.e.addNode(&Node{Case: r.id, Kind: KindDraft, Title: title, Body: cs.Draft, Status: "draft", Author: "reporter",
 		Parent: r.e.goalID(r.id), Data: mustJSON(cs.DraftMeta)})
 	r.say("reporter", "drafted", "the draft is ready for review")
+}
+
+// basis says what a draft may rest on: the hypotheses the investigation
+// confirmed. With none, the reply names no cause.
+func (r *run) basis() (string, []string) {
+	hyps, _ := r.e.Store.Nodes(r.id, KindHypothesis)
+	var confirmed []string
+	for _, h := range hyps {
+		if h.Status == "confirmed" {
+			confirmed = append(confirmed, fmt.Sprintf("H%d %s", h.ID, h.Title))
+		}
+	}
+	if len(confirmed) == 0 {
+		return "no_diagnosis", nil
+	}
+	return "diagnosis", confirmed
+}
+
+func basisSection(basis string, confirmed []string) string {
+	if basis == "diagnosis" {
+		return "# What this reply may rest on\n\nThe investigation confirmed:\n- " + strings.Join(confirmed, "\n- ") +
+			"\n\nBase the diagnosis on these and the facts behind them. Hypotheses not listed here are not causes: say a refuted one was ruled out and an open or inconclusive one is unsettled.\n"
+	}
+	return "# What this reply may rest on\n\nThe investigation confirmed no hypothesis. Do not name a cause, however likely one looks. " +
+		"Open by saying the data so far does not establish the cause; then say what the data does show (facts), what was ruled out, " +
+		"the obvious actions, and -- as the main part -- exactly what to collect next (the data requests), with the commands, so the next round can decide it.\n"
 }

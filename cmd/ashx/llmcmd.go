@@ -582,6 +582,8 @@ func cmdSolve(o *options, args []string) error {
 		Actions:     p.actions,
 		Captures:    p.captureNames(),
 		ClusterFrom: p.clusterFrom,
+		Seen:        p.seenPerCapture(),
+		Asked:       p.askedAbout(ticketText + "\n" + question),
 		Explain: func(name string) *explain.Explanation {
 			x, err := p.explainCluster(name)
 			if err != nil {

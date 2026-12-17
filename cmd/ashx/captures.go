@@ -75,7 +75,7 @@ func analyseInputs(o *options, args []string) (*problem, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.notes = notes
+	p.notes = append(notes, p.notes...)
 	return p, nil
 }
 
@@ -107,7 +107,45 @@ func analyseCaptures(o *options, caps []archive.Capture) (*problem, error) {
 		}
 		results = append(results, captureResult{c, p})
 	}
-	return combine(results[0].p.clusters, results), nil
+	results, twice := dropRepeats(results)
+	out := combine(results[0].p.clusters, results)
+	out.notes = append(out.notes, twice...)
+	return out, nil
+}
+
+// dropRepeats sets aside a capture that is another one again: the same kind,
+// from the same host, over the same span to the second. A ticket folder often
+// holds an archive and the directory it was unpacked into, and counting the
+// capture twice would show a shape "on two attachments" that one host showed
+// once. Only captures that name their host and their time are compared.
+func dropRepeats(rs []captureResult) ([]captureResult, []string) {
+	type key struct {
+		kind, host, service string
+		from, to            int64
+	}
+	seen := map[key]string{}
+	var out []captureResult
+	var notes []string
+	for _, r := range rs {
+		host := strings.ToLower(hostOf(r.p))
+		if host == "" || r.p.coll == nil {
+			out = append(out, r)
+			continue
+		}
+		sp := r.p.coll.Span()
+		if sp.From.IsZero() || sp.To.IsZero() {
+			out = append(out, r)
+			continue
+		}
+		k := key{r.Kind, host, r.Service, sp.From.Unix(), sp.To.Unix()}
+		if first, ok := seen[k]; ok {
+			notes = append(notes, fmt.Sprintf("%s is the same capture as %s (same host, same span); read once", r.Name, first))
+			continue
+		}
+		seen[k] = r.Name
+		out = append(out, r)
+	}
+	return out, notes
 }
 
 // combine merges analysed captures into one problem. With one capture it is
@@ -116,7 +154,7 @@ func analyseCaptures(o *options, caps []archive.Capture) (*problem, error) {
 //   - cluster memberships come from cluster.Combine: each capture as a base,
 //     completed with what captures of other kinds decided and it could not
 //     (an error log's crash, a dump's saturation), never mixed with another
-//     capture of its own kind; each cluster at its best combination, and
+//     capture of its own kind or with one that names a different host; each cluster at its best combination, and
 //     clusterFrom records that combination's base;
 //   - the classifier vector, the resolver and the stage #1/#2 detail come from
 //     the primary capture, the one with the most cluster mass above zero --
@@ -154,7 +192,7 @@ func combine(clusters *cluster.Registry, rs []captureResult) *problem {
 
 	var atts []cluster.Attachment
 	for _, r := range rs {
-		atts = append(atts, cluster.Attachment{Name: r.Name, Kind: r.Kind,
+		atts = append(atts, cluster.Attachment{Name: r.Name, Kind: r.Kind, Host: hostOf(r.p),
 			Vector: cluster.Vector{Degrees: r.p.degrees, Confidence: r.p.conf}})
 	}
 	out.combined = cluster.Combine(clusters, atts)

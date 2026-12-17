@@ -1121,6 +1121,19 @@ OOM kill, reported page corruption. For everything else the floor is a bug.
    saturation and another's storage latency never combine into a shape no
    node showed. Stored tickets are read the same way.
 
+   Nor are two attachments that name *different hosts*, whatever their kinds
+   (pt-stalk's hostname file, the server's `hostname`, a dump's node): a
+   ticket about a cluster brings a capture of one node and a dump of all of
+   them, and node 1's swap is not completed with node 4's disks. An
+   attachment that names no host, such as an error log, completes any. A
+   capture that is another one again (an archive and the directory it was
+   unpacked into: same kind, host and span) is read once.
+
+   When a ticket has several attachments the brief says, under each finding,
+   how strongly each one shows it on its own ("Each attachment on its own:
+   db9 60%; db1 50%; db4 0%"). Which hosts have a shape and which do not is
+   often the finding.
+
    Classifier-level similarity uses the best-matching pair of attachments.
    Every shared cluster names the attachment it is based on, and every
    explained member names the attachment it came from.
@@ -1764,6 +1777,18 @@ several agents take turns:
   open. When the deciding evidence is not in the attachments, a worker
   proposes a **data request** saying exactly what to collect and how.
   Workers can search each other's traces before repeating work.
+* **The question comes first.** The shapes stage #3 matched are ranked by
+  how strongly they hold, and the strongest shape on a server is often not
+  what the customer asked about. The brief therefore opens with *On what the
+  customer raised*: the clusters and classifier readings whose own
+  descriptions share the customer's words (`internal/relevance`: the rules'
+  names, titles, tags and docs as the vocabulary, a word weighing as much as
+  it is rare among them and once per time the customer uses it; no
+  hand-written topic list). It lists the shapes that were evaluated and do
+  *not* hold too, since "no" answers a question. Hypotheses are seeded from
+  those shapes first, at any strength above the cut-off, then from the
+  strongest others. A long ticket that touches many rules a little is about
+  none in particular, and gets no such section.
 * **Reporter.** Drafts the customer reply from the brief and the
   investigation, under the same instructions and the same rule-name check as
   `solve`. Open data requests become the "what we need from you" part.

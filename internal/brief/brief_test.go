@@ -216,3 +216,48 @@ func TestBrevityRules(t *testing.T) {
 		t.Error("an unknown level must be an error")
 	}
 }
+
+// What the customer asked about comes before the ranking, with the shapes
+// that do not hold said to have been evaluated, and each attachment's own
+// reading of a finding beside it.
+func TestAskedComesFirst(t *testing.T) {
+	ms := memberships()
+	b := brief.Build(brief.Input{
+		Dir:         "coll",
+		TicketText:  "Two nodes are swapping. Is this normal?",
+		Memberships: ms,
+		Clusters:    registry(t),
+		Seen: map[string][]brief.Presence{ms[0].Cluster: {
+			{Attachment: "db1 (pt-stalk)", Degree: 0.2, Evaluated: true},
+			{Attachment: "db9 (pt-stalk)", Degree: 0.6, Evaluated: true},
+			{Attachment: "error.log", Evaluated: false},
+		}},
+		Asked: &brief.Asked{
+			Shapes: []brief.AskedShape{
+				{Cluster: "cluster.database_swapping", Title: "Database is swapping", Degree: 0.6, Evaluated: true, Terms: []string{"swapping"}},
+				{Cluster: "cluster.oom", Title: "Out of memory", Evaluated: true},
+				{Cluster: "cluster.numa", Title: "NUMA imbalance", Degree: 0.2, Evaluated: true},
+				{Cluster: "cluster.hugepages", Title: "Huge pages"},
+			},
+			Readings: []brief.AskedReading{{Classifier: "memory.swap_activity", Title: "Swap Activity", Unit: "pages/s",
+				Readings: []brief.Reading{{Attachment: "db9 (pt-stalk)", Verdict: "light (103)"}}}},
+		},
+	})
+	md := b.Markdown()
+	asked, found := strings.Index(md, "## On what the customer raised"), strings.Index(md, "## What ASH found")
+	if asked < 0 || found < 0 || asked > found {
+		t.Fatalf("the customer's subject must come before the findings:\n%s", md)
+	}
+	for _, want := range []string{
+		"Database is swapping: holds at 60%",
+		"Out of memory: evaluated, does not hold",
+		"NUMA imbalance: 20%, below the 40% cut-off",
+		"Huge pages: could not be evaluated",
+		"db9 (pt-stalk): light (103)",
+		"Each attachment on its own: db9 (pt-stalk) 60%; db1 (pt-stalk) 20%; error.log cannot say.",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("the brief does not say %q", want)
+		}
+	}
+}

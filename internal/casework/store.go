@@ -79,6 +79,10 @@ type DraftMeta struct {
 	Tokens     int       `json:"tokens,omitempty"`
 	At         time.Time `json:"at"`
 	Truncated  bool      `json:"truncated,omitempty"`
+	// Basis is what the draft rests on: "diagnosis" when a hypothesis was
+	// confirmed, "no_diagnosis" when none was and the draft says so.
+	Basis     string   `json:"basis,omitempty"`
+	Confirmed []string `json:"confirmed,omitempty"`
 }
 
 // TodoItem is one step of the planner's list, which outlives each planner

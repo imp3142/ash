@@ -1,10 +1,12 @@
 package main
 
 import (
+	"ash/internal/cluster"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -124,7 +126,10 @@ func (b *caseBackend) Prepare(ctx context.Context, c *casework.Case, say func(st
 		return nil, err
 	}
 	names := namesFor(&o, a.p, &a.mu)
+	leads := caseLeads(a, sel, ticketText+"\n"+c.Question)
 	return &casework.Prepared{
+		Leads:       leads,
+		Precedents:  len(sel.Selected),
 		Brief:       br.Markdown(),
 		Ticket:      ticket,
 		TicketText:  ticketText,
@@ -420,4 +425,56 @@ func (s *server) handleApprovals(w http.ResponseWriter, r *http.Request) {
 		p = []*guard.Request{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"approvals": p})
+}
+
+// caseLeads are the shapes stage #3 matched, with the members that held:
+// where the agents start looking. The ones about what the customer wrote
+// come first, then the rest, each group strongest first -- the strongest
+// shape on a server is often not the one that was asked about.
+func caseLeads(a *analysed, sel *selection.Selection, text string) []casework.Lead {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p := a.p
+	best := map[string]*cluster.Membership{}
+	for i := range p.memberships {
+		m := &p.memberships[i]
+		if b := best[m.Cluster]; b == nil || m.Degree > b.Degree {
+			best[m.Cluster] = m
+		}
+	}
+	asked := map[string][]string{}
+	if strings.TrimSpace(text) != "" {
+		for _, h := range clusterIndex(p.clusters).Rank(text) {
+			asked[h.Name] = h.Terms
+		}
+	}
+	seen := p.seenPerCapture()
+	var out []casework.Lead
+	for _, name := range sel.Profile.Sorted() {
+		l := casework.Lead{Cluster: name, Title: name, Degree: sel.Profile[name], Asked: asked[name]}
+		if c, ok := p.clusters.Get(name); ok {
+			l.Title, l.Doc, l.Context = c.Title, c.Doc, c.Kind == "context"
+		}
+		if m := best[name]; m != nil {
+			if m.Title != "" {
+				l.Title = m.Title
+			}
+			l.Context = l.Context || m.Context
+			for _, ms := range m.Members {
+				if ms.Supported && ms.Degree >= 0.5 {
+					l.Basis = append(l.Basis, fmt.Sprintf("%s %.0f%%", ms.Key, ms.Degree*100))
+				}
+			}
+		}
+		for _, s := range seen[name] {
+			if s.Evaluated && s.Degree >= 0.05 {
+				l.Where = append(l.Where, fmt.Sprintf("%s %.0f%%", s.Attachment, s.Degree*100))
+			}
+		}
+		out = append(out, l)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return len(out[i].Asked) > 0 && len(out[j].Asked) == 0
+	})
+	return out
 }

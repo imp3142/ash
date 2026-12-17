@@ -414,8 +414,16 @@ func (e *Engine) vmInstances(s *feature.Source) (map[string][]vmPoint, string, e
 			for i := range ser.ts {
 				pts[i] = vmPoint{ser.ts[i], ser.vals[i]}
 			}
+			if s.RateMax > 0 {
+				pts = vmSpreadLumps(pts, s.RateMax)
+			}
 			if s.Rate {
 				pts = vmRate(pts)
+				if s.RateMax > 0 {
+					for i := range pts {
+						pts[i].v = math.Min(pts[i].v, s.RateMax)
+					}
+				}
 			}
 			per = append(per, pts)
 		}
@@ -444,6 +452,43 @@ func (e *Engine) vmInstances(s *feature.Source) (map[string][]vmPoint, string, e
 		out = map[string][]vmPoint{"": vmAggregate(all, s.Reduce)}
 	}
 	return out, label, nil
+}
+
+// vmSpreadLumps repairs a counter that is kept lazily. Where one interval
+// gains more than max per second -- more busy time than the interval has --
+// the gain cannot have happened in it: the counter stood still, or nearly,
+// while the time accrued and was brought up to date at once. The gain is
+// spread evenly over that quiet stretch just before it, so the total is kept
+// and each interval shows its share. An interval that gains what it can
+// hold is left alone, however idle the stretch before it: idle, then busy,
+// is a real thing to see.
+func vmSpreadLumps(pts []vmPoint, max float64) []vmPoint {
+	// quiet is the share of what an interval can hold below which it counts
+	// as standing still.
+	const quiet = 0.01
+	for i := 1; i < len(pts); i++ {
+		dt := float64(pts[i].t-pts[i-1].t) / 1000
+		dv := pts[i].v - pts[i-1].v
+		if dt <= 0 || dv <= max*dt*1.001 {
+			continue
+		}
+		j := i - 1
+		for j > 0 {
+			d := float64(pts[j].t-pts[j-1].t) / 1000
+			if g := pts[j].v - pts[j-1].v; d <= 0 || g < 0 || g > quiet*max*d {
+				break
+			}
+			j--
+		}
+		span := float64(pts[i].t-pts[j].t) / 1000
+		if j == i-1 || span <= 0 {
+			continue
+		}
+		for k := j + 1; k < i; k++ {
+			pts[k].v += dv * float64(pts[k].t-pts[j].t) / 1000 / span
+		}
+	}
+	return pts
 }
 
 // vmRate turns a counter into a per-second rate, skipping resets.
@@ -714,4 +759,13 @@ func (p *pmmDump) requested() (from, to time.Time, ok bool) {
 		}
 	}
 	return from, to, !from.IsZero() && !to.IsZero()
+}
+
+// PMMNode is the node a pmm-dump capture's MySQL service runs on; empty for
+// any other collection.
+func (c *Collection) PMMNode() string {
+	if c == nil || c.pmm == nil {
+		return ""
+	}
+	return c.pmm.node
 }

@@ -420,11 +420,18 @@ func (e *Engine) record(rs *rawSet, r *feature.Rule, f *File, lines []string) {
 		bySample := map[int][]float64{}
 		times := map[int]time.Time{}
 		maxS := -1
+		// Every snapshot keeps its time, including those with no matching
+		// row: their zero is a real reading, and an undated point breaks
+		// pairing by time and splitting into shards.
+		for _, rec := range recs {
+			if _, ok := times[rec.Sample]; !ok && (blockRe == nil || blockRe.MatchString(rec.Block)) {
+				times[rec.Sample] = rec.Time
+			}
+		}
 		for _, rec := range kept {
 			if v, ok := valueOf(rec); ok {
 				bySample[rec.Sample] = append(bySample[rec.Sample], v)
 			}
-			times[rec.Sample] = rec.Time
 			if rec.Sample > maxS {
 				maxS = rec.Sample
 			}
@@ -760,7 +767,7 @@ func (e *Engine) regexAge(rs *rawSet, r *feature.Rule, f *File, lines []string) 
 		if g >= len(m) {
 			g = 0
 		}
-		when, ok := parse.DateTime(strings.TrimSpace(m[g]))
+		when, ok := parse.DateTimeIn(strings.TrimSpace(m[g]), e.C.HostLoc())
 		if !ok {
 			continue
 		}

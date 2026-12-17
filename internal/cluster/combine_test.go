@@ -100,3 +100,37 @@ func TestOnePerKind(t *testing.T) {
 		t.Errorf("cpu_and_io = %v, want 0", d)
 	}
 }
+
+// A dump of another node does not complete this node's capture: the hosts
+// are named and differ. An attachment that names no host still may.
+func TestOtherHostsDoNotComplete(t *testing.T) {
+	atts := []cluster.Attachment{
+		{Name: "node1", Kind: "pt-stalk", Host: "db1", Vector: attVec("cpu.high", 0.0, "io.slow", 1.0)},
+		{Name: "dump/db4-mysql", Kind: "pmm-dump", Host: "db4-mysql", Vector: attVec("log.semaphore", 1.0)},
+	}
+	if d := combinedDegree(cluster.Combine(combineRegistry(t), atts), "cluster.stall_on_io"); d == 1 {
+		t.Errorf("stall_on_io = %v: db1's storage was completed with db4's dump", d)
+	}
+	atts[1].Host = "db1-mysql"
+	if d := combinedDegree(cluster.Combine(combineRegistry(t), atts), "cluster.stall_on_io"); d != 1 {
+		t.Errorf("stall_on_io = %v, want 1: the dump is of the same host", d)
+	}
+	atts[1].Host = ""
+	if d := combinedDegree(cluster.Combine(combineRegistry(t), atts), "cluster.stall_on_io"); d != 1 {
+		t.Errorf("stall_on_io = %v, want 1: an attachment naming no host completes any", d)
+	}
+}
+
+func TestSameHost(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"db1", "db1", true}, {"db1", "DB1.example.com", true}, {"db1", "db1-mysql", true},
+		{"db1", "db10", false}, {"db1", "db2", false}, {"", "db2", true},
+	} {
+		if got := cluster.SameHost(c.a, c.b); got != c.want {
+			t.Errorf("SameHost(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
