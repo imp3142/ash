@@ -1,0 +1,814 @@
+{
+  "pack": "short-window",
+  "description": "Classifiers that decide on short and sharded captures: the capture's layout, the thread-state profile, and per-condition episodes judged by run length and shard rather than by shape.",
+  "classifiers": [
+    {
+      "name": "capture.layout",
+      "title": "Capture Layout",
+      "doc": "How much of the incident the capture saw and in what pieces. A snapshot or a short capture cannot carry a trend, a periodicity or a regression, and a sharded one may miss the problem between its shards; the episode classifiers in this pack are written to still decide there. Whether a quiet result means 'healthy' or 'not seen' depends on this.",
+      "tags": [
+        "meta",
+        "quality",
+        "shards"
+      ],
+      "metric": "{collection.sampled_s}",
+      "unit": "s",
+      "requires": [
+        "collection.shards",
+        "collection.coverage"
+      ],
+      "groups": [
+        {
+          "name": "extent",
+          "modifiers": [
+            {
+              "name": "snapshot",
+              "down": [
+                3,
+                8
+              ],
+              "doc": "A few seconds: only point-in-time evidence (thread states, configuration, InnoDB status) decides."
+            },
+            {
+              "name": "short",
+              "band": [
+                3,
+                8,
+                45,
+                90
+              ]
+            },
+            {
+              "name": "medium",
+              "band": [
+                45,
+                90,
+                450,
+                900
+              ]
+            },
+            {
+              "name": "long",
+              "up": [
+                450,
+                900
+              ]
+            }
+          ]
+        },
+        {
+          "name": "continuity",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "continuous",
+              "when": "probor(ramp({collection.shards}, 2, 1), ramp({collection.coverage}, 0.6, 0.9))"
+            },
+            {
+              "name": "sharded",
+              "doc": "Several stretches covering a fair part of the span.",
+              "when": "min(ramp({collection.shards}, 1, 2), ramp({collection.coverage}, 0.9, 0.6), ramp({collection.coverage}, 0.1, 0.25))"
+            },
+            {
+              "name": "sparse",
+              "doc": "Short stretches spread thinly: most of the span was not sampled.",
+              "when": "min(ramp({collection.shards}, 1, 2), ramp({collection.coverage}, 0.25, 0.1))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mysql.thread_state_profile",
+      "title": "Thread State Profile",
+      "doc": "What the active threads are doing, as shares of every thread-sample in every processlist snapshot -- the sampling idea behind Active Session History. It needs no series: one snapshot of a busy server already holds dozens of observations, so it decides on captures far too short for any shape or correlation. Several modifiers can be high at once; 'mixed' is what no class explains.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "census",
+        "short-window"
+      ],
+      "metric": "{mysql.census.thread_samples}",
+      "unit": "thread-samples",
+      "applies_when": "{mysql.census.thread_samples} >= 10",
+      "groups": [
+        {
+          "name": "dominant",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "executing",
+              "doc": "Most threads are executing: busy, not blocked. CPU and IO decide the rest.",
+              "when": "ramp({mysql.census.exec_share}, 0.7, 0.9)"
+            },
+            {
+              "name": "commit",
+              "doc": "Threads queue at commit: redo/binlog fsync, semi-sync or certification.",
+              "when": "ramp({mysql.census.commit_share}, 0.15, 0.4)"
+            },
+            {
+              "name": "semisync",
+              "doc": "Commits wait for a semi-synchronous replica's acknowledgement.",
+              "when": "ramp({mysql.census.semisync_share}, 0.1, 0.3)"
+            },
+            {
+              "name": "server_locks",
+              "doc": "Threads wait for server-level locks: metadata, table, global read, backup, user.",
+              "when": "ramp({mysql.census.lock_share}, 0.1, 0.35)"
+            },
+            {
+              "name": "table_cache",
+              "doc": "Threads open, close or flush tables.",
+              "when": "ramp({mysql.census.table_cache_share}, 0.1, 0.3)"
+            },
+            {
+              "name": "tmp_tables",
+              "doc": "Threads build or convert internal temporary tables.",
+              "when": "ramp({mysql.census.tmp_table_share}, 0.15, 0.4)"
+            },
+            {
+              "name": "sorting",
+              "doc": "Threads filesort.",
+              "when": "ramp({mysql.census.sort_share}, 0.15, 0.4)"
+            },
+            {
+              "name": "client_io",
+              "doc": "Threads wait on the client or the network.",
+              "when": "ramp({mysql.census.client_io_share}, 0.2, 0.45)"
+            },
+            {
+              "name": "cleanup",
+              "doc": "Threads stuck in end-of-statement housekeeping.",
+              "when": "ramp({mysql.census.cleanup_share}, 0.1, 0.3)"
+            },
+            {
+              "name": "query_cache",
+              "doc": "Threads wait on the query cache.",
+              "when": "ramp({mysql.census.query_cache_share}, 0.05, 0.2)"
+            },
+            {
+              "name": "connecting",
+              "doc": "Connections wait to log in: name resolution or slow authentication.",
+              "when": "ramp({mysql.census.unauthenticated_share}, 0.1, 0.3)"
+            },
+            {
+              "name": "mixed",
+              "complement": true,
+              "doc": "The complement of every class: no state class stands out."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.pileup",
+      "title": "Concurrency Pile-Up Episodes",
+      "doc": "More statements running than CPUs. Judged by run length and by shard, not by shape: whether the condition held for a stretch without a break, and in how many of the capture's shards it appeared. Both decide from a handful of samples, where the shape, trend and duty-cycle algorithms need a dozen or more and read a sharded capture's gaps as steps.",
+      "tags": [
+        "episode",
+        "short-window",
+        "shards",
+        "saturation"
+      ],
+      "requires": [
+        "mysql.cond.pileup"
+      ],
+      "groups": [
+        {
+          "name": "persistence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "prevailing",
+              "doc": "Present in most of the samples.",
+              "when": "ramp({mysql.cond.pileup.nonzero_ratio}, 0.5, 0.8)"
+            },
+            {
+              "name": "sustained",
+              "doc": "Held for at least ten seconds without a break (three is the start).",
+              "when": "ramp({mysql.cond.pileup.longest_run}, 3, 10)"
+            },
+            {
+              "name": "blip",
+              "doc": "Seen, but never for long.",
+              "when": "min({mysql.cond.pileup.max}, fnot(ramp({mysql.cond.pileup.longest_run}, 3, 10)))"
+            },
+            {
+              "name": "absent",
+              "complement": true,
+              "doc": "Never seen in the capture."
+            }
+          ]
+        },
+        {
+          "name": "recurrence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_shard",
+              "doc": "The capture is one stretch: recurrence cannot be judged.",
+              "when": "ramp({mysql.cond.pileup.shards}, 2, 1)"
+            },
+            {
+              "name": "every_shard",
+              "doc": "Present in every shard: chronic, not an episode the capture happened to catch.",
+              "when": "min(ramp({mysql.cond.pileup.shards}, 1, 2), ramp({mysql.cond.pileup.shard_hit}, 0.6, 0.95))"
+            },
+            {
+              "name": "some_shards",
+              "doc": "Present in some shards only: an intermittent episode.",
+              "when": "min(ramp({mysql.cond.pileup.shards}, 1, 2), {mysql.cond.pileup.max}, fnot(ramp({mysql.cond.pileup.shard_hit}, 0.6, 0.95)))"
+            },
+            {
+              "name": "no_shard",
+              "when": "min(ramp({mysql.cond.pileup.shards}, 1, 2), fnot({mysql.cond.pileup.max}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.stall",
+      "title": "Throughput Stall Episodes",
+      "doc": "Throughput collapsed while threads were still running. Judged by run length and by shard, not by shape: whether the condition held for a stretch without a break, and in how many of the capture's shards it appeared. Both decide from a handful of samples, where the shape, trend and duty-cycle algorithms need a dozen or more and read a sharded capture's gaps as steps.",
+      "tags": [
+        "episode",
+        "short-window",
+        "shards",
+        "saturation"
+      ],
+      "requires": [
+        "mysql.cond.stall"
+      ],
+      "groups": [
+        {
+          "name": "persistence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "prevailing",
+              "doc": "Present in most of the samples.",
+              "when": "ramp({mysql.cond.stall.nonzero_ratio}, 0.5, 0.8)"
+            },
+            {
+              "name": "sustained",
+              "doc": "Held for at least ten seconds without a break (three is the start).",
+              "when": "ramp({mysql.cond.stall.longest_run}, 3, 10)"
+            },
+            {
+              "name": "blip",
+              "doc": "Seen, but never for long.",
+              "when": "min({mysql.cond.stall.max}, fnot(ramp({mysql.cond.stall.longest_run}, 3, 10)))"
+            },
+            {
+              "name": "absent",
+              "complement": true,
+              "doc": "Never seen in the capture."
+            }
+          ]
+        },
+        {
+          "name": "recurrence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_shard",
+              "doc": "The capture is one stretch: recurrence cannot be judged.",
+              "when": "ramp({mysql.cond.stall.shards}, 2, 1)"
+            },
+            {
+              "name": "every_shard",
+              "doc": "Present in every shard: chronic, not an episode the capture happened to catch.",
+              "when": "min(ramp({mysql.cond.stall.shards}, 1, 2), ramp({mysql.cond.stall.shard_hit}, 0.6, 0.95))"
+            },
+            {
+              "name": "some_shards",
+              "doc": "Present in some shards only: an intermittent episode.",
+              "when": "min(ramp({mysql.cond.stall.shards}, 1, 2), {mysql.cond.stall.max}, fnot(ramp({mysql.cond.stall.shard_hit}, 0.6, 0.95)))"
+            },
+            {
+              "name": "no_shard",
+              "when": "min(ramp({mysql.cond.stall.shards}, 1, 2), fnot({mysql.cond.stall.max}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.row_lock_wait",
+      "title": "Row-Lock Wait Episodes",
+      "doc": "Many statements waiting for InnoDB row locks at once. Judged by run length and by shard, not by shape: whether the condition held for a stretch without a break, and in how many of the capture's shards it appeared. Both decide from a handful of samples, where the shape, trend and duty-cycle algorithms need a dozen or more and read a sharded capture's gaps as steps.",
+      "tags": [
+        "episode",
+        "short-window",
+        "shards",
+        "saturation"
+      ],
+      "requires": [
+        "mysql.cond.row_lock_wait"
+      ],
+      "groups": [
+        {
+          "name": "persistence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "prevailing",
+              "doc": "Present in most of the samples.",
+              "when": "ramp({mysql.cond.row_lock_wait.nonzero_ratio}, 0.5, 0.8)"
+            },
+            {
+              "name": "sustained",
+              "doc": "Held for at least ten seconds without a break (three is the start).",
+              "when": "ramp({mysql.cond.row_lock_wait.longest_run}, 3, 10)"
+            },
+            {
+              "name": "blip",
+              "doc": "Seen, but never for long.",
+              "when": "min({mysql.cond.row_lock_wait.max}, fnot(ramp({mysql.cond.row_lock_wait.longest_run}, 3, 10)))"
+            },
+            {
+              "name": "absent",
+              "complement": true,
+              "doc": "Never seen in the capture."
+            }
+          ]
+        },
+        {
+          "name": "recurrence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_shard",
+              "doc": "The capture is one stretch: recurrence cannot be judged.",
+              "when": "ramp({mysql.cond.row_lock_wait.shards}, 2, 1)"
+            },
+            {
+              "name": "every_shard",
+              "doc": "Present in every shard: chronic, not an episode the capture happened to catch.",
+              "when": "min(ramp({mysql.cond.row_lock_wait.shards}, 1, 2), ramp({mysql.cond.row_lock_wait.shard_hit}, 0.6, 0.95))"
+            },
+            {
+              "name": "some_shards",
+              "doc": "Present in some shards only: an intermittent episode.",
+              "when": "min(ramp({mysql.cond.row_lock_wait.shards}, 1, 2), {mysql.cond.row_lock_wait.max}, fnot(ramp({mysql.cond.row_lock_wait.shard_hit}, 0.6, 0.95)))"
+            },
+            {
+              "name": "no_shard",
+              "when": "min(ramp({mysql.cond.row_lock_wait.shards}, 1, 2), fnot({mysql.cond.row_lock_wait.max}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.commit_wait",
+      "title": "Commit Queue Episodes",
+      "doc": "Many threads finishing commits at once. Judged by run length and by shard, not by shape: whether the condition held for a stretch without a break, and in how many of the capture's shards it appeared. Both decide from a handful of samples, where the shape, trend and duty-cycle algorithms need a dozen or more and read a sharded capture's gaps as steps.",
+      "tags": [
+        "episode",
+        "short-window",
+        "shards",
+        "saturation"
+      ],
+      "requires": [
+        "mysql.cond.commit_wait"
+      ],
+      "groups": [
+        {
+          "name": "persistence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "prevailing",
+              "doc": "Present in most of the samples.",
+              "when": "ramp({mysql.cond.commit_wait.nonzero_ratio}, 0.5, 0.8)"
+            },
+            {
+              "name": "sustained",
+              "doc": "Held for at least ten seconds without a break (three is the start).",
+              "when": "ramp({mysql.cond.commit_wait.longest_run}, 3, 10)"
+            },
+            {
+              "name": "blip",
+              "doc": "Seen, but never for long.",
+              "when": "min({mysql.cond.commit_wait.max}, fnot(ramp({mysql.cond.commit_wait.longest_run}, 3, 10)))"
+            },
+            {
+              "name": "absent",
+              "complement": true,
+              "doc": "Never seen in the capture."
+            }
+          ]
+        },
+        {
+          "name": "recurrence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_shard",
+              "doc": "The capture is one stretch: recurrence cannot be judged.",
+              "when": "ramp({mysql.cond.commit_wait.shards}, 2, 1)"
+            },
+            {
+              "name": "every_shard",
+              "doc": "Present in every shard: chronic, not an episode the capture happened to catch.",
+              "when": "min(ramp({mysql.cond.commit_wait.shards}, 1, 2), ramp({mysql.cond.commit_wait.shard_hit}, 0.6, 0.95))"
+            },
+            {
+              "name": "some_shards",
+              "doc": "Present in some shards only: an intermittent episode.",
+              "when": "min(ramp({mysql.cond.commit_wait.shards}, 1, 2), {mysql.cond.commit_wait.max}, fnot(ramp({mysql.cond.commit_wait.shard_hit}, 0.6, 0.95)))"
+            },
+            {
+              "name": "no_shard",
+              "when": "min(ramp({mysql.cond.commit_wait.shards}, 1, 2), fnot({mysql.cond.commit_wait.max}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.lock_queue",
+      "title": "Server Lock Queue Episodes",
+      "doc": "Threads queued on metadata, table, global or user locks. Judged by run length and by shard, not by shape: whether the condition held for a stretch without a break, and in how many of the capture's shards it appeared. Both decide from a handful of samples, where the shape, trend and duty-cycle algorithms need a dozen or more and read a sharded capture's gaps as steps.",
+      "tags": [
+        "episode",
+        "short-window",
+        "shards",
+        "saturation"
+      ],
+      "requires": [
+        "mysql.cond.lock_queue"
+      ],
+      "groups": [
+        {
+          "name": "persistence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "prevailing",
+              "doc": "Present in most of the samples.",
+              "when": "ramp({mysql.cond.lock_queue.nonzero_ratio}, 0.5, 0.8)"
+            },
+            {
+              "name": "sustained",
+              "doc": "Held for at least ten seconds without a break (three is the start).",
+              "when": "ramp({mysql.cond.lock_queue.longest_run}, 3, 10)"
+            },
+            {
+              "name": "blip",
+              "doc": "Seen, but never for long.",
+              "when": "min({mysql.cond.lock_queue.max}, fnot(ramp({mysql.cond.lock_queue.longest_run}, 3, 10)))"
+            },
+            {
+              "name": "absent",
+              "complement": true,
+              "doc": "Never seen in the capture."
+            }
+          ]
+        },
+        {
+          "name": "recurrence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_shard",
+              "doc": "The capture is one stretch: recurrence cannot be judged.",
+              "when": "ramp({mysql.cond.lock_queue.shards}, 2, 1)"
+            },
+            {
+              "name": "every_shard",
+              "doc": "Present in every shard: chronic, not an episode the capture happened to catch.",
+              "when": "min(ramp({mysql.cond.lock_queue.shards}, 1, 2), ramp({mysql.cond.lock_queue.shard_hit}, 0.6, 0.95))"
+            },
+            {
+              "name": "some_shards",
+              "doc": "Present in some shards only: an intermittent episode.",
+              "when": "min(ramp({mysql.cond.lock_queue.shards}, 1, 2), {mysql.cond.lock_queue.max}, fnot(ramp({mysql.cond.lock_queue.shard_hit}, 0.6, 0.95)))"
+            },
+            {
+              "name": "no_shard",
+              "when": "min(ramp({mysql.cond.lock_queue.shards}, 1, 2), fnot({mysql.cond.lock_queue.max}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.iowait",
+      "title": "IO Wait Episodes",
+      "doc": "More than a fifth of CPU time waiting for IO. Judged by run length and by shard, not by shape: whether the condition held for a stretch without a break, and in how many of the capture's shards it appeared. Both decide from a handful of samples, where the shape, trend and duty-cycle algorithms need a dozen or more and read a sharded capture's gaps as steps.",
+      "tags": [
+        "episode",
+        "short-window",
+        "shards",
+        "saturation"
+      ],
+      "requires": [
+        "os.cond.iowait"
+      ],
+      "groups": [
+        {
+          "name": "persistence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "prevailing",
+              "doc": "Present in most of the samples.",
+              "when": "ramp({os.cond.iowait.nonzero_ratio}, 0.5, 0.8)"
+            },
+            {
+              "name": "sustained",
+              "doc": "Held for at least ten seconds without a break (three is the start).",
+              "when": "ramp({os.cond.iowait.longest_run}, 3, 10)"
+            },
+            {
+              "name": "blip",
+              "doc": "Seen, but never for long.",
+              "when": "min({os.cond.iowait.max}, fnot(ramp({os.cond.iowait.longest_run}, 3, 10)))"
+            },
+            {
+              "name": "absent",
+              "complement": true,
+              "doc": "Never seen in the capture."
+            }
+          ]
+        },
+        {
+          "name": "recurrence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_shard",
+              "doc": "The capture is one stretch: recurrence cannot be judged.",
+              "when": "ramp({os.cond.iowait.shards}, 2, 1)"
+            },
+            {
+              "name": "every_shard",
+              "doc": "Present in every shard: chronic, not an episode the capture happened to catch.",
+              "when": "min(ramp({os.cond.iowait.shards}, 1, 2), ramp({os.cond.iowait.shard_hit}, 0.6, 0.95))"
+            },
+            {
+              "name": "some_shards",
+              "doc": "Present in some shards only: an intermittent episode.",
+              "when": "min(ramp({os.cond.iowait.shards}, 1, 2), {os.cond.iowait.max}, fnot(ramp({os.cond.iowait.shard_hit}, 0.6, 0.95)))"
+            },
+            {
+              "name": "no_shard",
+              "when": "min(ramp({os.cond.iowait.shards}, 1, 2), fnot({os.cond.iowait.max}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.cpu_busy",
+      "title": "CPU Busy Episodes",
+      "doc": "CPUs more than 90% busy. Judged by run length and by shard, not by shape: whether the condition held for a stretch without a break, and in how many of the capture's shards it appeared. Both decide from a handful of samples, where the shape, trend and duty-cycle algorithms need a dozen or more and read a sharded capture's gaps as steps.",
+      "tags": [
+        "episode",
+        "short-window",
+        "shards",
+        "saturation"
+      ],
+      "requires": [
+        "os.cond.cpu_busy"
+      ],
+      "groups": [
+        {
+          "name": "persistence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "prevailing",
+              "doc": "Present in most of the samples.",
+              "when": "ramp({os.cond.cpu_busy.nonzero_ratio}, 0.5, 0.8)"
+            },
+            {
+              "name": "sustained",
+              "doc": "Held for at least ten seconds without a break (three is the start).",
+              "when": "ramp({os.cond.cpu_busy.longest_run}, 3, 10)"
+            },
+            {
+              "name": "blip",
+              "doc": "Seen, but never for long.",
+              "when": "min({os.cond.cpu_busy.max}, fnot(ramp({os.cond.cpu_busy.longest_run}, 3, 10)))"
+            },
+            {
+              "name": "absent",
+              "complement": true,
+              "doc": "Never seen in the capture."
+            }
+          ]
+        },
+        {
+          "name": "recurrence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_shard",
+              "doc": "The capture is one stretch: recurrence cannot be judged.",
+              "when": "ramp({os.cond.cpu_busy.shards}, 2, 1)"
+            },
+            {
+              "name": "every_shard",
+              "doc": "Present in every shard: chronic, not an episode the capture happened to catch.",
+              "when": "min(ramp({os.cond.cpu_busy.shards}, 1, 2), ramp({os.cond.cpu_busy.shard_hit}, 0.6, 0.95))"
+            },
+            {
+              "name": "some_shards",
+              "doc": "Present in some shards only: an intermittent episode.",
+              "when": "min(ramp({os.cond.cpu_busy.shards}, 1, 2), {os.cond.cpu_busy.max}, fnot(ramp({os.cond.cpu_busy.shard_hit}, 0.6, 0.95)))"
+            },
+            {
+              "name": "no_shard",
+              "when": "min(ramp({os.cond.cpu_busy.shards}, 1, 2), fnot({os.cond.cpu_busy.max}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.run_queue",
+      "title": "Run Queue Episodes",
+      "doc": "More runnable processes than the CPUs can serve. Judged by run length and by shard, not by shape: whether the condition held for a stretch without a break, and in how many of the capture's shards it appeared. Both decide from a handful of samples, where the shape, trend and duty-cycle algorithms need a dozen or more and read a sharded capture's gaps as steps.",
+      "tags": [
+        "episode",
+        "short-window",
+        "shards",
+        "saturation"
+      ],
+      "requires": [
+        "os.cond.run_queue"
+      ],
+      "groups": [
+        {
+          "name": "persistence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "prevailing",
+              "doc": "Present in most of the samples.",
+              "when": "ramp({os.cond.run_queue.nonzero_ratio}, 0.5, 0.8)"
+            },
+            {
+              "name": "sustained",
+              "doc": "Held for at least ten seconds without a break (three is the start).",
+              "when": "ramp({os.cond.run_queue.longest_run}, 3, 10)"
+            },
+            {
+              "name": "blip",
+              "doc": "Seen, but never for long.",
+              "when": "min({os.cond.run_queue.max}, fnot(ramp({os.cond.run_queue.longest_run}, 3, 10)))"
+            },
+            {
+              "name": "absent",
+              "complement": true,
+              "doc": "Never seen in the capture."
+            }
+          ]
+        },
+        {
+          "name": "recurrence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_shard",
+              "doc": "The capture is one stretch: recurrence cannot be judged.",
+              "when": "ramp({os.cond.run_queue.shards}, 2, 1)"
+            },
+            {
+              "name": "every_shard",
+              "doc": "Present in every shard: chronic, not an episode the capture happened to catch.",
+              "when": "min(ramp({os.cond.run_queue.shards}, 1, 2), ramp({os.cond.run_queue.shard_hit}, 0.6, 0.95))"
+            },
+            {
+              "name": "some_shards",
+              "doc": "Present in some shards only: an intermittent episode.",
+              "when": "min(ramp({os.cond.run_queue.shards}, 1, 2), {os.cond.run_queue.max}, fnot(ramp({os.cond.run_queue.shard_hit}, 0.6, 0.95)))"
+            },
+            {
+              "name": "no_shard",
+              "when": "min(ramp({os.cond.run_queue.shards}, 1, 2), fnot({os.cond.run_queue.max}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.blocked",
+      "title": "Blocked Process Episodes",
+      "doc": "Several processes in uninterruptible sleep. Judged by run length and by shard, not by shape: whether the condition held for a stretch without a break, and in how many of the capture's shards it appeared. Both decide from a handful of samples, where the shape, trend and duty-cycle algorithms need a dozen or more and read a sharded capture's gaps as steps.",
+      "tags": [
+        "episode",
+        "short-window",
+        "shards",
+        "saturation"
+      ],
+      "requires": [
+        "os.cond.blocked"
+      ],
+      "groups": [
+        {
+          "name": "persistence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "prevailing",
+              "doc": "Present in most of the samples.",
+              "when": "ramp({os.cond.blocked.nonzero_ratio}, 0.5, 0.8)"
+            },
+            {
+              "name": "sustained",
+              "doc": "Held for at least ten seconds without a break (three is the start).",
+              "when": "ramp({os.cond.blocked.longest_run}, 3, 10)"
+            },
+            {
+              "name": "blip",
+              "doc": "Seen, but never for long.",
+              "when": "min({os.cond.blocked.max}, fnot(ramp({os.cond.blocked.longest_run}, 3, 10)))"
+            },
+            {
+              "name": "absent",
+              "complement": true,
+              "doc": "Never seen in the capture."
+            }
+          ]
+        },
+        {
+          "name": "recurrence",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "single_shard",
+              "doc": "The capture is one stretch: recurrence cannot be judged.",
+              "when": "ramp({os.cond.blocked.shards}, 2, 1)"
+            },
+            {
+              "name": "every_shard",
+              "doc": "Present in every shard: chronic, not an episode the capture happened to catch.",
+              "when": "min(ramp({os.cond.blocked.shards}, 1, 2), ramp({os.cond.blocked.shard_hit}, 0.6, 0.95))"
+            },
+            {
+              "name": "some_shards",
+              "doc": "Present in some shards only: an intermittent episode.",
+              "when": "min(ramp({os.cond.blocked.shards}, 1, 2), {os.cond.blocked.max}, fnot(ramp({os.cond.blocked.shard_hit}, 0.6, 0.95)))"
+            },
+            {
+              "name": "no_shard",
+              "when": "min(ramp({os.cond.blocked.shards}, 1, 2), fnot({os.cond.blocked.max}))"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "episode.pileup_cause",
+      "title": "Pile-Up Coincidence",
+      "doc": "Which condition the concurrency pile-up coincides with, as the share of pile-up samples that also show it. Coincidence counting decides on a capture of a few samples, where a correlation cannot reach significance; it says what happened at the same time, not what caused what. Commit queueing is read from processlist snapshots and scores 0 when none were taken, which then falls into 'other'.",
+      "tags": [
+        "episode",
+        "short-window",
+        "attribution",
+        "composite"
+      ],
+      "requires": [
+        "mysql.cond.pileup",
+        "os.cond.iowait",
+        "os.cond.cpu_busy",
+        "mysql.cond.row_lock_wait"
+      ],
+      "applies_when": "{mysql.cond.pileup.max} > 0",
+      "groups": [
+        {
+          "name": "coincides_with",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "io_wait",
+              "when": "ramp(sum({mysql.cond.pileup_iowait}) / max(1, sum({mysql.cond.pileup})), 0.2, 0.6)"
+            },
+            {
+              "name": "cpu_busy",
+              "when": "ramp(sum({mysql.cond.pileup_cpu}) / max(1, sum({mysql.cond.pileup})), 0.2, 0.6)"
+            },
+            {
+              "name": "row_locks",
+              "when": "ramp(sum({mysql.cond.pileup_row_lock}) / max(1, sum({mysql.cond.pileup})), 0.2, 0.6)"
+            },
+            {
+              "name": "commit_queue",
+              "when": "ramp(sum({mysql.cond.pileup_commit}) / max(1, sum({mysql.cond.pileup})), 0.2, 0.6)"
+            },
+            {
+              "name": "other",
+              "complement": true,
+              "doc": "The pile-up coincides with none of these: look at server-level locks, mutexes or the network."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

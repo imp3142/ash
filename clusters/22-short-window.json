@@ -1,0 +1,466 @@
+{
+  "pack": "short-window",
+  "description": "Shapes recognisable on short and sharded captures: what the threads are doing, which condition a pile-up coincides with, and whether it recurs across shards.",
+  "clusters": [
+    {
+      "name": "cluster.commit_path_queue",
+      "title": "Threads queue on the commit path",
+      "doc": "A large share of the active threads are finishing commits -- 'query end', 'waiting for handler commit', certification -- and the commit queue holds for a stretch. The commit path (redo and binlog fsync, sync_binlog and innodb_flush_log_at_trx_commit, a slow semi-sync replica, Galera certification) is the bottleneck, not the statements. Decides from processlist snapshots alone, so a capture of a few seconds is enough.",
+      "tags": [
+        "commit",
+        "short-window",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "commit",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "episode.commit_wait",
+          "modifier": "sustained",
+          "weight": 0.7,
+          "or": [
+            "prevailing"
+          ]
+        },
+        {
+          "classifier": "episode.pileup",
+          "modifier": "sustained",
+          "weight": 0.3,
+          "or": [
+            "prevailing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.semisync_ack_wait",
+      "title": "Commits wait for a semi-sync replica",
+      "doc": "Threads sit in the semi-synchronous wait for a replica's acknowledgement. Every commit on the source pays the network round trip and the replica's relay-log write; a slow or distant replica, or one that is itself IO-bound, sets the source's commit rate. Differs from cluster.commit_path_queue in naming the replica rather than local fsync.",
+      "tags": [
+        "replication",
+        "commit",
+        "short-window"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "semisync",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "episode.commit_wait",
+          "modifier": "sustained",
+          "weight": 0.7,
+          "or": [
+            "prevailing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.server_lock_queue",
+      "title": "Threads queue for server-level locks",
+      "doc": "A share of the threads wait for locks the server grants -- metadata, table, global read, backup or user locks -- and the queue persists. DDL behind a long transaction, FLUSH TABLES WITH READ LOCK from a backup, LOCK TABLES or GET_LOCK. InnoDB row locks are not in this queue.",
+      "tags": [
+        "locking",
+        "short-window",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "server_locks",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "episode.lock_queue",
+          "modifier": "sustained",
+          "weight": 0.7,
+          "or": [
+            "prevailing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.table_open_churn",
+      "title": "Threads open, close or flush tables",
+      "doc": "Threads spend their time opening, closing or waiting to flush tables: a table cache too small for the schema, a FLUSH TABLES queued behind a long query, or dictionary contention. The statements themselves are not the problem.",
+      "tags": [
+        "table_cache",
+        "short-window"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "table_cache",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "mysql.table_cache_pressure",
+          "modifier": "severe",
+          "or": [
+            "moderate",
+            "high_miss"
+          ],
+          "weight": 0.4,
+          "doc": "the status counters show tables being opened faster than the cache holds them"
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.tmp_and_sort_work",
+      "title": "Statements build temporary tables or sort",
+      "doc": "A large share of thread time goes to internal temporary tables and filesorts: queries without an index for their GROUP BY or ORDER BY, or result sets larger than the in-memory limits.",
+      "tags": [
+        "query",
+        "short-window"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "tmp_tables",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "sorting"
+          ]
+        },
+        {
+          "classifier": "mysql.sort_pressure",
+          "modifier": "heavy",
+          "or": [
+            "moderate"
+          ],
+          "weight": 0.4,
+          "doc": "the sort counters agree"
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.client_bound_threads",
+      "title": "Threads wait on their clients",
+      "doc": "Threads are sending results to, or reading packets from, clients that do not keep up: an application that fetches row by row while doing work, a saturated link, a proxy. The server is waiting, not working; tuning it changes nothing.",
+      "tags": [
+        "network",
+        "short-window",
+        "client"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "client_io",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "net.saturation",
+          "modifier": "severe",
+          "or": [
+            "moderate"
+          ],
+          "weight": 0.3,
+          "doc": "a saturated network makes it the link rather than the application"
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.login_queue",
+      "title": "Connections queue to log in",
+      "doc": "Many connections have not finished logging in. Reverse DNS lookups (skip_name_resolve off) or a slow authentication plugin make every new connection wait before it can run anything; connection storms magnify it.",
+      "tags": [
+        "connections",
+        "short-window"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "connecting",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "config.dns_dependency",
+          "modifier": "reverse_dns_per_connection",
+          "weight": 0.5,
+          "doc": "name resolution on every connection is the usual reason"
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.end_of_statement_stall",
+      "title": "Threads stuck finishing statements",
+      "doc": "Threads pile up in end-of-statement states -- 'freeing items', 'cleaning up', 'logging slow query'. A slow log or general log on a slow device, or query cache invalidation, holds every statement at the end.",
+      "tags": [
+        "short-window",
+        "logging"
+      ],
+      "members": [
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "cleanup",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "query_cache"
+          ]
+        },
+        {
+          "classifier": "config.observability",
+          "modifier": "general_log_on",
+          "or": [
+            "well_instrumented"
+          ],
+          "weight": 0.3,
+          "doc": "a log written for every statement is the usual reason"
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.short_throughput_stall",
+      "title": "Throughput stalls while threads keep running",
+      "doc": "Completed queries fall to a fraction of their usual rate while threads are still running: the server stops finishing work without the clients going away. A global mutex, a FLUSH or checkpoint that blocks writers, an fsync that does not return. Two samples suffice to see one, so it is the stall signal for very short captures.",
+      "tags": [
+        "stall",
+        "short-window",
+        "incident"
+      ],
+      "members": [
+        {
+          "classifier": "episode.stall",
+          "modifier": "sustained",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "prevailing",
+            "blip"
+          ]
+        },
+        {
+          "classifier": "episode.pileup",
+          "modifier": "sustained",
+          "weight": 0.3,
+          "or": [
+            "prevailing",
+            "blip"
+          ]
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.pileup_every_shard",
+      "title": "The pile-up is in every shard",
+      "doc": "Concurrency exceeds the CPUs in every separate stretch of a sharded capture: the condition is chronic, not one episode the capture happened to catch. Differs from cluster.pileup_intermittent in where the remedy lies -- capacity or a standing contention rather than a trigger.",
+      "tags": [
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "members": [
+        {
+          "classifier": "episode.pileup",
+          "modifier": "every_shard",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "episode.pileup",
+          "modifier": "sustained",
+          "weight": 0.7,
+          "or": [
+            "prevailing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.pileup_intermittent",
+      "title": "The pile-up comes and goes between shards",
+      "doc": "Concurrency exceeds the CPUs in some shards of a sharded capture and not in others: something triggers it -- a batch job, a burst of traffic, a periodic flush. Comparing the shards with and without it is the next step.",
+      "tags": [
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "members": [
+        {
+          "classifier": "episode.pileup",
+          "modifier": "some_shards",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "capture.layout",
+          "modifier": "sharded",
+          "or": [
+            "sparse"
+          ],
+          "weight": 0.4,
+          "doc": "comparing shards needs shards that are apart"
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.pileup_with_io_wait",
+      "title": "The pile-up coincides with IO wait",
+      "doc": "While more threads run than there are CPUs, the CPUs are waiting for storage: the pile-up and heavy IO wait happen in the same samples. Coincidence counting, so it decides on a short capture where a correlation cannot.",
+      "tags": [
+        "io",
+        "short-window",
+        "attribution"
+      ],
+      "members": [
+        {
+          "classifier": "episode.pileup_cause",
+          "modifier": "io_wait",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "episode.iowait",
+          "modifier": "sustained",
+          "weight": 0.7,
+          "or": [
+            "prevailing"
+          ]
+        },
+        {
+          "classifier": "episode.blocked",
+          "modifier": "sustained",
+          "weight": 0.3,
+          "or": [
+            "prevailing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.pileup_with_busy_cpu",
+      "title": "The pile-up coincides with busy CPUs",
+      "doc": "While more threads run than there are CPUs, the CPUs are busy: the work itself, or spinning on a contended mutex, consumes them.",
+      "tags": [
+        "cpu",
+        "short-window",
+        "attribution"
+      ],
+      "members": [
+        {
+          "classifier": "episode.pileup_cause",
+          "modifier": "cpu_busy",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "episode.cpu_busy",
+          "modifier": "sustained",
+          "weight": 0.7,
+          "or": [
+            "prevailing"
+          ]
+        },
+        {
+          "classifier": "episode.run_queue",
+          "modifier": "sustained",
+          "weight": 0.3,
+          "or": [
+            "prevailing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.pileup_with_row_locks",
+      "title": "The pile-up coincides with row-lock waits",
+      "doc": "While more threads run than there are CPUs, many of them wait for InnoDB row locks: hot rows, long transactions holding locks, or a missing index widening the locked range.",
+      "tags": [
+        "locking",
+        "short-window",
+        "attribution"
+      ],
+      "members": [
+        {
+          "classifier": "episode.pileup_cause",
+          "modifier": "row_locks",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "episode.row_lock_wait",
+          "modifier": "sustained",
+          "weight": 0.7,
+          "or": [
+            "prevailing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.pileup_unattributed",
+      "title": "The pile-up coincides with none of the usual resources",
+      "doc": "More threads run than there are CPUs, yet the CPUs are not busy, storage is not waited on and row locks are few. The queue is elsewhere: server-level locks, internal mutexes, the network, or the commit path when no processlist was captured. The thread-state profile and the mutex and semaphore evidence are where to look.",
+      "tags": [
+        "short-window",
+        "attribution",
+        "contention"
+      ],
+      "members": [
+        {
+          "classifier": "episode.pileup_cause",
+          "modifier": "other",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "episode.pileup",
+          "modifier": "sustained",
+          "weight": 0.7,
+          "or": [
+            "prevailing"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.snapshot_only",
+      "title": "The capture is only a snapshot",
+      "doc": "A few seconds of data: point-in-time evidence (thread states, configuration, InnoDB status) decides, and anything about trends, periodicity or recovery cannot. A quiet result here means 'not seen', not 'healthy'.",
+      "tags": [
+        "non_finding",
+        "quality",
+        "short-window"
+      ],
+      "members": [
+        {
+          "classifier": "capture.layout",
+          "modifier": "snapshot",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "incident.collection_quality",
+          "modifier": "short_window",
+          "or": [
+            "single_iteration"
+          ],
+          "weight": 0.4,
+          "doc": "pt-stalk was configured for a short run, so the length is by design rather than a failure"
+        }
+      ],
+      "decisive": true
+    }
+  ]
+}

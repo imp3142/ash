@@ -1,0 +1,934 @@
+{
+  "pack": "short-window",
+  "description": "Evidence that holds on short and sharded captures: what every active thread is doing, pooled over snapshots; how the capture is laid out; and 0/1 condition series whose run length and shard hits replace the shape algorithms when there are too few samples.",
+  "features": [
+    {
+      "name": "mysql.processlist.app_active_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Application threads doing work at each snapshot: not idle, not replication, the event scheduler or the collector's own query. The denominator of the thread-state census: summed over the snapshots it is the number of thread-samples, which stays large on a short capture of a busy server because every snapshot sees every thread.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "census",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.exec_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads executing a statement inside the server: reading, writing, optimising. A census dominated by execution is busy, not blocked: the next question is CPU or IO, not locks.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^(executing|Sending data|Searching rows for update|updating|update|insert|deleting from (main|reference) tables?|(Update|Delete|Write)_rows.*|preparing|optimizing|statistics|System lock|starting)$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.commit_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads finishing a commit: flushing the redo log and binary log, waiting for a semi-synchronous replica or for Galera certification. Many of them at once means the commit path -- fsync latency, sync_binlog, a slow replica ACK, flow control -- is the bottleneck, whatever the statements are.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census",
+        "commit"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^(query end|waiting for handler commit|Waiting for semi-?sync ACK.*|wsrep: ?(replicating and certifying|in pre-commit|pre-commit|committing|initiating replication|replicating).*|Waiting for (the )?binlog.*|Waiting for flow control)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.semisync_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads waiting for a semi-synchronous replica to acknowledge. Every commit on the source waits for the network round trip and the replica's relay-log write.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census",
+        "replication"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)semi-?sync"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.lock_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads waiting for a lock the server grants: metadata, table, global read, commit, backup or user locks. InnoDB row-lock waits do not appear here (they show as executing), so this is the lock queue above the storage engine.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census",
+        "locking"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^(Waiting for .*lock.*|Locked|Table lock)$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.table_cache_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads opening, closing or waiting to flush tables. A pile-up here means the table cache is too small for the schema, a FLUSH TABLES is queued behind a long query, or the dictionary is contended -- never the statements' own work.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census",
+        "table_cache"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^(Opening tables?|closing tables|Waiting for table flush|Reopen tables|checking table|Waiting for tables)$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.tmp_table_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads building, copying or converting internal temporary tables. When they pile up the temporary tables are large or spilling to disk.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census",
+        "tmp"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)(tmp table|converting HEAP to (ondisk|MyISAM)|Copying to group table)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.sort_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads sorting: filesort without a usable index. Shares CPU and, past sort_buffer_size, temporary files.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^(Sorting result|Creating sort index|Sorting for (group|order)|Sorting index)$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.client_io_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads waiting on the network to the client: a result the client reads slowly, or a large packet arriving. Many at once point outside the server -- a slow application, a saturated link, a proxy.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census",
+        "network"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^(Sending to client|Writing to net|Reading from net|Receiving from client)$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.cleanup_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in end-of-statement housekeeping. A pile-up here is a known sign of a slow slow-log or general-log device, of query cache invalidation, or (on 5.x) of binary log work happening after the statement.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)^(freeing items|cleaning up|end|logging slow query|closing tables)$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.query_cache_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Threads in a query cache state. The query cache is guarded by one mutex; on a concurrent workload with writes it serialises every query.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "states",
+        "census",
+        "query_cache"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "Command",
+            "op": "nre",
+            "value": "(?i)^(Sleep|Daemon|Binlog Dump|Binlog Dump GTID|Killed)$"
+          },
+          {
+            "field": "User",
+            "op": "nre",
+            "value": "(?i)^(system user|event_scheduler)$"
+          },
+          {
+            "field": "Info",
+            "op": "nre",
+            "value": "(?i)processlist"
+          },
+          {
+            "field": "State",
+            "op": "re",
+            "value": "(?i)query cache"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.processlist.unauthenticated_count",
+      "type": "timeseries",
+      "unit": "threads",
+      "doc": "Connections that have not finished logging in. A pile-up is the classic signature of reverse DNS lookups (skip_name_resolve off) or a slow authentication plugin: every new connection waits before it can run anything.",
+      "tags": [
+        "mysql",
+        "processlist",
+        "census",
+        "connections"
+      ],
+      "source": {
+        "kind": "record",
+        "file": "*-processlist",
+        "agg": "count",
+        "where": [
+          {
+            "field": "User",
+            "op": "re",
+            "value": "(?i)^unauthenticated user$"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mysql.census.thread_samples",
+      "type": "numeric",
+      "unit": "thread-samples",
+      "doc": "Active application threads summed over every processlist snapshot: how much evidence the thread-state census rests on. Four snapshots of fifty busy threads are two hundred observations, enough to profile the server even though the capture is short.",
+      "tags": [
+        "mysql",
+        "census",
+        "quality"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.app_active_count})"
+      }
+    },
+    {
+      "name": "mysql.census.snapshots",
+      "type": "numeric",
+      "unit": "snapshots",
+      "doc": "Processlist snapshots in the capture.",
+      "tags": [
+        "mysql",
+        "census",
+        "quality"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "count({mysql.processlist.app_active_count})"
+      }
+    },
+    {
+      "name": "mysql.census.exec_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'exec' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.exec_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.commit_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'commit' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.commit_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.semisync_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'semisync' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.semisync_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.lock_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'lock' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.lock_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.table_cache_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'table_cache' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.table_cache_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.tmp_table_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'tmp_table' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.tmp_table_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.sort_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'sort' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.sort_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.client_io_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'client_io' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.client_io_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.cleanup_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'cleanup' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.cleanup_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.query_cache_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'query_cache' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.query_cache_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.unauthenticated_share",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the active thread-samples in the 'unauthenticated' state class, pooled over every snapshot. A proportion rather than a level, so it reads the same on a 4-core and a 96-core server and on one snapshot or a hundred.",
+      "tags": [
+        "mysql",
+        "census",
+        "ratio"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "sum({mysql.processlist.unauthenticated_count}) / max(1, {mysql.census.thread_samples})"
+      }
+    },
+    {
+      "name": "mysql.census.peak_per_cpu",
+      "type": "numeric",
+      "unit": "threads/cpu",
+      "doc": "The most application threads active in any one snapshot, per CPU. Above 1 they queue for CPU or for something else.",
+      "tags": [
+        "mysql",
+        "census",
+        "concurrency"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "max({mysql.processlist.app_active_count}) / max(1, coalesce({os.cpu.virtual}, {os.cpu.count}))"
+      }
+    },
+    {
+      "name": "collection.shards",
+      "type": "numeric",
+      "unit": "shards",
+      "doc": "Separate stretches the capture is made of. pt-stalk with --sleep, or a ticket's collections taken minutes apart, leave gaps; a gap longer than five sampling steps (and ten seconds) starts a new shard. Rates bridge the gaps as averages; shapes, trends and jumps do not mean the same across them.",
+      "tags": [
+        "collection",
+        "quality",
+        "shards"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "coalesce({mysql.status.Uptime.shards}, {os.load.1m.shards}, {mysql.processlist.app_active_count.shards})"
+      }
+    },
+    {
+      "name": "collection.coverage",
+      "type": "numeric",
+      "unit": "ratio",
+      "doc": "Share of the capture's wall-clock span that was actually sampled. 1 is one continuous capture; 0.1 is a few short shards spread across a long period, where a problem can happen entirely between them.",
+      "tags": [
+        "collection",
+        "quality",
+        "shards"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "coalesce({mysql.status.Uptime.coverage}, {os.load.1m.coverage}, {mysql.processlist.app_active_count.coverage})"
+      }
+    },
+    {
+      "name": "collection.sampled_s",
+      "type": "numeric",
+      "unit": "s",
+      "doc": "Seconds of the incident the capture actually saw, summed over its shards.",
+      "tags": [
+        "collection",
+        "quality",
+        "shards"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "(coalesce({mysql.status.Uptime.coverage}, {os.load.1m.coverage}, {mysql.processlist.app_active_count.coverage})) * (coalesce({mysql.status.Uptime.span_s}, {os.load.1m.span_s}, {mysql.processlist.app_active_count.span_s}))"
+      }
+    },
+    {
+      "name": "collection.samples",
+      "type": "numeric",
+      "unit": "samples",
+      "doc": "Samples of the main status series. Below about twelve the shape, trend, periodicity and residual algorithms cannot decide, and the per-condition run lengths and shard hits in this pack are what is left.",
+      "tags": [
+        "collection",
+        "quality"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "coalesce({mysql.status.Uptime.count}, {os.load.1m.count}, {mysql.processlist.app_active_count.count})"
+      }
+    },
+    {
+      "name": "mysql.cond.pileup",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where more statements run at once than there are CPUs (and at least four): work is queueing for CPU or for something it waits on. Its accessors .nonzero_ratio, .longest_run and .shard_hit say how often, for how long without a break, and in how many shards.",
+      "tags": [
+        "condition",
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Threads_running} > max(4, max(1, coalesce({os.cpu.virtual}, {os.cpu.count})))"
+      }
+    },
+    {
+      "name": "mysql.cond.stall",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where throughput falls below a fifth of its median while threads are still running: the server stopped completing work without the clients going away. A global mutex, a FLUSH or checkpoint that blocks writers, a stalled fsync. Two samples are enough to see one. The threshold rises with the number of CPUs; when the capture does not say how many there are, the fixed floor applies.",
+      "tags": [
+        "condition",
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "({mysql.status.Questions.per_s} < 0.2 * max(1, median({mysql.status.Questions.per_s}))) * ({mysql.status.Threads_running} >= max(4, 0.5 * coalesce({os.cpu.virtual}, {os.cpu.count}, 0)))"
+      }
+    },
+    {
+      "name": "mysql.cond.row_lock_wait",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where a meaningful number of statements wait for InnoDB row locks at once. The threshold rises with the number of CPUs; when the capture does not say how many there are, the fixed floor applies.",
+      "tags": [
+        "condition",
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.status.Innodb_row_lock_current_waits} >= max(2, 0.25 * coalesce({os.cpu.virtual}, {os.cpu.count}, 0))"
+      }
+    },
+    {
+      "name": "mysql.cond.commit_wait",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 in the processlist snapshots where many threads are finishing a commit at once: the commit path (redo and binlog fsync, semi-sync, Galera certification) is the queue. The threshold rises with the number of CPUs; when the capture does not say how many there are, the fixed floor applies.",
+      "tags": [
+        "condition",
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.processlist.commit_count} >= max(2, 0.25 * coalesce({os.cpu.virtual}, {os.cpu.count}, 0))"
+      }
+    },
+    {
+      "name": "mysql.cond.lock_queue",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 in the processlist snapshots where two or more threads wait for a server-level lock (metadata, table, global read, backup, user).",
+      "tags": [
+        "condition",
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.processlist.lock_count} >= 2"
+      }
+    },
+    {
+      "name": "os.cond.iowait",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where more than a fifth of CPU time is spent waiting for IO.",
+      "tags": [
+        "condition",
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.cpu.iowait_pct} > 20"
+      }
+    },
+    {
+      "name": "os.cond.cpu_busy",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where the CPUs are more than 90% busy.",
+      "tags": [
+        "condition",
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.cpu.busy_pct} > 90"
+      }
+    },
+    {
+      "name": "os.cond.run_queue",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where half again as many processes wait to run as there are CPUs.",
+      "tags": [
+        "condition",
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.vmstat.runnable} > 1.5 * max(1, coalesce({os.cpu.virtual}, {os.cpu.count}))"
+      }
+    },
+    {
+      "name": "os.cond.blocked",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where several processes are in uninterruptible sleep, almost always waiting for storage.",
+      "tags": [
+        "condition",
+        "shards",
+        "short-window",
+        "saturation"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{os.vmstat.blocked} >= max(2, 0.125 * max(1, coalesce({os.cpu.virtual}, {os.cpu.count})))"
+      }
+    },
+    {
+      "name": "mysql.cond.pileup_iowait",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where a pile-up coincides with heavy IO wait. Counting coincidences rather than correlating levels attributes a pile-up on a capture far too short for a correlation to reach significance.",
+      "tags": [
+        "condition",
+        "short-window",
+        "attribution"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.cond.pileup} * {os.cond.iowait}"
+      }
+    },
+    {
+      "name": "mysql.cond.pileup_cpu",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where a pile-up coincides with busy CPUs. Counting coincidences rather than correlating levels attributes a pile-up on a capture far too short for a correlation to reach significance.",
+      "tags": [
+        "condition",
+        "short-window",
+        "attribution"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.cond.pileup} * {os.cond.cpu_busy}"
+      }
+    },
+    {
+      "name": "mysql.cond.pileup_row_lock",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where a pile-up coincides with many InnoDB row-lock waits. Counting coincidences rather than correlating levels attributes a pile-up on a capture far too short for a correlation to reach significance.",
+      "tags": [
+        "condition",
+        "short-window",
+        "attribution"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.cond.pileup} * {mysql.cond.row_lock_wait}"
+      }
+    },
+    {
+      "name": "mysql.cond.pileup_commit",
+      "type": "timeseries",
+      "unit": "bool",
+      "doc": "1 where a pile-up coincides with many threads finishing commits (processlist snapshots only). Counting coincidences rather than correlating levels attributes a pile-up on a capture far too short for a correlation to reach significance.",
+      "tags": [
+        "condition",
+        "short-window",
+        "attribution"
+      ],
+      "source": {
+        "kind": "expr",
+        "expr": "{mysql.cond.pileup} * {mysql.cond.commit_wait}"
+      }
+    }
+  ]
+}
