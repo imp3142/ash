@@ -7,6 +7,7 @@ import (
 
 	"ash/internal/feature"
 	"ash/internal/lockdump"
+	"ash/internal/queries"
 	"ash/internal/sessions"
 	"ash/internal/slowlog"
 )
@@ -14,7 +15,7 @@ import (
 var knownKinds = map[string]bool{
 	"kv": true, "ts_kv": true, "columnar": true, "boxtable": true,
 	"record": true, "regex": true, "section_kv": true, "file_state": true,
-	"expr": true, "vm": true, "sessions": true, "lockdump": true, "slowlog": true,
+	"expr": true, "vm": true, "sessions": true, "lockdump": true, "slowlog": true, "queries": true,
 }
 
 var refRe = regexp.MustCompile(`\{([^}]+)\}`)
@@ -102,6 +103,10 @@ func Validate(reg *feature.Registry) []string {
 			}
 			if s.File == "" {
 				bad(r, "kind lockdump needs a \"file\" naming the log or status capture to read")
+			}
+		case "queries":
+			if _, ok := queries.Keys[s.Key]; !ok {
+				bad(r, "kind queries has no measure %q", s.Key)
 			}
 		case "sessions":
 			if _, ok := sessions.Keys[s.Key]; !ok {

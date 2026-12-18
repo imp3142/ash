@@ -9,6 +9,7 @@ import (
 	"ash/internal/feature"
 	"ash/internal/lockdump"
 	"ash/internal/parse"
+	"ash/internal/queries"
 	"ash/internal/sessions"
 )
 
@@ -23,6 +24,8 @@ type Engine struct {
 
 	sess  *sessions.Model           // built on first use; see Sessions
 	dumps map[string]*lockdump.Dump // per file glob; see lockDump
+	qcat  *queries.Catalog          // built on first use; see Queries
+	qms   map[string]queries.Measure
 
 	// ExprEval is installed by the derive package to keep the expression
 	// language out of the extraction core.
@@ -144,6 +147,9 @@ func (e *Engine) extract(r *feature.Rule, s *feature.Source) []*feature.Value {
 	}
 	if s.Kind == "vm" {
 		return e.vm(r, s)
+	}
+	if s.Kind == "queries" {
+		return []*feature.Value{e.queriesValue(r, s)}
 	}
 	if e.C.pmm != nil && s.Kind != "expr" {
 		return []*feature.Value{missing(r, "", "a PMM capture has no "+s.Kind+" source")}

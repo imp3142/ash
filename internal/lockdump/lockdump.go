@@ -111,12 +111,15 @@ type Dump struct {
 }
 
 var (
-	trxRe    = regexp.MustCompile(`^(?:---)?TRANSACTION (\d+), ACTIVE (\d+)(?: sec)?\s*(.*)$`)
-	waitRe   = regexp.MustCompile(`^LOCK WAIT (\d+) lock struct\(s\), heap size \d+(?:, (\d+) row lock\(s\))?`)
-	rowsRe   = regexp.MustCompile(`(\d+) row lock\(s\)`)
-	threadRe = regexp.MustCompile(`^MySQL thread id (\d+), OS thread handle \S+, query id \d+\s*(.*)$`)
-	recRe    = regexp.MustCompile("^RECORD LOCKS space id (\\d+) page no (\\d+) n bits \\d+ index (\\S+) of table (\\S+) trx id \\S+ lock[_ ]mode (\\S+)(.*)$")
-	heapRe   = regexp.MustCompile(`^Record lock, heap no (\d+)`)
+	trxRe = regexp.MustCompile(`^(?:---)?TRANSACTION (\d+), ACTIVE (?:\(PREPARED\) )?(\d+)(?: sec)?\s*(.*)$`)
+	// A session with no transaction open: what follows it is not a
+	// transaction's.
+	idleTrxRe = regexp.MustCompile(`^(?:---)?TRANSACTION \d+, not started`)
+	waitRe    = regexp.MustCompile(`^LOCK WAIT (\d+) lock struct\(s\), heap size \d+(?:, (\d+) row lock\(s\))?`)
+	rowsRe    = regexp.MustCompile(`(\d+) row lock\(s\)`)
+	threadRe  = regexp.MustCompile(`^MySQL thread id (\d+), OS thread handle \S+, query id \d+\s*(.*)$`)
+	recRe     = regexp.MustCompile("^RECORD LOCKS space id (\\d+) page no (\\d+) n bits \\d+ index (\\S+) of table (\\S+) trx id \\S+ lock[_ ]mode (\\S+)(.*)$")
+	heapRe    = regexp.MustCompile(`^Record lock, heap no (\d+)`)
 	// A dated line from the error log, which ends whatever came before it.
 	datedRe   = regexp.MustCompile(`^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d|^\d{6}\s+\d{1,2}:\d\d:\d\d`)
 	holdsRe   = regexp.MustCompile(`\*\*\* \(\d+\) HOLDS THE LOCK`)
@@ -200,6 +203,11 @@ func Parse(file string, lines []string) *Dump {
 				tx.Rolled = true
 			}
 			inQuery = false
+			continue
+		}
+		if idleTrxRe.MatchString(t) {
+			closeLock()
+			cur, inQuery, nextWaiting = nil, false, false
 			continue
 		}
 		if m := trxRe.FindStringSubmatch(t); m != nil {

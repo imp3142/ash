@@ -265,6 +265,8 @@ func run(args []string) error {
 		return cmdShow(&o, fl.Args())
 	case "info":
 		return cmdInfo(&o)
+	case "queries":
+		return cmdQueries(&o)
 	case "config":
 		return cmdConfig(&o)
 	case "mcp":
@@ -298,6 +300,10 @@ stage #1, features:
                  [-series] [-stats] [-all]
   ashx accessors
   ashx info      -dir <attachment>
+  ashx queries   -dir <attachment> [-all] [-format json]
+                 the statements the capture shows -- processlist, InnoDB
+                 status, error-log deadlocks, slow log -- each distinct
+                 statement once, with how it ran and its flags
 
   extract, classify and info read one attachment: a pt-stalk directory or
   archive, a pmm-dump (-service picks the MySQL service when it holds several)

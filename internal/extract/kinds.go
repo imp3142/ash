@@ -546,9 +546,18 @@ func recNumber(rec parse.Record, field string) float64 {
 	return 0
 }
 
+// maxWhereText bounds the text a where-regex reads. A multi-row INSERT's
+// Info can be megabytes; its first kilobytes say what it is, and matching a
+// pattern over all of it, per row and per rule, cost minutes on a capture.
+// The session model reads statements the same way.
+const maxWhereText = 4096
+
 func matchWhere(rec parse.Record, where []feature.Where) bool {
 	for _, w := range where {
 		got, present := rec.Get(w.Field)
+		if len(got) > maxWhereText {
+			got = got[:maxWhereText]
+		}
 		got = strings.TrimSpace(got)
 		switch w.Op {
 		case "present":
@@ -999,7 +1008,7 @@ func (e *Engine) Matches(name string, max int) ([]MatchedLine, int) {
 		s := &srcs[i]
 		// A session measure's "lines" are the sessions behind it: the
 		// thread, its account and the statement, where the measure peaked.
-		if s.Kind == "lockdump" || s.Kind == "slowlog" {
+		if s.Kind == "lockdump" || s.Kind == "slowlog" || s.Kind == "queries" {
 			if out := e.Culprits(name, max); len(out) > 0 {
 				return out, len(out)
 			}

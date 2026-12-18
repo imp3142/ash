@@ -5,8 +5,8 @@ package extract
 import (
 	"bufio"
 	"fmt"
-	"math"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"

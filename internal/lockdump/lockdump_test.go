@@ -85,3 +85,32 @@ func TestNotADump(t *testing.T) {
 		t.Error("one TRANSACTION line is not a dump")
 	}
 }
+
+// A PREPARED transaction and a session with none are headers of their own:
+// their statement lines must not run on into the transaction above them.
+func TestPreparedAndNotStartedHeaders(t *testing.T) {
+	lines := []string{
+		"---TRANSACTION 135683, ACTIVE 3 sec starting index read",
+		"mysql tables in use 1, locked 1",
+		"MySQL thread id 1217, OS thread handle 1397, query id 1332927 localhost 127.0.0.1 app updating",
+		"DELETE FROM t WHERE id=5007",
+		"Trx read view will not see trx with id >= 135683, sees < 58088",
+		"---TRANSACTION 135742, ACTIVE (PREPARED) 0 sec",
+		"4 lock struct(s), heap size 1128, 3 row lock(s), undo log entries 4",
+		"MySQL thread id 1194, OS thread handle 1397, query id 1333058 localhost 127.0.0.1 app waiting for handler commit",
+		"COMMIT",
+		"---TRANSACTION 421, not started",
+		"MySQL thread id 12, OS thread handle 1397, query id 99 localhost root starting",
+		"SHOW ENGINE INNODB STATUS",
+	}
+	d := lockdump.Parse("x", lines)
+	if len(d.Trx) != 2 {
+		t.Fatalf("want 2 transactions, got %d", len(d.Trx))
+	}
+	if d.Trx[0].Query != "DELETE FROM t WHERE id=5007" {
+		t.Errorf("first statement ran on: %q", d.Trx[0].Query)
+	}
+	if d.Trx[1].Query != "COMMIT" || d.Trx[1].Thread != "1194" {
+		t.Errorf("prepared transaction read as %+v", d.Trx[1])
+	}
+}

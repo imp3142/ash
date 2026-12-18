@@ -1,0 +1,462 @@
+{
+  "pack": "queries",
+  "description": "Clusters over the statement catalog: schema changes that block or copy, DDL in Galera TOI, replicated DDL, online schema change tools, backups holding locks, unbounded and long writes, killed rollbacks, locking-read contention, one dominant statement, and a pile-up ASH cannot attribute to a statement.",
+  "clusters": [
+    {
+      "name": "cluster.ddl_blocks_workload",
+      "title": "A schema change holds up the workload",
+      "doc": "A schema change was running while sessions queued for a metadata lock. The queue is either behind the DDL itself or behind the exclusive lock it waits to take at its start or end, and everything after it queues too. Name the DDL, its table, and the transaction it waits for.",
+      "tags": [
+        "queries",
+        "ddl",
+        "locking"
+      ],
+      "members": [
+        {
+          "classifier": "query.ddl",
+          "modifier": "running",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.ddl_impact",
+          "modifier": "blocking",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.wait_share",
+          "modifier": "high",
+          "weight": 0.6,
+          "or": [
+            "notable"
+          ]
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.ddl_table_copy",
+      "title": "An ALTER copies the table",
+      "doc": "A schema change ran with ALGORITHM=COPY (state 'copy to tmp table'): the table is rebuilt row by row and writes to it are blocked until it finishes. Check whether the change could run INPLACE or INSTANT on this version.",
+      "tags": [
+        "queries",
+        "ddl"
+      ],
+      "members": [
+        {
+          "classifier": "query.ddl",
+          "modifier": "running",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.ddl_method",
+          "modifier": "copying",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.ddl_runtime",
+          "modifier": "long",
+          "weight": 0.7,
+          "or": [
+            "very_long"
+          ]
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.ddl_table_rebuild",
+      "title": "A schema change rebuilds a large table",
+      "doc": "A long-running schema change that rebuilds the whole table (column type, primary key, charset, engine, OPTIMIZE): heavy read and write IO for its length, and the same rebuild again on every replica or Galera peer.",
+      "tags": [
+        "queries",
+        "ddl",
+        "io"
+      ],
+      "members": [
+        {
+          "classifier": "query.ddl_method",
+          "modifier": "rebuild",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.ddl_runtime",
+          "modifier": "long",
+          "weight": 0.8,
+          "or": [
+            "very_long"
+          ]
+        },
+        {
+          "classifier": "query.ddl",
+          "modifier": "running",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "cluster.pxc_toi_stall",
+      "title": "A DDL in Total Order Isolation stalls the cluster",
+      "doc": "A schema change ran in Galera Total Order Isolation: every node runs it at the same point, and no node commits anything else until it ends. Writes queue on the commit path cluster-wide. Use pt-online-schema-change, RSU done node by node, or NBO for long changes.",
+      "tags": [
+        "queries",
+        "ddl",
+        "galera",
+        "pxc"
+      ],
+      "members": [
+        {
+          "classifier": "pxc.statement_states",
+          "modifier": "toi",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "pxc.osu_method",
+          "modifier": "toi",
+          "weight": 0.7
+        },
+        {
+          "classifier": "query.ddl_runtime",
+          "modifier": "long",
+          "weight": 0.6,
+          "or": [
+            "very_long"
+          ]
+        },
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "commit",
+          "weight": 0.5
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.replicated_ddl",
+      "title": "A DDL from elsewhere is being applied",
+      "doc": "A replication or wsrep applier thread was running a schema change: a DDL issued on the source or another node. On an asynchronous replica the lag grows for its length; on Galera it is TOI on this node.",
+      "tags": [
+        "queries",
+        "ddl",
+        "replication"
+      ],
+      "members": [
+        {
+          "classifier": "query.ddl_method",
+          "modifier": "applied",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.ddl_runtime",
+          "modifier": "long",
+          "weight": 0.7,
+          "or": [
+            "very_long"
+          ]
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.online_schema_change",
+      "title": "An online schema change tool is copying a table",
+      "doc": "pt-online-schema-change or gh-ost was at work: chunked INSERT ... SELECT copies (with shared locks on the rows read), triggers or binlog-driven writes on the original table, and a cut-over RENAME that needs a metadata lock. Load and lock waits during the copy are expected.",
+      "tags": [
+        "queries",
+        "ddl",
+        "maintenance"
+      ],
+      "members": [
+        {
+          "classifier": "query.maintenance",
+          "modifier": "schema_change_tool",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.risky_shapes",
+          "modifier": "insert_select",
+          "weight": 0.7
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.backup_during_incident",
+      "title": "A backup holds server locks",
+      "doc": "Backup statements (a logical dump's scans, FLUSH TABLES WITH READ LOCK, a backup lock) ran while statements waited for server-level locks: writes stopped behind the backup's global or table locks.",
+      "tags": [
+        "queries",
+        "backup",
+        "locking"
+      ],
+      "members": [
+        {
+          "classifier": "query.maintenance",
+          "modifier": "backup",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.wait_share",
+          "modifier": "high",
+          "weight": 0.7,
+          "or": [
+            "notable"
+          ]
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.unbounded_write",
+      "title": "An UPDATE or DELETE touches every row",
+      "doc": "An UPDATE or DELETE with no WHERE ran: every row of the table, locked until commit, one large undo and binlog event, and on Galera one write set every node applies.",
+      "tags": [
+        "queries",
+        "shapes",
+        "locking"
+      ],
+      "members": [
+        {
+          "classifier": "query.risky_shapes",
+          "modifier": "unbounded_write",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.long_running",
+          "modifier": "long_write",
+          "weight": 0.4
+        },
+        {
+          "classifier": "query.lock_statements",
+          "modifier": "lock_waits",
+          "weight": 0.4,
+          "or": [
+            "deadlocks"
+          ]
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.long_write_transaction",
+      "title": "One long write holds the server",
+      "doc": "A write ran for a minute or more while other statements waited for its row locks: one large transaction. Purge falls behind it, a kill rolls it back for as long again, and on Galera it is a large write set.",
+      "tags": [
+        "queries",
+        "latency",
+        "locking"
+      ],
+      "members": [
+        {
+          "classifier": "query.long_running",
+          "modifier": "long_write",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.lock_statements",
+          "modifier": "lock_waits",
+          "weight": 0.8
+        }
+      ]
+    },
+    {
+      "name": "cluster.killed_rollback",
+      "title": "A killed statement is still rolling back",
+      "doc": "A session was killed and has been rolling back for a while. Its locks stay held until the rollback ends; killing it again or restarting does not make it faster (a restart redoes the rollback during recovery).",
+      "tags": [
+        "queries",
+        "rollback"
+      ],
+      "members": [
+        {
+          "classifier": "query.killed",
+          "modifier": "rolling_back",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.long_running",
+          "modifier": "long_write",
+          "weight": 0.7
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.locking_read_contention",
+      "title": "Locking reads collide",
+      "doc": "SELECT ... FOR UPDATE / FOR SHARE take a large share of the work and InnoDB shows statements waiting for record locks: row and gap locks held until commit, serialising sessions. Under REPEATABLE READ the gap locks also block inserts.",
+      "tags": [
+        "queries",
+        "shapes",
+        "locking"
+      ],
+      "members": [
+        {
+          "classifier": "query.risky_shapes",
+          "modifier": "locking_reads",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.lock_statements",
+          "modifier": "lock_waits",
+          "weight": 0.8,
+          "or": [
+            "deadlocks"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cluster.one_statement_dominates",
+      "title": "One statement takes the server",
+      "doc": "One statement (literals removed) took most of the running work, and the statements were visible enough to say so. Tune or throttle that statement first.",
+      "tags": [
+        "queries",
+        "workload"
+      ],
+      "members": [
+        {
+          "classifier": "query.concentration",
+          "modifier": "dominant",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "query.visibility",
+          "modifier": "full",
+          "weight": 0.7
+        }
+      ]
+    },
+    {
+      "name": "cluster.pileup_of_unseen_statements",
+      "title": "Threads pile up running statements the capture cannot name",
+      "doc": "The running threads piled up, but the processlist showed no statement text for most of them (prepared statements, stored routines, drivers): ASH cannot say which query. Ask for performance_schema statement digests or a slow log.",
+      "tags": [
+        "queries",
+        "workload",
+        "quality"
+      ],
+      "members": [
+        {
+          "classifier": "query.visibility",
+          "modifier": "blind",
+          "weight": 1.0,
+          "required": true
+        },
+        {
+          "classifier": "episode.pileup",
+          "modifier": "sustained",
+          "weight": 0.7,
+          "or": [
+            "prevailing"
+          ]
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.scan_shaped_search",
+      "title": "Searches that cannot use an index",
+      "doc": "LIKE '%...' searches or deep LIMIT offsets take a large share of the work while threads are executing: each reads far more rows than it returns.",
+      "tags": [
+        "queries",
+        "shapes",
+        "cpu"
+      ],
+      "members": [
+        {
+          "classifier": "query.risky_shapes",
+          "modifier": "leading_wildcard",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "large_offset"
+          ]
+        },
+        {
+          "classifier": "mysql.thread_state_profile",
+          "modifier": "executing",
+          "weight": 0.7
+        }
+      ]
+    },
+    {
+      "name": "cluster.pxc_conflict_replays",
+      "title": "Write conflicts between PXC nodes",
+      "doc": "Transactions were replaying or being aborted for replicated ones: the same rows written on more than one node. Send writes for those rows to one node.",
+      "tags": [
+        "queries",
+        "galera",
+        "pxc",
+        "conflict"
+      ],
+      "members": [
+        {
+          "classifier": "pxc.statement_states",
+          "modifier": "replays",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "aborts"
+          ]
+        },
+        {
+          "classifier": "query.lock_statements",
+          "modifier": "deadlocks",
+          "weight": 0.7
+        }
+      ],
+      "decisive": true
+    },
+    {
+      "name": "cluster.pxc_strict_violations",
+      "title": "Statements PXC strict mode refuses or warns about",
+      "doc": "Statements pxc_strict_mode checks (LOCK TABLES, GET_LOCK, FLUSH TABLES WITH READ LOCK, CREATE TABLE ... SELECT) ran on a PXC node that does not enforce it: they are not replicated as the application expects.",
+      "tags": [
+        "queries",
+        "galera",
+        "pxc",
+        "config"
+      ],
+      "members": [
+        {
+          "classifier": "pxc.strict_mode",
+          "modifier": "permissive",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "disabled"
+          ]
+        },
+        {
+          "classifier": "query.risky_shapes",
+          "modifier": "explicit_locks",
+          "weight": 1.0,
+          "required": true,
+          "or": [
+            "create_select"
+          ]
+        },
+        {
+          "classifier": "pxc.osu_method",
+          "modifier": "toi",
+          "weight": 0.3
+        }
+      ],
+      "decisive": true
+    }
+  ]
+}

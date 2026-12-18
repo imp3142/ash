@@ -299,6 +299,29 @@ slow log has one. `load`, `lock_load` and `finished` are per-minute series
 with real times; the rest are scalars about the problem window. The
 statements behind each are evidence.
 
+### `queries` — the statement catalog
+`key` (one of `queries.Keys`), `file` (documentation only). Reads every
+statement the capture shows into one catalog, one entry per distinct
+statement with its literals removed. The sources are the processlist's
+`Info`, the statements InnoDB prints beside its transactions and deadlocks
+(`*-innodbstatus*` and the error log), and an attached slow log. Each entry
+keeps:
+- what its text says (`queries.Traits`): its kind, the DDL kind and ALTER
+  operations, `ALGORITHM=`/`LOCK=`, locking reads, missing WHERE, IN-list
+  and offset sizes, backup and online-schema-change markers;
+- how it ran: thread-samples, copies at once, longest age, thread states,
+  lock waits, deadlocks, slow-log time.
+
+Every key gives a scalar: a count, a share or an age. The keys in
+`queries.Needs` need processlist snapshots and are missing without them.
+The others are missing only when no statement source was captured.
+`ashx queries -dir <attachment>` lists the flagged entries.
+docs/quirks/ holds the MySQL and PXC manual findings behind the shapes.
+
+```json
+{ "kind": "queries", "file": "*-processlist", "key": "ddl_running_max_s" }
+```
+
 ### `vm` — a PMM dump's VictoriaMetrics series
 `metric`, `labels`, `instance_label`, `rate`, `agg`, `per`, `reduce`, `value_label`
 

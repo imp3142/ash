@@ -65,6 +65,9 @@ func (e *Engine) Culprits(name string, max int) []MatchedLine {
 	if r.Source.Kind == "slowlog" {
 		return e.slowCulprits(r.Source.Key, max)
 	}
+	if r.Source.Kind == "queries" {
+		return e.queryCulprits(r.Source.Key, max)
+	}
 	if r.Source.Kind == "lockdump" {
 		m, ok := e.lockDump(r.Source.File).Measures()[r.Source.Key]
 		if !ok || m.Culprit == "" || m.Value == 0 {

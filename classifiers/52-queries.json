@@ -1,0 +1,668 @@
+{
+  "pack": "queries",
+  "description": "Classifiers over the statement catalog (features pack 'queries'): what statements ran, which of them were schema changes and how, maintenance and backup work, the risky shapes the MySQL manual warns about, long and killed statements, and the PXC statement states and settings. Each decides on processlist snapshots alone where it can, so a short capture is enough.",
+  "classifiers": [
+    {
+      "name": "query.visibility",
+      "title": "Statement Visibility",
+      "doc": "How much of the running work the capture can name: the share of running application thread-samples whose statement text the processlist showed. Prepared statements, stored routines and some drivers leave Info empty; when most of it is, no statement-level verdict can be trusted and ASH should say it cannot tell which query.",
+      "tags": [
+        "queries",
+        "meta",
+        "quality"
+      ],
+      "metric": "{mysql.query.identified_share}",
+      "unit": "ratio",
+      "requires": [
+        "mysql.query.identified_share"
+      ],
+      "groups": [
+        {
+          "name": "coverage",
+          "modifiers": [
+            {
+              "name": "blind",
+              "down": [
+                0.3,
+                0.6
+              ]
+            },
+            {
+              "name": "partial",
+              "band": [
+                0.3,
+                0.6,
+                0.8,
+                0.95
+              ]
+            },
+            {
+              "name": "full",
+              "up": [
+                0.8,
+                0.95
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.concentration",
+      "title": "Statement Concentration",
+      "doc": "How much of the running work one statement (literals removed) takes, pooled over every snapshot. A dominant statement is the place to start whatever else is wrong; a spread load points at the server, not a query.",
+      "tags": [
+        "queries",
+        "workload"
+      ],
+      "metric": "{mysql.query.top_share}",
+      "unit": "ratio",
+      "requires": [
+        "mysql.query.top_share",
+        "mysql.query.identified_share"
+      ],
+      "applies_when": "{mysql.query.identified_share} >= 0.5",
+      "groups": [
+        {
+          "name": "share",
+          "modifiers": [
+            {
+              "name": "spread",
+              "down": [
+                0.2,
+                0.4
+              ]
+            },
+            {
+              "name": "concentrated",
+              "band": [
+                0.2,
+                0.4,
+                0.6,
+                0.8
+              ]
+            },
+            {
+              "name": "dominant",
+              "up": [
+                0.6,
+                0.8
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.ddl",
+      "title": "Schema Change Activity",
+      "doc": "Whether a schema change (ALTER, CREATE/DROP INDEX, DROP, TRUNCATE, OPTIMIZE, RENAME, CREATE ... SELECT) was seen, and whether it was running or only queued for its metadata lock. A schema change during an incident is the first thing to rule in or out.",
+      "tags": [
+        "queries",
+        "ddl"
+      ],
+      "requires": [
+        "mysql.query.ddl_seen",
+        "mysql.query.ddl_running"
+      ],
+      "groups": [
+        {
+          "name": "activity",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "running",
+              "when": "min(1, {mysql.query.ddl_running})",
+              "doc": "A schema change was doing work during the capture."
+            },
+            {
+              "name": "waiting",
+              "when": "min(1, max(0, {mysql.query.ddl_seen} - {mysql.query.ddl_running}))",
+              "doc": "A schema change was seen only waiting, typically for a metadata lock held by an open transaction."
+            },
+            {
+              "name": "none",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.ddl_runtime",
+      "title": "Schema Change Runtime",
+      "doc": "How long the longest-running schema change had been running when last seen.",
+      "tags": [
+        "queries",
+        "ddl",
+        "latency"
+      ],
+      "metric": "{mysql.query.ddl_running_max_s}",
+      "unit": "s",
+      "requires": [
+        "mysql.query.ddl_running_max_s"
+      ],
+      "applies_when": "{mysql.query.ddl_running} > 0",
+      "groups": [
+        {
+          "name": "age",
+          "modifiers": [
+            {
+              "name": "brief",
+              "down": [
+                60,
+                300
+              ]
+            },
+            {
+              "name": "long",
+              "band": [
+                60,
+                300,
+                1800,
+                3600
+              ]
+            },
+            {
+              "name": "very_long",
+              "up": [
+                1800,
+                3600
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.ddl_method",
+      "title": "Schema Change Method",
+      "doc": "How the schema change ran. 'copying' is an ALGORITHM=COPY rebuild, during which writes to the table are blocked. 'rebuild' rebuilds the whole table even in place (column type, primary key, charset, engine, OPTIMIZE): IO and, on a replica or Galera peer, a long apply. 'toi' ran in Galera Total Order Isolation, which stalls the cluster for its length. 'applied' came from elsewhere, run by a replication or wsrep applier thread.",
+      "tags": [
+        "queries",
+        "ddl"
+      ],
+      "requires": [
+        "mysql.query.ddl_copying",
+        "mysql.query.ddl_toi",
+        "mysql.query.ddl_applied"
+      ],
+      "applies_when": "{mysql.query.ddl_seen} > 0",
+      "groups": [
+        {
+          "name": "method",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "copying",
+              "when": "{mysql.query.ddl_copying}"
+            },
+            {
+              "name": "rebuild",
+              "when": "min(1, {mysql.query.ddl_rebuild})"
+            },
+            {
+              "name": "toi",
+              "when": "min(1, {mysql.query.ddl_toi})"
+            },
+            {
+              "name": "applied",
+              "when": "min(1, {mysql.query.ddl_applied})"
+            },
+            {
+              "name": "online",
+              "complement": true,
+              "doc": "In place or instant, issued on this server, outside TOI."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.ddl_impact",
+      "title": "Schema Change Impact",
+      "doc": "Whether sessions queued for a metadata lock while a schema change ran: the change, or the lock it is about to take, holding up the workload.",
+      "tags": [
+        "queries",
+        "ddl",
+        "locking"
+      ],
+      "requires": [
+        "mysql.query.ddl_blocked_sessions"
+      ],
+      "applies_when": "{mysql.query.ddl_running} > 0",
+      "groups": [
+        {
+          "name": "impact",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "blocking",
+              "when": "ramp({mysql.query.ddl_blocked_sessions}, 0, 2)"
+            },
+            {
+              "name": "contained",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.maintenance",
+      "title": "Maintenance Activity",
+      "doc": "Background work that changes how the server behaves while it runs: an online schema change tool (pt-online-schema-change, gh-ost) copying a table in chunks, a backup (a logical dump's table scans, FLUSH TABLES WITH READ LOCK, a backup lock), bulk LOAD DATA.",
+      "tags": [
+        "queries",
+        "maintenance"
+      ],
+      "requires": [
+        "mysql.query.schema_change_tool",
+        "mysql.query.backup_statements",
+        "mysql.query.load_data"
+      ],
+      "groups": [
+        {
+          "name": "activity",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "schema_change_tool",
+              "when": "{mysql.query.schema_change_tool}"
+            },
+            {
+              "name": "backup",
+              "when": "min(1, {mysql.query.backup_statements})"
+            },
+            {
+              "name": "bulk_load",
+              "when": "min(1, {mysql.query.load_data})"
+            },
+            {
+              "name": "none",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.risky_shapes",
+      "title": "Risky Statement Shapes",
+      "doc": "The statement shapes the MySQL manual warns about, as seen in the capture's statement text (docs/quirks/mysql-queries.md). Each is a fact about the text, not proof it caused the problem: the clusters pair them with what the server was doing.",
+      "tags": [
+        "queries",
+        "shapes"
+      ],
+      "requires": [
+        "mysql.query.distinct"
+      ],
+      "groups": [
+        {
+          "name": "shape",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "unbounded_write",
+              "when": "min(1, {mysql.query.unbounded_writes})",
+              "doc": "UPDATE or DELETE with no WHERE: every row, locked until commit."
+            },
+            {
+              "name": "unordered_limit",
+              "when": "min(1, {mysql.query.unordered_limit_writes})",
+              "doc": "UPDATE/DELETE ... LIMIT without ORDER BY: unsafe for statement-based replication."
+            },
+            {
+              "name": "locking_reads",
+              "when": "ramp({mysql.query.locking_read_share}, 0.05, 0.3)",
+              "doc": "Locking reads take a large share of the work: row and gap locks held until commit."
+            },
+            {
+              "name": "insert_select",
+              "when": "min(1, {mysql.query.insert_selects})",
+              "doc": "INSERT ... SELECT: shared next-key locks on every row read."
+            },
+            {
+              "name": "create_select",
+              "when": "min(1, {mysql.query.create_selects})",
+              "doc": "CREATE TABLE ... SELECT: refused by pxc_strict_mode=ENFORCING, unsafe under GTID before 8.0.21."
+            },
+            {
+              "name": "explicit_locks",
+              "when": "min(1, {mysql.query.explicit_locks})",
+              "doc": "LOCK TABLES, GET_LOCK, FLUSH TABLES: server-level locks, and not replicated on Galera."
+            },
+            {
+              "name": "large_in_list",
+              "when": "ramp({mysql.query.in_list_max}, 200, 2000)",
+              "doc": "IN lists past eq_range_index_dive_limit (200) or near range_optimizer_max_mem_size: estimates from statistics, or a full scan."
+            },
+            {
+              "name": "large_offset",
+              "when": "ramp({mysql.query.offset_max}, 10000, 100000)",
+              "doc": "Deep LIMIT offsets: every skipped row is read and thrown away."
+            },
+            {
+              "name": "leading_wildcard",
+              "when": "ramp({mysql.query.leading_wildcard_share}, 0.05, 0.3)",
+              "doc": "LIKE '%...' searches take a large share of the work: no index range."
+            },
+            {
+              "name": "order_by_rand",
+              "when": "min(1, {mysql.query.order_by_rand})",
+              "doc": "ORDER BY RAND(): the whole result into a temporary table and sorted."
+            },
+            {
+              "name": "dml_subquery",
+              "when": "min(1, {mysql.query.dml_subqueries})",
+              "doc": "UPDATE/DELETE with IN/EXISTS (SELECT): no semijoin before 8.0.21."
+            },
+            {
+              "name": "big_batch",
+              "when": "ramp({mysql.query.values_rows_max}, 1000, 10000)",
+              "doc": "Multi-row INSERTs of thousands of rows: one large transaction, one large Galera write set."
+            },
+            {
+              "name": "sleep",
+              "when": "min(1, {mysql.query.sleep_calls})"
+            },
+            {
+              "name": "xa",
+              "when": "min(1, {mysql.query.xa_statements})",
+              "doc": "XA transactions: a PREPARED one holds its locks across restarts; unsupported on Galera."
+            },
+            {
+              "name": "none",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.long_running",
+      "title": "Long-Running Statements",
+      "doc": "How many distinct statements ran for a minute or more, and whether one of them was a write. A long write is one large transaction: its undo grows, purge falls behind it, a rollback of it takes as long, and on Galera every node must apply it as one write set.",
+      "tags": [
+        "queries",
+        "latency"
+      ],
+      "metric": "{mysql.query.long_running}",
+      "unit": "statements",
+      "requires": [
+        "mysql.query.long_running",
+        "mysql.query.long_writes"
+      ],
+      "groups": [
+        {
+          "name": "count",
+          "modifiers": [
+            {
+              "name": "none",
+              "eq": 0
+            },
+            {
+              "name": "one",
+              "eq": 1
+            },
+            {
+              "name": "several",
+              "up": [
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "name": "writes",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "long_write",
+              "when": "min(1, {mysql.query.long_writes})"
+            },
+            {
+              "name": "reads_only",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.killed",
+      "title": "Killed Statements",
+      "doc": "Sessions killed and still rolling back. KILL only marks a session; a large transaction undoes its changes row by row, for as long as it took to make them, holding its locks meanwhile.",
+      "tags": [
+        "queries",
+        "rollback"
+      ],
+      "metric": "{mysql.query.killed_max_s}",
+      "unit": "s",
+      "requires": [
+        "mysql.query.killed_max_s"
+      ],
+      "groups": [
+        {
+          "name": "rollback",
+          "modifiers": [
+            {
+              "name": "none",
+              "eq": 0
+            },
+            {
+              "name": "brief",
+              "band": [
+                0,
+                1,
+                30,
+                120
+              ]
+            },
+            {
+              "name": "rolling_back",
+              "up": [
+                30,
+                120
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.lock_statements",
+      "title": "Statements In Lock Trouble",
+      "doc": "Statements InnoDB showed waiting for a record lock, or caught in a deadlock, from the TRANSACTIONS and LATEST DETECTED DEADLOCK sections and the error log's dumps.",
+      "tags": [
+        "queries",
+        "locking"
+      ],
+      "requires": [
+        "mysql.query.lock_wait_statements",
+        "mysql.query.deadlock_statements"
+      ],
+      "groups": [
+        {
+          "name": "trouble",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "lock_waits",
+              "when": "min(1, {mysql.query.lock_wait_statements})"
+            },
+            {
+              "name": "deadlocks",
+              "when": "min(1, {mysql.query.deadlock_statements})"
+            },
+            {
+              "name": "none",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "query.wait_share",
+      "title": "Statements Waiting On Server Locks",
+      "doc": "Share of the running application thread-samples spent waiting for a metadata, table, global read or user lock: statements that are queued, not working.",
+      "tags": [
+        "queries",
+        "locking"
+      ],
+      "metric": "{mysql.query.waiting_share}",
+      "unit": "ratio",
+      "requires": [
+        "mysql.query.waiting_share"
+      ],
+      "groups": [
+        {
+          "name": "share",
+          "modifiers": [
+            {
+              "name": "low",
+              "down": [
+                0.05,
+                0.15
+              ]
+            },
+            {
+              "name": "notable",
+              "band": [
+                0.05,
+                0.15,
+                0.3,
+                0.5
+              ]
+            },
+            {
+              "name": "high",
+              "up": [
+                0.3,
+                0.5
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pxc.osu_method",
+      "title": "PXC Schema Change Method",
+      "doc": "How this PXC node runs schema changes. TOI is the default and stalls the whole cluster for the length of each DDL; RSU set globally leaves nodes with different schemas, and replication breaks when a write meets a schema it does not fit.",
+      "tags": [
+        "galera",
+        "pxc",
+        "ddl",
+        "config"
+      ],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "method",
+          "from": "mysql.var.wsrep_osu_method",
+          "modifiers": [
+            {
+              "name": "toi",
+              "match": [
+                "(?i)^toi$"
+              ]
+            },
+            {
+              "name": "rsu",
+              "match": [
+                "(?i)^rsu$"
+              ]
+            },
+            {
+              "name": "nbo",
+              "match": [
+                "(?i)^nbo$"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pxc.strict_mode",
+      "title": "PXC Strict Mode",
+      "doc": "What PXC refuses: ENFORCING refuses LOCK TABLES, GET_LOCK, FLUSH TABLES WITH READ LOCK, CREATE TABLE ... AS SELECT, DML on tables without a primary key or on non-InnoDB tables; PERMISSIVE allows them with a warning in the error log; DISABLED neither checks nor warns.",
+      "tags": [
+        "galera",
+        "pxc",
+        "config"
+      ],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "mode",
+          "from": "mysql.var.pxc_strict_mode",
+          "modifiers": [
+            {
+              "name": "enforcing",
+              "match": [
+                "(?i)^(enforcing|master)$"
+              ]
+            },
+            {
+              "name": "permissive",
+              "match": [
+                "(?i)^permissive$"
+              ]
+            },
+            {
+              "name": "disabled",
+              "match": [
+                "(?i)^disabled$"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pxc.statement_states",
+      "title": "PXC Statement States",
+      "doc": "Galera's own thread states in the processlist: a DDL in Total Order Isolation, transactions replaying after a brute-force abort, the aborter at work. Read from snapshots, so a capture of a few seconds is enough.",
+      "tags": [
+        "galera",
+        "pxc",
+        "processlist"
+      ],
+      "requires": [
+        "mysql.processlist.toi_count"
+      ],
+      "applies_when": "{mysql.var.wsrep_provider_loaded}",
+      "groups": [
+        {
+          "name": "state",
+          "type": "fuzzy",
+          "modifiers": [
+            {
+              "name": "toi",
+              "when": "min(1, max({mysql.processlist.toi_count}))",
+              "doc": "A schema change ran in Total Order Isolation."
+            },
+            {
+              "name": "replays",
+              "when": "min(1, max({mysql.processlist.wsrep_replay_count}))",
+              "doc": "Local transactions replaying after losing a certification race."
+            },
+            {
+              "name": "aborts",
+              "when": "min(1, max({mysql.processlist.wsrep_abort_count}))",
+              "doc": "Brute-force aborts in progress."
+            },
+            {
+              "name": "none",
+              "complement": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
